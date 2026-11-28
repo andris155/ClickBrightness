@@ -180,7 +180,7 @@ void AppSettings::ResetToDefaults() {
         CopyCustomizationToMonitor(fresh);
         if (!mainMonitorId.empty() && _wcsicmp(monId.c_str(), mainMonitorId.c_str()) != 0) {
             ClearHotkeys(fresh);
-            fresh.trayPercentageMode = 3;
+            fresh.trayPercentageMode = 0;
         }
         cfg = std::move(fresh);
     }
@@ -394,7 +394,7 @@ void AppSettings::Load() {
             cfg.enabled = true;
             cfg.controlMode = 0;
         }
-        int defaultPctMode = (!isMainMon && cfg.controlMode == 0) ? 3 : cfg.trayPercentageMode;
+        int defaultPctMode = cfg.trayPercentageMode;
         cfg.trayPercentageMode = (std::clamp)(iniFile.GetInt(sec, L"TrayPercentageMode", defaultPctMode), 0, 4);
         if (isMainMon && cfg.trayPercentageMode == 3) {
             cfg.trayPercentageMode = 0;
@@ -443,7 +443,6 @@ void AppSettings::Load() {
         cfg.scheduleSunriseOffset = (std::clamp)(iniFile.GetInt(sec, L"ScheduleSunriseOffset", 0), -180, 180);
         cfg.scheduleSunsetOffset = (std::clamp)(iniFile.GetInt(sec, L"ScheduleSunsetOffset", 0), -180, 180);
         cfg.scheduleShowOsd = (iniFile.GetInt(sec, L"ScheduleShowOsd", 1) != 0);
-        cfg.scheduleOsdOnlyOnChange = (iniFile.GetInt(sec, L"ScheduleOsdOnlyOnChange", 1) != 0);
 
         cfg.cachedBrightness = (std::clamp)(iniFile.GetInt(sec, L"CachedBrightness", cachedBrightness), 0, 100);
         monitorConfigs[monId] = cfg;
@@ -663,7 +662,6 @@ void AppSettings::Save() const {
         addLine(L"ScheduleSunriseOffset", std::to_wstring(cfg.scheduleSunriseOffset));
         addLine(L"ScheduleSunsetOffset", std::to_wstring(cfg.scheduleSunsetOffset));
         addLine(L"ScheduleShowOsd", cfg.scheduleShowOsd ? L"1" : L"0");
-        addLine(L"ScheduleOsdOnlyOnChange", cfg.scheduleOsdOnlyOnChange ? L"1" : L"0");
         addLine(L"CachedBrightness", std::to_wstring(cfg.cachedBrightness));
     }
 
@@ -909,7 +907,7 @@ MonitorControlConfig& AppSettings::GetOrCreateMonitorConfig(const std::wstring& 
     CopyCustomizationToMonitor(cfg);
     if (!mainMonitorId.empty() && _wcsicmp(monitorId.c_str(), mainMonitorId.c_str()) != 0) {
         ClearHotkeys(cfg);
-        cfg.trayPercentageMode = 3; // Non-main Sync monitors default to Hide tray icon
+        cfg.trayPercentageMode = 0; // Non-main Sync monitors default to Follow Windows tray icon
     }
     cfg.enabled = true;
     cfg.customName = SanitizeMonitorName(defaultName);
@@ -1008,7 +1006,6 @@ MonitorControlConfig AppSettings::GetEffectiveMonitorConfig(const std::wstring& 
         result.scheduleSunriseOffset = own.scheduleSunriseOffset;
         result.scheduleSunsetOffset = own.scheduleSunsetOffset;
         result.scheduleShowOsd = own.scheduleShowOsd;
-        result.scheduleOsdOnlyOnChange = own.scheduleOsdOnlyOnChange;
         result.cachedBrightness = own.cachedBrightness;
     }
     if (isMain && result.trayPercentageMode == 3) {
@@ -1084,7 +1081,6 @@ void AppSettings::CopyCustomizationToMonitor(MonitorControlConfig& dst) const {
     dst.scheduleSunriseOffset = scheduleSunriseOffset;
     dst.scheduleSunsetOffset = scheduleSunsetOffset;
     dst.scheduleShowOsd = scheduleShowOsd;
-    dst.scheduleOsdOnlyOnChange = scheduleOsdOnlyOnChange;
     dst.cachedBrightness = cachedBrightness;
 }
 
@@ -1155,7 +1151,6 @@ void AppSettings::ApplyMonitorCustomizationToLegacy(const MonitorControlConfig& 
     scheduleSunriseOffset = src.scheduleSunriseOffset;
     scheduleSunsetOffset = src.scheduleSunsetOffset;
     scheduleShowOsd = src.scheduleShowOsd;
-    scheduleOsdOnlyOnChange = src.scheduleOsdOnlyOnChange;
     cachedBrightness = src.cachedBrightness;
 }
 

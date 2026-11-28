@@ -165,7 +165,7 @@
 
   "Tray_Title": "System Tray Icon",
   "Sec_TrayAppearance": "System Tray Icon",
-  "Opt_TrayShowPercentage": "Percentage Icon",
+  "Opt_TrayShowPercentage": "Tray Icon",
   "Desc_TrayShowPercentage": "Choose how the brightness percentage is displayed on the system tray icon",
   "Opt_TrayPctFollowWindows": "Follow Windows",
   "Opt_TrayPctColored": "Colored",

@@ -135,7 +135,7 @@ void Tick() {
             if (it == s_lastEvaluatedStates.end() || it->second != desired) {
                 int targetB = (std::clamp)(desired == 1 ? mainCfg.scheduleDayBrightness : mainCfg.scheduleNightBrightness, 0, 100);
                 int currentB = g_MonitorManager.GetTargetControlBrightness(L"");
-                bool showOsd = mainCfg.scheduleShowOsd && (!mainCfg.scheduleOsdOnlyOnChange || currentB != targetB);
+                bool showOsd = mainCfg.scheduleShowOsd && (currentB != targetB);
                 if (showOsd) {
                     g_OverlayWindow.TriggerBrightnessSetForTarget(L"", targetB, true);
                 } else {
@@ -168,7 +168,7 @@ void Tick() {
         if (it == s_lastEvaluatedStates.end() || it->second != desired) {
             int targetB = (std::clamp)(desired == 1 ? cfg->scheduleDayBrightness : cfg->scheduleNightBrightness, 0, 100);
             int currentB = g_MonitorManager.GetTargetControlBrightness(mon.id);
-            bool showOsd = cfg->scheduleShowOsd && (!cfg->scheduleOsdOnlyOnChange || currentB != targetB);
+            bool showOsd = cfg->scheduleShowOsd && (currentB != targetB);
             if (showOsd) {
                 g_OverlayWindow.TriggerBrightnessSetForTarget(mon.id, targetB, true);
             } else {
