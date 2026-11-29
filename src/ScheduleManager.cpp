@@ -133,7 +133,9 @@ void Tick() {
             ScheduleExactNextSecondIfImminent(mainCfg, st);
             auto it = s_lastEvaluatedStates.find(L"__SYNC__");
             if (it == s_lastEvaluatedStates.end() || it->second != desired) {
-                int targetB = (std::clamp)(desired == 1 ? mainCfg.scheduleDayBrightness : mainCfg.scheduleNightBrightness, 0, 100);
+                int minB = 0, maxB = 100;
+                g_MonitorManager.GetTargetBounds(L"", minB, maxB);
+                int targetB = (std::clamp)(desired == 1 ? mainCfg.scheduleDayBrightness : mainCfg.scheduleNightBrightness, minB, maxB);
                 int currentB = g_MonitorManager.GetTargetControlBrightness(L"");
                 bool showOsd = mainCfg.scheduleShowOsd && (currentB != targetB);
                 if (showOsd) {
@@ -166,7 +168,9 @@ void Tick() {
         ScheduleExactNextSecondIfImminent(*cfg, st);
         auto it = s_lastEvaluatedStates.find(mon.id);
         if (it == s_lastEvaluatedStates.end() || it->second != desired) {
-            int targetB = (std::clamp)(desired == 1 ? cfg->scheduleDayBrightness : cfg->scheduleNightBrightness, 0, 100);
+            int minB = 0, maxB = 100;
+            g_MonitorManager.GetTargetBounds(mon.id, minB, maxB);
+            int targetB = (std::clamp)(desired == 1 ? cfg->scheduleDayBrightness : cfg->scheduleNightBrightness, minB, maxB);
             int currentB = g_MonitorManager.GetTargetControlBrightness(mon.id);
             bool showOsd = cfg->scheduleShowOsd && (currentB != targetB);
             if (showOsd) {

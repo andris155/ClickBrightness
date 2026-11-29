@@ -764,12 +764,14 @@ namespace winrt::ClickBrightness::implementation
                 { g_Loc.Get(L"Opt_SyncLaptopFnKeys", L"Sync External Monitors with Laptop Fn Keys").c_str(), catMon, L"laptop fn keys internal display sync external", L"Monitors", SyncLaptopFnKeysToggle() },
                 { g_Loc.Get(L"Opt_ShowSeparateInMultiFlyout", L"Show Separate Monitors in Multi-Monitor Flyout").c_str(), catMon, L"separate monitors multi monitor flyout show hide sliders", L"Monitors", ShowSeparateInMultiFlyoutToggle() },
                 { g_Loc.Get(L"Opt_DisableTurnedOffControl", L"Disable Control for Turned-Off Monitors").c_str(), catMon, L"disable turned off monitor powered off standby brightness control", L"Monitors", DisableTurnedOffControlToggle() },
-                { g_Loc.Get(L"Opt_SyncOverscrollMax", L"Overscroll when a display is at 100%").c_str(), catMon, L"overscroll 100 max sync offset", L"Monitors", SyncOverscrollMaxToggle() },
-                { g_Loc.Get(L"Opt_SyncOverscrollMin", L"Overscroll when a display is at 0%").c_str(), catMon, L"overscroll 0 min sync offset", L"Monitors", SyncOverscrollMinToggle() },
+                { g_Loc.Get(L"Opt_SyncOverscrollMax", L"Overscroll at maximum limit").c_str(), catMon, L"overscroll 100 max limit sync offset range", L"Monitors", SyncOverscrollMaxToggle() },
+                { g_Loc.Get(L"Opt_SyncOverscrollMin", L"Overscroll at minimum limit").c_str(), catMon, L"overscroll 0 min limit sync offset range", L"Monitors", SyncOverscrollMinToggle() },
                 { g_Loc.Get(L"Opt_ConfigMonitor", L"Selected Display").c_str(), catMon, L"monitor display select configure", L"Monitors", ConfigMonitorComboBox() },
                 { g_Loc.Get(L"Opt_MonitorEnabled", L"Brightness Control").c_str(), catMon, L"enable disable monitor brightness control", L"Monitors", MonitorEnabledToggle() },
                 { g_Loc.Get(L"Opt_MonitorCustomName", L"Monitor Name").c_str(), catMon, L"monitor name label rename osd flyout", L"Monitors", MonitorCustomNameTextBox() },
                 { g_Loc.Get(L"Opt_MonitorControlMode", L"Control Mode").c_str(), catMon, L"control mode sync separate independent", L"Monitors", MonitorControlModeComboBox() },
+                { g_Loc.Get(L"Opt_MonitorMinBrightness", L"Minimum Brightness (%)").c_str(), catMon, L"minimum min brightness range clamp limit", L"Monitors", MonitorMinBrightnessSlider() },
+                { g_Loc.Get(L"Opt_MonitorMaxBrightness", L"Maximum Brightness (%)").c_str(), catMon, L"maximum max brightness range clamp limit", L"Monitors", MonitorMaxBrightnessSlider() },
                 { g_Loc.Get(L"Opt_MonitorOffset", L"Brightness Offset (%)").c_str(), catMon, L"offset relative sync main display", L"Monitors", MonitorOffsetSlider() },
 
                 // Shortcuts (under Monitors)
@@ -1208,6 +1210,82 @@ namespace winrt::ClickBrightness::implementation
             ApplyAndSave();
             g_TrayIcon.SyncExtraTrayIcons(true);
             g_FlyoutWindow.RefreshOnDisplayChange();
+        });
+
+        // Per-Monitor Min/Max Brightness Sliders & NumberBoxes
+        auto syncScheduleBounds = [this]() {
+            int minB = 0, maxB = 100;
+            if (!m_selectedConfigMonitorId.empty()) {
+                g_MonitorManager.GetTargetBounds(m_selectedConfigMonitorId, minB, maxB);
+            }
+            bool prev = m_isUpdatingUI;
+            m_isUpdatingUI = true;
+            ScheduleDayBrightnessSlider().Minimum(minB);
+            ScheduleDayBrightnessSlider().Maximum(maxB);
+            ScheduleDayBrightnessNumberBox().Minimum(minB);
+            ScheduleDayBrightnessNumberBox().Maximum(maxB);
+            ScheduleNightBrightnessSlider().Minimum(minB);
+            ScheduleNightBrightnessSlider().Maximum(maxB);
+            ScheduleNightBrightnessNumberBox().Minimum(minB);
+            ScheduleNightBrightnessNumberBox().Maximum(maxB);
+            int curDay = (std::clamp)(static_cast<int>(std::round(ScheduleDayBrightnessSlider().Value())), minB, maxB);
+            int curNight = (std::clamp)(static_cast<int>(std::round(ScheduleNightBrightnessSlider().Value())), minB, maxB);
+            ScheduleDayBrightnessSlider().Value(curDay);
+            ScheduleDayBrightnessNumberBox().Value(curDay);
+            ScheduleNightBrightnessSlider().Value(curNight);
+            ScheduleNightBrightnessNumberBox().Value(curNight);
+            m_isUpdatingUI = prev;
+        };
+
+        auto applyMinBrightness = [this, syncScheduleBounds](int val) {
+            val = (std::clamp)(val, 0, 100);
+            auto& cfg = g_Settings.GetOrCreateMonitorConfig(m_selectedConfigMonitorId);
+            cfg.minBrightnessPct = val;
+            if (cfg.maxBrightnessPct < val) cfg.maxBrightnessPct = val;
+            m_isUpdatingUI = true;
+            MonitorMinBrightnessSlider().Value(cfg.minBrightnessPct);
+            MonitorMinBrightnessNumberBox().Value(cfg.minBrightnessPct);
+            MonitorMaxBrightnessSlider().Value(cfg.maxBrightnessPct);
+            MonitorMaxBrightnessNumberBox().Value(cfg.maxBrightnessPct);
+            m_isUpdatingUI = false;
+            syncScheduleBounds();
+            ScheduleSave(false, true);
+        };
+        auto applyMaxBrightness = [this, syncScheduleBounds](int val) {
+            val = (std::clamp)(val, 0, 100);
+            auto& cfg = g_Settings.GetOrCreateMonitorConfig(m_selectedConfigMonitorId);
+            cfg.maxBrightnessPct = val;
+            if (cfg.minBrightnessPct > val) cfg.minBrightnessPct = val;
+            m_isUpdatingUI = true;
+            MonitorMinBrightnessSlider().Value(cfg.minBrightnessPct);
+            MonitorMinBrightnessNumberBox().Value(cfg.minBrightnessPct);
+            MonitorMaxBrightnessSlider().Value(cfg.maxBrightnessPct);
+            MonitorMaxBrightnessNumberBox().Value(cfg.maxBrightnessPct);
+            m_isUpdatingUI = false;
+            syncScheduleBounds();
+            ScheduleSave(false, true);
+        };
+
+        MonitorMinBrightnessSlider().ValueChanged([this, applyMinBrightness](auto&&, auto&& e)
+        {
+            if (m_isUpdatingUI || m_selectedConfigMonitorId.empty()) return;
+            applyMinBrightness(static_cast<int>(std::round(e.NewValue())));
+        });
+        MonitorMinBrightnessNumberBox().ValueChanged([this, applyMinBrightness](auto&&, auto&& e)
+        {
+            if (m_isUpdatingUI || m_selectedConfigMonitorId.empty() || std::isnan(e.NewValue())) return;
+            applyMinBrightness(static_cast<int>(std::round(e.NewValue())));
+        });
+
+        MonitorMaxBrightnessSlider().ValueChanged([this, applyMaxBrightness](auto&&, auto&& e)
+        {
+            if (m_isUpdatingUI || m_selectedConfigMonitorId.empty()) return;
+            applyMaxBrightness(static_cast<int>(std::round(e.NewValue())));
+        });
+        MonitorMaxBrightnessNumberBox().ValueChanged([this, applyMaxBrightness](auto&&, auto&& e)
+        {
+            if (m_isUpdatingUI || m_selectedConfigMonitorId.empty() || std::isnan(e.NewValue())) return;
+            applyMaxBrightness(static_cast<int>(std::round(e.NewValue())));
         });
 
         // Per-Monitor Offset Slider & NumberBox
@@ -2204,30 +2282,46 @@ namespace winrt::ClickBrightness::implementation
             ApplyAndSave();
         });
 
-        auto updateScheduleApplyState = [this]()
+        auto getScheduleBounds = [this](int& minB, int& maxB)
         {
-            int dayVal = (std::clamp)(static_cast<int>(std::round(ScheduleDayBrightnessSlider().Value())), 0, 100);
-            int nightVal = (std::clamp)(static_cast<int>(std::round(ScheduleNightBrightnessSlider().Value())), 0, 100);
+            minB = 0;
+            maxB = 100;
+            if (!m_selectedConfigMonitorId.empty())
+            {
+                g_MonitorManager.GetTargetBounds(m_selectedConfigMonitorId, minB, maxB);
+            }
+        };
+
+        auto updateScheduleApplyState = [this, getScheduleBounds]()
+        {
+            int minB = 0, maxB = 100;
+            getScheduleBounds(minB, maxB);
+            int dayVal = (std::clamp)(static_cast<int>(std::round(ScheduleDayBrightnessSlider().Value())), minB, maxB);
+            int nightVal = (std::clamp)(static_cast<int>(std::round(ScheduleNightBrightnessSlider().Value())), minB, maxB);
             ApplyScheduleBrightnessButton().IsEnabled(
                 dayVal != g_Settings.scheduleDayBrightness || nightVal != g_Settings.scheduleNightBrightness);
         };
 
         // Schedule Daytime Brightness Slider & NumberBox
-        ScheduleDayBrightnessSlider().ValueChanged([this, updateScheduleApplyState](auto&&, auto&&)
+        ScheduleDayBrightnessSlider().ValueChanged([this, getScheduleBounds, updateScheduleApplyState](auto&&, auto&&)
         {
             if (m_isUpdatingUI) return;
-            int val = (std::clamp)(static_cast<int>(std::round(ScheduleDayBrightnessSlider().Value())), 0, 100);
+            int minB = 0, maxB = 100;
+            getScheduleBounds(minB, maxB);
+            int val = (std::clamp)(static_cast<int>(std::round(ScheduleDayBrightnessSlider().Value())), minB, maxB);
             m_isUpdatingUI = true;
             ScheduleDayBrightnessNumberBox().Value(val);
             m_isUpdatingUI = false;
             updateScheduleApplyState();
         });
-        ScheduleDayBrightnessNumberBox().ValueChanged([this, updateScheduleApplyState](auto&&, auto&&)
+        ScheduleDayBrightnessNumberBox().ValueChanged([this, getScheduleBounds, updateScheduleApplyState](auto&&, auto&&)
         {
             if (m_isUpdatingUI) return;
             double raw = ScheduleDayBrightnessNumberBox().Value();
             if (std::isnan(raw)) return;
-            int val = (std::clamp)(static_cast<int>(std::round(raw)), 0, 100);
+            int minB = 0, maxB = 100;
+            getScheduleBounds(minB, maxB);
+            int val = (std::clamp)(static_cast<int>(std::round(raw)), minB, maxB);
             m_isUpdatingUI = true;
             ScheduleDayBrightnessSlider().Value(val);
             m_isUpdatingUI = false;
@@ -2235,31 +2329,37 @@ namespace winrt::ClickBrightness::implementation
         });
 
         // Schedule Nighttime Brightness Slider & NumberBox
-        ScheduleNightBrightnessSlider().ValueChanged([this, updateScheduleApplyState](auto&&, auto&&)
+        ScheduleNightBrightnessSlider().ValueChanged([this, getScheduleBounds, updateScheduleApplyState](auto&&, auto&&)
         {
             if (m_isUpdatingUI) return;
-            int val = (std::clamp)(static_cast<int>(std::round(ScheduleNightBrightnessSlider().Value())), 0, 100);
+            int minB = 0, maxB = 100;
+            getScheduleBounds(minB, maxB);
+            int val = (std::clamp)(static_cast<int>(std::round(ScheduleNightBrightnessSlider().Value())), minB, maxB);
             m_isUpdatingUI = true;
             ScheduleNightBrightnessNumberBox().Value(val);
             m_isUpdatingUI = false;
             updateScheduleApplyState();
         });
-        ScheduleNightBrightnessNumberBox().ValueChanged([this, updateScheduleApplyState](auto&&, auto&&)
+        ScheduleNightBrightnessNumberBox().ValueChanged([this, getScheduleBounds, updateScheduleApplyState](auto&&, auto&&)
         {
             if (m_isUpdatingUI) return;
             double raw = ScheduleNightBrightnessNumberBox().Value();
             if (std::isnan(raw)) return;
-            int val = (std::clamp)(static_cast<int>(std::round(raw)), 0, 100);
+            int minB = 0, maxB = 100;
+            getScheduleBounds(minB, maxB);
+            int val = (std::clamp)(static_cast<int>(std::round(raw)), minB, maxB);
             m_isUpdatingUI = true;
             ScheduleNightBrightnessSlider().Value(val);
             m_isUpdatingUI = false;
             updateScheduleApplyState();
         });
 
-        ApplyScheduleBrightnessButton().Click([this](auto&&, auto&&)
+        ApplyScheduleBrightnessButton().Click([this, getScheduleBounds](auto&&, auto&&)
         {
-            int dayVal = (std::clamp)(static_cast<int>(std::round(ScheduleDayBrightnessSlider().Value())), 0, 100);
-            int nightVal = (std::clamp)(static_cast<int>(std::round(ScheduleNightBrightnessSlider().Value())), 0, 100);
+            int minB = 0, maxB = 100;
+            getScheduleBounds(minB, maxB);
+            int dayVal = (std::clamp)(static_cast<int>(std::round(ScheduleDayBrightnessSlider().Value())), minB, maxB);
+            int nightVal = (std::clamp)(static_cast<int>(std::round(ScheduleNightBrightnessSlider().Value())), minB, maxB);
             g_Settings.scheduleDayBrightness = dayVal;
             g_Settings.scheduleNightBrightness = nightVal;
             ApplyScheduleBrightnessButton().IsEnabled(false);
@@ -3030,6 +3130,10 @@ namespace winrt::ClickBrightness::implementation
 
         OpenMonitorsSubpage(m_currentMonitorsSubpage);
 
+        MonitorMinBrightnessSlider().Value(cfg->minBrightnessPct);
+        MonitorMinBrightnessNumberBox().Value(cfg->minBrightnessPct);
+        MonitorMaxBrightnessSlider().Value(cfg->maxBrightnessPct);
+        MonitorMaxBrightnessNumberBox().Value(cfg->maxBrightnessPct);
         MonitorOffsetSlider().Value(cfg->offset);
         MonitorOffsetNumberBox().Value(cfg->offset);
         SyncOverscrollMaxToggle().IsOn(cfg->syncOverscrollMax);
@@ -3168,12 +3272,16 @@ namespace winrt::ClickBrightness::implementation
         MonitorControlModeDescText().Text(g_Loc.Get(L"Desc_MonitorControlMode", L"Sync follows the Main Display with an offset; Separate uses independent controls"));
         MonitorModeItemSync().Content(box_value(g_Loc.Get(L"MonitorMode_Sync", L"Sync")));
         MonitorModeItemSeparate().Content(box_value(g_Loc.Get(L"MonitorMode_Separate", L"Separate")));
+        MonitorMinBrightnessTitleText().Text(g_Loc.Get(L"Opt_MonitorMinBrightness", L"Minimum Brightness (%)"));
+        MonitorMinBrightnessDescText().Text(g_Loc.Get(L"Desc_MonitorMinBrightness", L"Lowest brightness percentage allowed for this display (0-100%)"));
+        MonitorMaxBrightnessTitleText().Text(g_Loc.Get(L"Opt_MonitorMaxBrightness", L"Maximum Brightness (%)"));
+        MonitorMaxBrightnessDescText().Text(g_Loc.Get(L"Desc_MonitorMaxBrightness", L"Highest brightness percentage allowed for this display (0-100%)"));
         MonitorOffsetTitleText().Text(g_Loc.Get(L"Opt_MonitorOffset", L"Brightness Offset (%)"));
         MonitorOffsetDescText().Text(g_Loc.Get(L"Desc_MonitorOffset", L"Relative brightness offset applied compared to the Main Display"));
-        SyncOverscrollMaxTitleText().Text(g_Loc.Get(L"Opt_SyncOverscrollMax", L"Overscroll when a display is at 100%"));
-        SyncOverscrollMaxDescText().Text(g_Loc.Get(L"Desc_SyncOverscrollMax", L"Continue increasing other synced displays even when at least one synced display is already at 100%"));
-        SyncOverscrollMinTitleText().Text(g_Loc.Get(L"Opt_SyncOverscrollMin", L"Overscroll when a display is at 0%"));
-        SyncOverscrollMinDescText().Text(g_Loc.Get(L"Desc_SyncOverscrollMin", L"Continue decreasing other synced displays even when at least one synced display is already at 0%"));
+        SyncOverscrollMaxTitleText().Text(g_Loc.Get(L"Opt_SyncOverscrollMax", L"Overscroll at maximum limit"));
+        SyncOverscrollMaxDescText().Text(g_Loc.Get(L"Desc_SyncOverscrollMax", L"Continue increasing other synced displays even when at least one synced display has reached its maximum brightness limit"));
+        SyncOverscrollMinTitleText().Text(g_Loc.Get(L"Opt_SyncOverscrollMin", L"Overscroll at minimum limit"));
+        SyncOverscrollMinDescText().Text(g_Loc.Get(L"Desc_SyncOverscrollMin", L"Continue decreasing other synced displays even when at least one synced display has reached its minimum brightness limit"));
         MonitorSyncNoticeText().Text(g_Loc.Get(L"Monitor_SyncNotice", L"This display is in Sync mode and uses the Main Display's shortcuts and wheel controls. You can customize its OSD color, Flyout color, and optional tray icon below."));
 
         TimingsHeaderTitle().Text(g_Loc.Get(L"Timings_Title", L"Timings & Global"));
@@ -3848,13 +3956,28 @@ namespace winrt::ClickBrightness::implementation
         TrayMiddleClickNumberBox().Value(g_Settings.trayMiddleClickBrightness);
 
         // Schedule
+        int schedMinB = 0, schedMaxB = 100;
+        if (!m_selectedConfigMonitorId.empty())
+        {
+            g_MonitorManager.GetTargetBounds(m_selectedConfigMonitorId, schedMinB, schedMaxB);
+        }
+        ScheduleDayBrightnessSlider().Minimum(schedMinB);
+        ScheduleDayBrightnessSlider().Maximum(schedMaxB);
+        ScheduleDayBrightnessNumberBox().Minimum(schedMinB);
+        ScheduleDayBrightnessNumberBox().Maximum(schedMaxB);
+        ScheduleNightBrightnessSlider().Minimum(schedMinB);
+        ScheduleNightBrightnessSlider().Maximum(schedMaxB);
+        ScheduleNightBrightnessNumberBox().Minimum(schedMinB);
+        ScheduleNightBrightnessNumberBox().Maximum(schedMaxB);
+        int clampedDay = (std::clamp)(g_Settings.scheduleDayBrightness, schedMinB, schedMaxB);
+        int clampedNight = (std::clamp)(g_Settings.scheduleNightBrightness, schedMinB, schedMaxB);
         ScheduleModeComboBox().SelectedIndex((std::clamp)(g_Settings.scheduleMode, 0, 2));
         ScheduleShowOsdToggle().IsOn(g_Settings.scheduleShowOsd);
         ScheduleShowOsdStatusText().Text(g_Settings.scheduleShowOsd ? g_Loc.Get(L"Common_On", L"On") : g_Loc.Get(L"Common_Off", L"Off"));
-        ScheduleDayBrightnessSlider().Value(g_Settings.scheduleDayBrightness);
-        ScheduleDayBrightnessNumberBox().Value(g_Settings.scheduleDayBrightness);
-        ScheduleNightBrightnessSlider().Value(g_Settings.scheduleNightBrightness);
-        ScheduleNightBrightnessNumberBox().Value(g_Settings.scheduleNightBrightness);
+        ScheduleDayBrightnessSlider().Value(clampedDay);
+        ScheduleDayBrightnessNumberBox().Value(clampedDay);
+        ScheduleNightBrightnessSlider().Value(clampedNight);
+        ScheduleNightBrightnessNumberBox().Value(clampedNight);
         ApplyScheduleBrightnessButton().IsEnabled(false);
         ScheduleDayTimePicker().Time(std::chrono::hours(g_Settings.scheduleDayHour) + std::chrono::minutes(g_Settings.scheduleDayMinute));
         ScheduleNightTimePicker().Time(std::chrono::hours(g_Settings.scheduleNightHour) + std::chrono::minutes(g_Settings.scheduleNightMinute));

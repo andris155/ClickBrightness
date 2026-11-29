@@ -15,8 +15,10 @@ struct MonitorControlConfig {
     std::wstring customName;
     int controlMode = 0; // 0 = Sync, 1 = Separate
     int offset = 0;      // -100 to +100 relative to Main Display when Sync
-    bool syncOverscrollMax = true;     // Allow overscrolling when a synced display is already at 100%
-    bool syncOverscrollMin = true;     // Allow overscrolling when a synced display is already at 0%
+    int minBrightnessPct = 0;   // 0 to 100 minimum allowed brightness percentage
+    int maxBrightnessPct = 100; // 0 to 100 maximum allowed brightness percentage
+    bool syncOverscrollMax = true;     // Allow overscrolling when a synced display is already at its maximum limit
+    bool syncOverscrollMin = true;     // Allow overscrolling when a synced display is already at its minimum limit
 
     // Shortcuts (without timings)
     bool hotkeyAdjustEnabled = false;

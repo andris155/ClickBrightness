@@ -356,6 +356,9 @@ void AppSettings::Load() {
         cfg.controlMode = iniFile.GetInt(sec, L"ControlMode", 0);
         if (cfg.controlMode < 0 || cfg.controlMode > 1) cfg.controlMode = 0;
         cfg.offset = (std::clamp)(iniFile.GetInt(sec, L"Offset", 0), -100, 100);
+        cfg.minBrightnessPct = (std::clamp)(iniFile.GetInt(sec, L"MinBrightnessPct", 0), 0, 100);
+        cfg.maxBrightnessPct = (std::clamp)(iniFile.GetInt(sec, L"MaxBrightnessPct", 100), 0, 100);
+        if (cfg.minBrightnessPct > cfg.maxBrightnessPct) cfg.minBrightnessPct = cfg.maxBrightnessPct;
         cfg.syncOverscrollMax = (iniFile.GetInt(sec, L"SyncOverscrollMax", 1) != 0);
         cfg.syncOverscrollMin = (iniFile.GetInt(sec, L"SyncOverscrollMin", 1) != 0);
 
@@ -598,6 +601,8 @@ void AppSettings::Save() const {
         addLine(L"CustomName", cfg.customName);
         addLine(L"ControlMode", std::to_wstring(cfg.controlMode));
         addLine(L"Offset", std::to_wstring(cfg.offset));
+        addLine(L"MinBrightnessPct", std::to_wstring(cfg.minBrightnessPct));
+        addLine(L"MaxBrightnessPct", std::to_wstring(cfg.maxBrightnessPct));
         addLine(L"SyncOverscrollMax", cfg.syncOverscrollMax ? L"1" : L"0");
         addLine(L"SyncOverscrollMin", cfg.syncOverscrollMin ? L"1" : L"0");
         addLine(L"HotkeyAdjustEnabled", cfg.hotkeyAdjustEnabled ? L"1" : L"0");
@@ -970,6 +975,8 @@ MonitorControlConfig AppSettings::GetEffectiveMonitorConfig(const std::wstring& 
         result.customName = own.customName;
         result.controlMode = own.controlMode;
         result.offset = own.offset;
+        result.minBrightnessPct = own.minBrightnessPct;
+        result.maxBrightnessPct = own.maxBrightnessPct;
         result.syncOverscrollMax = own.syncOverscrollMax;
         result.syncOverscrollMin = own.syncOverscrollMin;
         result.overlayUseWindowsAccent = own.overlayUseWindowsAccent;

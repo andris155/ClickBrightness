@@ -824,6 +824,7 @@ int MonitorManager::GetCachedMonitorBrightnessById(const std::wstring& monitorId
 void MonitorManager::GetSyncFirstHitBoundsLocked(int& outFirstHit100, int& outFirstHit0) const {
     outFirstHit100 = 100;
     outFirstHit0 = 0;
+    bool anySet = false;
     for (const auto& mon : m_monitors) {
         const auto* cfg = g_Settings.FindMonitorConfig(mon.id);
         if (cfg && !cfg->enabled) continue;
@@ -831,9 +832,21 @@ void MonitorManager::GetSyncFirstHitBoundsLocked(int& outFirstHit100, int& outFi
         int mode = cfg ? cfg->controlMode : 0;
         if (!isMain && (mode != 0 || !cfg)) continue;
 
+        int monMin = cfg ? (std::clamp)(cfg->minBrightnessPct, 0, 100) : 0;
+        int monMax = cfg ? (std::clamp)(cfg->maxBrightnessPct, 0, 100) : 100;
+        if (monMin > monMax) monMin = monMax;
+
         int off = (isMain || !cfg) ? 0 : cfg->offset;
-        if (100 - off < outFirstHit100) outFirstHit100 = 100 - off;
-        if (-off > outFirstHit0) outFirstHit0 = -off;
+        int hitMax = monMax - off;
+        int hitMin = monMin - off;
+        if (!anySet) {
+            outFirstHit100 = hitMax;
+            outFirstHit0 = hitMin;
+            anySet = true;
+        } else {
+            if (hitMax < outFirstHit100) outFirstHit100 = hitMax;
+            if (hitMin > outFirstHit0) outFirstHit0 = hitMin;
+        }
     }
 }
 
@@ -843,6 +856,10 @@ int MonitorManager::GetEffectiveSyncedBrightnessLocked(const std::wstring& monit
 
     bool isMain = (_wcsicmp(monitorId.c_str(), g_Settings.mainMonitorId.c_str()) == 0);
     const auto* cfg = g_Settings.FindMonitorConfig(monitorId);
+    int monMin = cfg ? (std::clamp)(cfg->minBrightnessPct, 0, 100) : 0;
+    int monMax = cfg ? (std::clamp)(cfg->maxBrightnessPct, 0, 100) : 100;
+    if (monMin > monMax) monMin = monMax;
+
     int off = (isMain || !cfg) ? 0 : cfg->offset;
     bool osMax = cfg ? cfg->syncOverscrollMax : true;
     bool osMin = cfg ? cfg->syncOverscrollMin : true;
@@ -850,7 +867,7 @@ int MonitorManager::GetEffectiveSyncedBrightnessLocked(const std::wstring& monit
     int effBase = baseBrightness;
     if (!osMax && effBase > firstHit100) effBase = firstHit100;
     if (!osMin && effBase < firstHit0) effBase = firstHit0;
-    return (std::clamp)(effBase + off, 0, 100);
+    return (std::clamp)(effBase + off, monMin, monMax);
 }
 
 int MonitorManager::GetEffectiveSyncedBrightness(const std::wstring& monitorId, int baseBrightness) const {
@@ -869,7 +886,15 @@ void MonitorManager::GetTargetBounds(const std::wstring& targetMonitorId, int& o
             isSyncTarget = true;
         }
     }
-    if (!isSyncTarget) return;
+    if (!isSyncTarget) {
+        const auto* cfg = g_Settings.FindMonitorConfig(targetMonitorId);
+        if (cfg) {
+            outMin = (std::clamp)(cfg->minBrightnessPct, 0, 100);
+            outMax = (std::clamp)(cfg->maxBrightnessPct, 0, 100);
+            if (outMin > outMax) outMin = outMax;
+        }
+        return;
+    }
 
     std::lock_guard<std::mutex> lock(m_mutex);
     int firstHit100 = 100, firstHit0 = 0;
@@ -880,7 +905,7 @@ void MonitorManager::GetTargetBounds(const std::wstring& targetMonitorId, int& o
     int minBound = firstHit0;
 
     // Each synced display (including Main) contributes the max/min base it can use:
-    // if overscroll is enabled for that display, it can go until that display reaches 100%/0%;
+    // if overscroll is enabled for that display, it can go until that display reaches its max/min limit;
     // if overscroll is disabled for that display, it stops at firstHit100/firstHit0.
     for (const auto& mon : m_monitors) {
         const auto* cfg = g_Settings.FindMonitorConfig(mon.id);
@@ -889,11 +914,15 @@ void MonitorManager::GetTargetBounds(const std::wstring& targetMonitorId, int& o
         int mode = cfg ? cfg->controlMode : 0;
         if (!isMain && (mode != 0 || !cfg)) continue;
 
+        int monMin = cfg ? (std::clamp)(cfg->minBrightnessPct, 0, 100) : 0;
+        int monMax = cfg ? (std::clamp)(cfg->maxBrightnessPct, 0, 100) : 100;
+        if (monMin > monMax) monMin = monMax;
+
         int off = (isMain || !cfg) ? 0 : cfg->offset;
         bool osMax = cfg ? cfg->syncOverscrollMax : true;
         bool osMin = cfg ? cfg->syncOverscrollMin : true;
-        int dispMax = osMax ? (100 - off) : firstHit100;
-        int dispMin = osMin ? (-off) : firstHit0;
+        int dispMax = osMax ? (monMax - off) : firstHit100;
+        int dispMin = osMin ? (monMin - off) : firstHit0;
         if (!anyBoundSet) {
             maxBound = dispMax;
             minBound = dispMin;
@@ -962,11 +991,12 @@ std::vector<BrightnessChangeEntry> MonitorManager::GetChangedMonitorsForTarget(c
             result.push_back({ mon.id, dispName, effB, effCfg.overlayUseWindowsAccent, osdCol, mon.isPoweredOff });
         } else {
             if (_wcsicmp(mon.id.c_str(), targetMonitorId.c_str()) != 0) continue;
+            int effB = cfg ? (std::clamp)(targetBrightness, (std::min)(cfg->minBrightnessPct, cfg->maxBrightnessPct), (std::max)(cfg->minBrightnessPct, cfg->maxBrightnessPct)) : targetBrightness;
             const auto& effCfg = g_Settings.GetEffectiveMonitorConfig(mon.id);
             COLORREF osdCol = (effCfg.overlayUseDualColors && isOverlayDark) ? effCfg.overlayAccentColorDark : effCfg.overlayAccentColor;
             std::wstring dispName = (cfg && !cfg->customName.empty()) ? cfg->customName : AppSettings::SanitizeMonitorName(mon.friendlyName);
             if (dispName.empty()) dispName = mon.id;
-            result.push_back({ mon.id, dispName, targetBrightness, effCfg.overlayUseWindowsAccent, osdCol, mon.isPoweredOff });
+            result.push_back({ mon.id, dispName, effB, effCfg.overlayUseWindowsAccent, osdCol, mon.isPoweredOff });
         }
     }
     return result;
@@ -1040,6 +1070,7 @@ bool MonitorManager::SetMonitorBrightnessTarget(const std::wstring& targetMonito
             effB = GetEffectiveSyncedBrightnessLocked(mon.id, brightness);
         } else {
             if (_wcsicmp(mon.id.c_str(), targetMonitorId.c_str()) != 0) continue;
+            if (cfg) effB = (std::clamp)(effB, (std::min)(cfg->minBrightnessPct, cfg->maxBrightnessPct), (std::max)(cfg->minBrightnessPct, cfg->maxBrightnessPct));
         }
 
         DWORD targetVal = (mon.maxBrightness > mon.minBrightness)
@@ -1212,6 +1243,7 @@ void MonitorManager::WorkerLoop() {
                             effB = GetEffectiveSyncedBrightnessLocked(mon.id, targetBrightness);
                         } else {
                             if (_wcsicmp(mon.id.c_str(), targetMonitorId.c_str()) != 0) continue;
+                            if (cfg) effB = (std::clamp)(effB, (std::min)(cfg->minBrightnessPct, cfg->maxBrightnessPct), (std::max)(cfg->minBrightnessPct, cfg->maxBrightnessPct));
                         }
 
                         DWORD targetVal = (mon.maxBrightness > mon.minBrightness)

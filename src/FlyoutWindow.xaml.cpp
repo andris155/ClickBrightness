@@ -210,6 +210,9 @@ namespace winrt::ClickBrightness::implementation
                 if (m_isDraggingSlider)
                 {
                     m_isDraggingSlider = false;
+                    m_isUpdatingSlider = true;
+                    BrightnessSlider().Value(m_brightness);
+                    m_isUpdatingSlider = false;
                     CommitHardwareBrightness(m_brightness);
                 }
             })),
@@ -223,6 +226,9 @@ namespace winrt::ClickBrightness::implementation
                 if (m_isDraggingSlider)
                 {
                     m_isDraggingSlider = false;
+                    m_isUpdatingSlider = true;
+                    BrightnessSlider().Value(m_brightness);
+                    m_isUpdatingSlider = false;
                     CommitHardwareBrightness(m_brightness);
                 }
             })),
@@ -243,7 +249,10 @@ namespace winrt::ClickBrightness::implementation
 
         m_brightness = g_Settings.cachedBrightness;
         m_isUpdatingSlider = true;
-        BrightnessSlider().Value(m_brightness);
+        if (!m_isDraggingSlider)
+        {
+            BrightnessSlider().Value(m_brightness);
+        }
         m_isUpdatingSlider = false;
         TitleText().Text(L"Brightness " + std::to_wstring(m_brightness) + L"%");
 
@@ -870,7 +879,7 @@ namespace winrt::ClickBrightness::implementation
                             _wcsicmp(m_targetMonitorId.c_str(), g_Settings.mainMonitorId.c_str()) == 0;
         m_brightness = isMainOrSync
             ? g_MonitorManager.GetEffectiveSyncedBrightness(g_Settings.mainMonitorId, m_syncBaseBrightness)
-            : (std::clamp)(m_syncBaseBrightness, 0, 100);
+            : (std::clamp)(m_syncBaseBrightness, minB, maxB);
         int enabledCount = 0;
         for (const auto& m : g_MonitorManager.GetMonitors())
         {
@@ -934,7 +943,10 @@ namespace winrt::ClickBrightness::implementation
         }
 
         m_isUpdatingSlider = true;
-        BrightnessSlider().Value(m_brightness);
+        if (!m_isDraggingSlider)
+        {
+            BrightnessSlider().Value(m_brightness);
+        }
         bool singleTargetEnabled = !(m_syncEntries.empty() && g_Settings.disableTurnedOffControl && isTargetOff);
         auto singleVis = singleTargetEnabled ? winrt::Microsoft::UI::Xaml::Visibility::Visible : winrt::Microsoft::UI::Xaml::Visibility::Collapsed;
         BrightnessSlider().IsEnabled(singleTargetEnabled);

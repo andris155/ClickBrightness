@@ -482,6 +482,52 @@
                                 </Grid>
                             </Border>
 
+                            <!-- Minimum Brightness (%) (All monitors) -->
+                            <Border x:Name="MonitorMinBrightnessCard"
+                                    Background="{ThemeResource CardBackgroundFillColorDefaultBrush}"
+                                    BorderBrush="{ThemeResource CardStrokeColorDefaultBrush}"
+                                    BorderThickness="1" CornerRadius="4" Padding="16,12,16,12" Margin="0,0,0,4">
+                                <Grid>
+                                    <Grid.ColumnDefinitions>
+                                        <ColumnDefinition Width="Auto"/>
+                                        <ColumnDefinition Width="*"/>
+                                        <ColumnDefinition Width="Auto"/>
+                                    </Grid.ColumnDefinitions>
+                                    <FontIcon Glyph="&#xEC8A;" FontSize="16" Width="20" Height="20" Margin="0,0,16,0" VerticalAlignment="Center" Foreground="{ThemeResource TextFillColorSecondaryBrush}"/>
+                                    <StackPanel Grid.Column="1" VerticalAlignment="Center" Margin="0,0,16,0">
+                                        <TextBlock x:Name="MonitorMinBrightnessTitleText" Text="Minimum Brightness (%)" FontSize="14" FontWeight="Normal"/>
+                                        <TextBlock x:Name="MonitorMinBrightnessDescText" Text="Lowest brightness percentage allowed for this display (0-100%)" FontSize="12" Foreground="{ThemeResource TextFillColorSecondaryBrush}" TextWrapping="Wrap"/>
+                                    </StackPanel>
+                                    <StackPanel Grid.Column="2" Orientation="Horizontal" Spacing="8" VerticalAlignment="Center">
+                                        <Slider x:Name="MonitorMinBrightnessSlider" Minimum="0" Maximum="100" StepFrequency="1" Width="160" VerticalAlignment="Center"/>
+                                        <NumberBox x:Name="MonitorMinBrightnessNumberBox" Minimum="0" Maximum="100" Width="90" SpinButtonPlacementMode="Hidden" VerticalAlignment="Center"/>
+                                    </StackPanel>
+                                </Grid>
+                            </Border>
+
+                            <!-- Maximum Brightness (%) (All monitors) -->
+                            <Border x:Name="MonitorMaxBrightnessCard"
+                                    Background="{ThemeResource CardBackgroundFillColorDefaultBrush}"
+                                    BorderBrush="{ThemeResource CardStrokeColorDefaultBrush}"
+                                    BorderThickness="1" CornerRadius="4" Padding="16,12,16,12" Margin="0,0,0,4">
+                                <Grid>
+                                    <Grid.ColumnDefinitions>
+                                        <ColumnDefinition Width="Auto"/>
+                                        <ColumnDefinition Width="*"/>
+                                        <ColumnDefinition Width="Auto"/>
+                                    </Grid.ColumnDefinitions>
+                                    <FontIcon Glyph="&#xE706;" FontSize="16" Width="20" Height="20" Margin="0,0,16,0" VerticalAlignment="Center" Foreground="{ThemeResource TextFillColorSecondaryBrush}"/>
+                                    <StackPanel Grid.Column="1" VerticalAlignment="Center" Margin="0,0,16,0">
+                                        <TextBlock x:Name="MonitorMaxBrightnessTitleText" Text="Maximum Brightness (%)" FontSize="14" FontWeight="Normal"/>
+                                        <TextBlock x:Name="MonitorMaxBrightnessDescText" Text="Highest brightness percentage allowed for this display (0-100%)" FontSize="12" Foreground="{ThemeResource TextFillColorSecondaryBrush}" TextWrapping="Wrap"/>
+                                    </StackPanel>
+                                    <StackPanel Grid.Column="2" Orientation="Horizontal" Spacing="8" VerticalAlignment="Center">
+                                        <Slider x:Name="MonitorMaxBrightnessSlider" Minimum="0" Maximum="100" StepFrequency="1" Width="160" VerticalAlignment="Center"/>
+                                        <NumberBox x:Name="MonitorMaxBrightnessNumberBox" Minimum="0" Maximum="100" Width="90" SpinButtonPlacementMode="Hidden" VerticalAlignment="Center"/>
+                                    </StackPanel>
+                                </Grid>
+                            </Border>
+
                             <!-- Brightness Offset (Sync mode, non-Main) -->
                             <Border x:Name="MonitorOffsetCard" Visibility="Collapsed"
                                     Background="{ThemeResource CardBackgroundFillColorDefaultBrush}"
@@ -505,7 +551,7 @@
                                 </Grid>
                             </Border>
 
-                            <!-- Sync Overscroll Max (100%) (Sync mode, non-Main) -->
+                            <!-- Sync Overscroll Max (Sync mode) -->
                             <Border x:Name="SyncOverscrollMaxCard" Visibility="Collapsed"
                                     Background="{ThemeResource CardBackgroundFillColorDefaultBrush}"
                                     BorderBrush="{ThemeResource CardStrokeColorDefaultBrush}"
@@ -518,8 +564,8 @@
                                     </Grid.ColumnDefinitions>
                                     <FontIcon Glyph="&#xE74A;" FontSize="16" Width="20" Height="20" Margin="0,0,16,0" VerticalAlignment="Center" Foreground="{ThemeResource TextFillColorSecondaryBrush}"/>
                                     <StackPanel Grid.Column="1" VerticalAlignment="Center" Margin="0,0,16,0">
-                                        <TextBlock x:Name="SyncOverscrollMaxTitleText" Text="Overscroll when a display is at 100%" FontSize="14" FontWeight="Normal"/>
-                                        <TextBlock x:Name="SyncOverscrollMaxDescText" Text="Continue increasing other synced displays even when at least one synced display is already at 100%" FontSize="12" Foreground="{ThemeResource TextFillColorSecondaryBrush}" TextWrapping="Wrap"/>
+                                        <TextBlock x:Name="SyncOverscrollMaxTitleText" Text="Overscroll at maximum limit" FontSize="14" FontWeight="Normal"/>
+                                        <TextBlock x:Name="SyncOverscrollMaxDescText" Text="Continue increasing other synced displays even when at least one synced display has reached its maximum brightness limit" FontSize="12" Foreground="{ThemeResource TextFillColorSecondaryBrush}" TextWrapping="Wrap"/>
                                     </StackPanel>
                                     <StackPanel Grid.Column="2" Orientation="Horizontal" Spacing="8" HorizontalAlignment="Right" VerticalAlignment="Center">
                                         <TextBlock x:Name="SyncOverscrollMaxStatusText" Text="On" FontSize="14" VerticalAlignment="Center" Foreground="{ThemeResource TextFillColorPrimaryBrush}"/>
@@ -528,7 +574,7 @@
                                 </Grid>
                             </Border>
 
-                            <!-- Sync Overscroll Min (0%) (Sync mode, non-Main) -->
+                            <!-- Sync Overscroll Min (Sync mode) -->
                             <Border x:Name="SyncOverscrollMinCard" Visibility="Collapsed"
                                     Background="{ThemeResource CardBackgroundFillColorDefaultBrush}"
                                     BorderBrush="{ThemeResource CardStrokeColorDefaultBrush}"
@@ -541,8 +587,8 @@
                                     </Grid.ColumnDefinitions>
                                     <FontIcon Glyph="&#xE74B;" FontSize="16" Width="20" Height="20" Margin="0,0,16,0" VerticalAlignment="Center" Foreground="{ThemeResource TextFillColorSecondaryBrush}"/>
                                     <StackPanel Grid.Column="1" VerticalAlignment="Center" Margin="0,0,16,0">
-                                        <TextBlock x:Name="SyncOverscrollMinTitleText" Text="Overscroll when a display is at 0%" FontSize="14" FontWeight="Normal"/>
-                                        <TextBlock x:Name="SyncOverscrollMinDescText" Text="Continue decreasing other synced displays even when at least one synced display is already at 0%" FontSize="12" Foreground="{ThemeResource TextFillColorSecondaryBrush}" TextWrapping="Wrap"/>
+                                        <TextBlock x:Name="SyncOverscrollMinTitleText" Text="Overscroll at minimum limit" FontSize="14" FontWeight="Normal"/>
+                                        <TextBlock x:Name="SyncOverscrollMinDescText" Text="Continue decreasing other synced displays even when at least one synced display has reached its minimum brightness limit" FontSize="12" Foreground="{ThemeResource TextFillColorSecondaryBrush}" TextWrapping="Wrap"/>
                                     </StackPanel>
                                     <StackPanel Grid.Column="2" Orientation="Horizontal" Spacing="8" HorizontalAlignment="Right" VerticalAlignment="Center">
                                         <TextBlock x:Name="SyncOverscrollMinStatusText" Text="On" FontSize="14" VerticalAlignment="Center" Foreground="{ThemeResource TextFillColorPrimaryBrush}"/>
