@@ -430,6 +430,7 @@ static LRESULT CALLBACK MainWndProc(HWND hwnd, UINT uMsg, WPARAM wParam, LPARAM 
 
     case WM_DISPLAYCHANGE:
     {
+        s_pendingFullGpuReset = true;
         g_MonitorManager.OnDisplayChanged();
 
         // GPU driver update / mode switch occurred: debounce complete graphics pipeline recreation
@@ -441,6 +442,14 @@ static LRESULT CALLBACK MainWndProc(HWND hwnd, UINT uMsg, WPARAM wParam, LPARAM 
             g_monitorRetryCount = 0;
             SetTimer(hwnd, IDT_MONITOR_RETRY, 1500, NULL);
         }
+        return 0;
+    }
+
+    case WM_DWMCOMPOSITIONCHANGED:
+    {
+        // DWM restarted (e.g. GPU driver update or TDR): recreate WinUI 3 / DComp surfaces
+        s_pendingFullGpuReset = true;
+        SetTimer(hwnd, IDT_GPU_RESET_COOLDOWN, 1500, NULL);
         return 0;
     }
 
@@ -585,13 +594,22 @@ static LRESULT CALLBACK MainWndProc(HWND hwnd, UINT uMsg, WPARAM wParam, LPARAM 
         else if (wParam == IDT_MONITOR_RETRY)
         {
             g_monitorRetryCount++;
-            if (g_MonitorManager.Reinitialize() || g_monitorRetryCount >= 8)
+            bool reinitOk = g_MonitorManager.Reinitialize();
+            if (reinitOk || g_monitorRetryCount >= 8)
             {
                 KillTimer(hwnd, IDT_MONITOR_RETRY);
                 g_monitorRetryCount = 0;
                 g_HotkeyManager.RegisterAll(hwnd);
-                g_TrayIcon.SyncExtraTrayIcons();
+                if (reinitOk)
+                {
+                    // GPU driver just finished coming back online: recreate WinUI 3 / DComp surfaces
+                    g_TrayIcon.ResetGraphicsResources();
+                    g_FlyoutWindow.ResetGraphicsResources();
+                    g_OverlayWindow.ResetGraphicsResources();
+                }
+                g_TrayIcon.SyncExtraTrayIcons(true);
                 g_FlyoutWindow.RefreshOnDisplayChange();
+                g_OverlayWindow.RefreshOnDisplayChange();
                 int b = g_MonitorManager.GetCachedBrightness();
                 g_TrayIcon.UpdateBrightness(b);
                 OnSettingsDisplayChanged();
