@@ -319,14 +319,20 @@ static void EnumInternalMonitorsWmi(std::vector<PhysicalMonitorInfo>& monitors, 
                 std::wstring matchedFriendly = !dispCfg.internalFriendlyName.empty() ? dispCfg.internalFriendlyName : L"Internal Display";
                 bool matchedPrimary = fallbackIsPrimary;
 
+                bool matchedTarget = false;
                 for (const auto& t : dispCfg.targets) {
                     if (instName.size() >= t.deviceInstanceId.size() &&
                         _wcsnicmp(instName.c_str(), t.deviceInstanceId.c_str(), t.deviceInstanceId.size()) == 0) {
                         matchedDevName = t.deviceName;
                         if (!t.friendlyName.empty()) matchedFriendly = t.friendlyName;
                         matchedPrimary = IsDevicePrimary(t.deviceName);
+                        matchedTarget = true;
                         break;
                     }
+                }
+                if (!dispCfg.targets.empty() && !matchedTarget) {
+                    pObj.Reset();
+                    continue; // Skip stale/disconnected WMI instance not in active QueryDisplayConfig paths
                 }
 
                 PhysicalMonitorInfo info;
