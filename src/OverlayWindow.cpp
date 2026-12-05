@@ -86,6 +86,16 @@ void OverlayWindow::ApplyPendingBrightness()
     }
 }
 
+bool OverlayWindow::HasPendingChange() const
+{
+    if (s_overlayWindow)
+    {
+        auto p = winrt::get_self<winrt::ClickBrightness::implementation::OverlayWindow>(s_overlayWindow);
+        if (p) return p->HasPendingChange();
+    }
+    return false;
+}
+
 void OverlayWindow::OnThemeChanged()
 {
     if (s_overlayWindow)

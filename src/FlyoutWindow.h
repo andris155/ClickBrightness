@@ -18,6 +18,7 @@ public:
     void SetBrightness(int brightness, bool notifyHardware);
     void SetBrightnessForTarget(const std::wstring& targetMonitorId, int brightness, bool notifyHardware);
     void ApplyPendingBrightness();
+    bool IsInteracting() const;
     void OnThemeChanged();
     void ResetGraphicsResources();
     void RefreshOnDisplayChange();

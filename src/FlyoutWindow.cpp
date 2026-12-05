@@ -156,6 +156,19 @@ void FlyoutWindow::ApplyPendingBrightness()
     if (auto* p = GetImplIfCreated(s_separateFlyoutWindow)) p->ApplyPendingBrightness();
 }
 
+bool FlyoutWindow::IsInteracting() const
+{
+    if (auto* p = GetImplIfCreated(s_mainFlyoutWindow))
+    {
+        if (p->IsInteracting()) return true;
+    }
+    if (auto* p = GetImplIfCreated(s_separateFlyoutWindow))
+    {
+        if (p->IsInteracting()) return true;
+    }
+    return false;
+}
+
 void FlyoutWindow::OnThemeChanged()
 {
     if (auto* p = GetImplIfCreated(s_mainFlyoutWindow)) p->UpdateTheme();

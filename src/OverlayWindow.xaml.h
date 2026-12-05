@@ -20,6 +20,7 @@ namespace winrt::ClickBrightness::implementation
         void TriggerTrayWheelForTarget(const std::wstring& targetMonitorId, int delta);
         void TriggerBrightnessSetForTarget(const std::wstring& targetMonitorId, int target, bool showOsd = true);
         void ApplyPendingBrightness();
+        bool HasPendingChange() const { return m_hasPendingChange; }
         void UpdateContent(int brightness);
         void UpdateMultiContent(const std::wstring& targetMonitorId, int brightness);
         void UpdateTheme();

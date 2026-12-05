@@ -216,6 +216,10 @@ static LRESULT CALLBACK MainWndProc(HWND hwnd, UINT uMsg, WPARAM wParam, LPARAM 
 
     case WM_APP_BRIGHTNESS_UPDATED:
     {
+        if (g_OverlayWindow.HasPendingChange() || g_FlyoutWindow.IsInteracting())
+        {
+            return 0;
+        }
         g_TrayIcon.UpdateBrightness((int)wParam);
         g_TrayIcon.SyncExtraTrayIcons();
         g_FlyoutWindow.SetBrightness((int)wParam, false);
@@ -224,6 +228,10 @@ static LRESULT CALLBACK MainWndProc(HWND hwnd, UINT uMsg, WPARAM wParam, LPARAM 
 
     case WM_APP_POWER_STATE_UPDATED:
     {
+        if (g_OverlayWindow.HasPendingChange() || g_FlyoutWindow.IsInteracting())
+        {
+            return 0;
+        }
         g_TrayIcon.UpdateBrightness(g_MonitorManager.GetCachedBrightness());
         g_TrayIcon.SyncExtraTrayIcons(true);
         if (wParam != 0 || g_FlyoutWindow.IsVisible())

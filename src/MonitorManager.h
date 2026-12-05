@@ -111,6 +111,7 @@ private:
     std::atomic<bool> m_sessionLocked{ false };
     std::atomic<bool> m_isRemoteSession{ false };
     std::atomic<bool> m_skipDdcSafeMode{ false };
+    std::atomic<bool> m_hasPendingWrite{ false };
     std::atomic<int> m_consecutiveFailures;
     ULONGLONG m_lastEnumTick;
 

@@ -858,28 +858,30 @@ void MonitorManager::EnumMonitorsInternal() {
                 }
             }
 
-            // Prioritize Main Display for cached brightness
-            bool foundMain = false;
-            for (const auto& mon : m_monitors) {
-                if (_wcsicmp(mon.id.c_str(), g_Settings.mainMonitorId.c_str()) == 0) {
-                    m_cachedBrightness = SafeCalcBrightnessPercent(mon.currentBrightness, mon.minBrightness, mon.maxBrightness);
-                    foundMain = true;
-                    break;
+            if (!m_hasPendingWrite.load()) {
+                // Prioritize Main Display for cached brightness
+                bool foundMain = false;
+                for (const auto& mon : m_monitors) {
+                    if (_wcsicmp(mon.id.c_str(), g_Settings.mainMonitorId.c_str()) == 0) {
+                        m_cachedBrightness = SafeCalcBrightnessPercent(mon.currentBrightness, mon.minBrightness, mon.maxBrightness);
+                        foundMain = true;
+                        break;
+                    }
                 }
-            }
-            if (!foundMain) {
-                const auto& mon = m_monitors[0];
-                m_cachedBrightness = SafeCalcBrightnessPercent(mon.currentBrightness, mon.minBrightness, mon.maxBrightness);
-            }
-            if (m_cachedBrightness < 0) m_cachedBrightness = 0;
-            if (m_cachedBrightness > 100) m_cachedBrightness = 100;
-            m_syncBaseBrightness = m_cachedBrightness;
-            g_Settings.cachedBrightness = m_cachedBrightness;
+                if (!foundMain) {
+                    const auto& mon = m_monitors[0];
+                    m_cachedBrightness = SafeCalcBrightnessPercent(mon.currentBrightness, mon.minBrightness, mon.maxBrightness);
+                }
+                if (m_cachedBrightness < 0) m_cachedBrightness = 0;
+                if (m_cachedBrightness > 100) m_cachedBrightness = 100;
+                m_syncBaseBrightness = m_cachedBrightness;
+                g_Settings.cachedBrightness = m_cachedBrightness;
 
-            HWND hMain = FindWindowW(L"ClickBrightness_MessageWndClass", L"ClickBrightness_HiddenMsgWindow");
-            if (!hMain) hMain = FindWindowW(L"ClickBrightness_MessageWndClass", NULL);
-            if (hMain) {
-                PostMessageW(hMain, WM_APP_BRIGHTNESS_UPDATED, m_cachedBrightness, 0);
+                HWND hMain = FindWindowW(L"ClickBrightness_MessageWndClass", L"ClickBrightness_HiddenMsgWindow");
+                if (!hMain) hMain = FindWindowW(L"ClickBrightness_MessageWndClass", NULL);
+                if (hMain) {
+                    PostMessageW(hMain, WM_APP_BRIGHTNESS_UPDATED, m_cachedBrightness, 0);
+                }
             }
             m_consecutiveFailures = 0;
         } else {
@@ -1312,6 +1314,7 @@ bool MonitorManager::SetMonitorBrightnessTarget(const std::wstring& targetMonito
     }
 
     if (async) {
+        m_hasPendingWrite = true;
         {
             std::lock_guard<std::mutex> lock(m_workerMutex);
             m_pendingTargetBrightness = brightness;
@@ -1420,7 +1423,7 @@ void MonitorManager::WorkerLoop() {
         if (doReinit) {
             EnumMonitorsInternal();
             UpdateFnSyncListener();
-        } else if (doPowerCheck && GetSimMonitorCount() <= 0) {
+        } else if (doPowerCheck && targetBrightness == kNoPendingBrightness && GetSimMonitorCount() <= 0) {
             bool monitorsChanged = false;
             if (m_hasUnresponsiveMonitor.load()) {
                 std::vector<std::wstring> prevIds;
@@ -1690,6 +1693,12 @@ void MonitorManager::WorkerLoop() {
                         std::lock_guard<std::mutex> lock(m_mutex);
                         m_driverAvailable = false;
                     }
+                }
+            }
+            {
+                std::lock_guard<std::mutex> lock(m_workerMutex);
+                if (m_pendingTargetBrightness == kNoPendingBrightness) {
+                    m_hasPendingWrite = false;
                 }
             }
         }

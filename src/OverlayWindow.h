@@ -16,6 +16,7 @@ public:
     void TriggerTrayWheelForTarget(const std::wstring& targetMonitorId, int delta);
     void TriggerBrightnessSetForTarget(const std::wstring& targetMonitorId, int target, bool showOsd = true);
     void ApplyPendingBrightness();
+    bool HasPendingChange() const;
     void OnThemeChanged();
     void Hide();
     void Destroy();

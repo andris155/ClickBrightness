@@ -213,7 +213,7 @@ namespace winrt::ClickBrightness::implementation
                     m_isUpdatingSlider = true;
                     BrightnessSlider().Value(m_brightness);
                     m_isUpdatingSlider = false;
-                    CommitHardwareBrightness(m_brightness);
+                    CommitHardwareBrightness(m_syncBaseBrightness);
                 }
             })),
             true
@@ -229,7 +229,7 @@ namespace winrt::ClickBrightness::implementation
                     m_isUpdatingSlider = true;
                     BrightnessSlider().Value(m_brightness);
                     m_isUpdatingSlider = false;
-                    CommitHardwareBrightness(m_brightness);
+                    CommitHardwareBrightness(m_syncBaseBrightness);
                 }
             })),
             true

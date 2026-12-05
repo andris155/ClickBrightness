@@ -27,6 +27,7 @@ namespace winrt::ClickBrightness::implementation
         void SetBrightnessForTarget(const std::wstring& targetMonitorId, int brightness, bool notifyHardware);
         void CommitBrightness(bool immediate = false);
         void ApplyPendingBrightness();
+        bool IsInteracting() const { return m_isDraggingSlider || m_hasPendingBrightness; }
         void UpdateTheme();
         void ResetGraphics();
 
