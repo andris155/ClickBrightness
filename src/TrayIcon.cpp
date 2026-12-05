@@ -44,6 +44,9 @@ struct HookSlotInfo {
 static std::mutex s_hookSlotsMutex;
 static std::vector<HookSlotInfo> s_hookSlots;
 static HWND s_hookOwnerWnd = NULL;
+static int s_wheelRemainder = 0;
+static UINT s_wheelLastUid = 0;
+static ULONGLONG s_wheelLastTick = 0;
 
 static void InitTrayMenu();
 
@@ -88,8 +91,22 @@ static LRESULT CALLBACK TrayWheelHookProc(int nCode, WPARAM wParam, LPARAM lPara
                             RECT rcIcon = {};
                             if (SUCCEEDED(Shell_NotifyIconGetRect(&nid, &rcIcon)) && PtInRect(&rcIcon, p->pt))
                             {
-                                int step = (delta > 0) ? s.step : -s.step;
-                                PostMessageW(hOwner, WM_APP_TRAY_WHEEL, static_cast<WPARAM>(step), static_cast<LPARAM>(s.uId));
+                                ULONGLONG nowTick = GetTickCount64();
+                                if (s_wheelLastUid != s.uId || (nowTick - s_wheelLastTick) > 800)
+                                {
+                                    s_wheelRemainder = 0;
+                                }
+                                s_wheelLastUid = s.uId;
+                                s_wheelLastTick = nowTick;
+
+                                int total = s_wheelRemainder + delta;
+                                int notches = total / WHEEL_DELTA;
+                                s_wheelRemainder = total % WHEEL_DELTA;
+                                if (notches != 0)
+                                {
+                                    int step = notches * s.step;
+                                    PostMessageW(hOwner, WM_APP_TRAY_WHEEL, static_cast<WPARAM>(step), static_cast<LPARAM>(s.uId));
+                                }
                                 return 1;
                             }
                         }

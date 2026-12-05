@@ -2623,6 +2623,7 @@ namespace winrt::ClickBrightness::implementation
         // Re-detect monitors
         RedetectMonitorsButton().Click([this](auto&&, auto&&)
         {
+            g_MonitorManager.ResetDdcSafeMode();
             g_MonitorManager.Reinitialize();
             PopulateMonitorsInfo();
         });

@@ -28,6 +28,7 @@ struct PhysicalMonitorInfo {
     std::wstring id;
     std::wstring legacyId;
     std::wstring wmiInstanceName;
+    std::vector<BYTE> wmiBrightnessLevels;
     DWORD minBrightness;
     DWORD maxBrightness;
     DWORD currentBrightness;
@@ -68,7 +69,7 @@ public:
 
     bool IsMainDisplayInternal() const;
     void UpdateFnSyncListener();
-    void HandleWmiBrightnessEvent(int brightness);
+    void HandleWmiBrightnessEvent(const std::wstring& instanceName, int brightness);
 
     bool IsDriverAvailable() const { return m_driverAvailable.load(); }
     bool IsMonitorPoweredOff(const std::wstring& monitorId) const;
@@ -81,6 +82,8 @@ public:
     void OnDisplayPowerOn();
     bool IsDisplayPoweredOn() const { return m_displayPoweredOn.load(); }
     bool HasUnresponsiveMonitor() const { return m_hasUnresponsiveMonitor.load(); }
+    void ResetDdcSafeMode() { m_skipDdcSafeMode = false; }
+    bool IsDdcSafeModeActive() const { return m_skipDdcSafeMode.load(); }
 
     void SetSessionLocked(bool locked);
     bool IsSessionLocked() const { return m_sessionLocked.load(); }
@@ -106,6 +109,7 @@ private:
     std::atomic<bool> m_hasUnresponsiveMonitor{ false };
     std::atomic<bool> m_sessionLocked{ false };
     std::atomic<bool> m_isRemoteSession{ false };
+    std::atomic<bool> m_skipDdcSafeMode{ false };
     std::atomic<int> m_consecutiveFailures;
     ULONGLONG m_lastEnumTick;
 

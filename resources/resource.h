@@ -43,6 +43,8 @@
 #define IDT_POWER_STATE_POLL            3008
 #define IDT_SCHEDULE_TICK               3009
 #define IDT_SCHEDULE_EXACT              3010
+#define IDT_WAKE_RESYNC                 3011
+#define IDT_POWER_STATUS_RESYNC         3012
 
 // Custom Windows Messages
 #define WM_APP_TRAYMSG                  (WM_APP + 1)
