@@ -349,6 +349,22 @@ static LRESULT CALLBACK MainWndProc(HWND hwnd, UINT uMsg, WPARAM wParam, LPARAM 
         return 0;
     }
 
+    case WM_QUERYENDSESSION:
+    {
+        return TRUE;
+    }
+
+    case WM_ENDSESSION:
+    {
+        if (wParam != FALSE)
+        {
+            g_OverlayWindow.ApplyPendingBrightness();
+            g_FlyoutWindow.ApplyPendingBrightness();
+            g_Settings.Save();
+        }
+        return 0;
+    }
+
     case WM_HOTKEY:
     {
         static ULONGLONG s_lastHotkeyTick = 0;

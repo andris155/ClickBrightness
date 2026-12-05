@@ -1161,7 +1161,6 @@ void AppSettings::ApplyMonitorCustomizationToLegacy(const MonitorControlConfig& 
     scheduleSunriseOffset = src.scheduleSunriseOffset;
     scheduleSunsetOffset = src.scheduleSunsetOffset;
     scheduleShowOsd = src.scheduleShowOsd;
-    cachedBrightness = src.cachedBrightness;
 }
 
 
