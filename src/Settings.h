@@ -19,6 +19,7 @@ struct MonitorControlConfig {
     int maxBrightnessPct = 100; // 0 to 100 maximum allowed brightness percentage
     bool syncOverscrollMax = true;     // Allow overscrolling when a synced display is already at its maximum limit
     bool syncOverscrollMin = true;     // Allow overscrolling when a synced display is already at its minimum limit
+    bool forceLowLevelVcp10 = false;   // Force low-level VCP 0x10 instead of high-level Dxva2 brightness APIs
 
     // Shortcuts (without timings)
     bool hotkeyAdjustEnabled = false;

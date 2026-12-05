@@ -361,6 +361,7 @@ void AppSettings::Load() {
         if (cfg.minBrightnessPct > cfg.maxBrightnessPct) cfg.minBrightnessPct = cfg.maxBrightnessPct;
         cfg.syncOverscrollMax = (iniFile.GetInt(sec, L"SyncOverscrollMax", 1) != 0);
         cfg.syncOverscrollMin = (iniFile.GetInt(sec, L"SyncOverscrollMin", 1) != 0);
+        cfg.forceLowLevelVcp10 = (iniFile.GetInt(sec, L"ForceLowLevelVcp10", 0) != 0);
 
         // Shortcuts
         cfg.hotkeyAdjustEnabled = (iniFile.GetInt(sec, L"HotkeyAdjustEnabled", cfg.hotkeyAdjustEnabled ? 1 : 0) != 0);
@@ -605,6 +606,7 @@ void AppSettings::Save() const {
         addLine(L"MaxBrightnessPct", std::to_wstring(cfg.maxBrightnessPct));
         addLine(L"SyncOverscrollMax", cfg.syncOverscrollMax ? L"1" : L"0");
         addLine(L"SyncOverscrollMin", cfg.syncOverscrollMin ? L"1" : L"0");
+        addLine(L"ForceLowLevelVcp10", cfg.forceLowLevelVcp10 ? L"1" : L"0");
         addLine(L"HotkeyAdjustEnabled", cfg.hotkeyAdjustEnabled ? L"1" : L"0");
         addLine(L"HotkeyAdjustShowOsd", cfg.hotkeyAdjustShowOsd ? L"1" : L"0");
         addLine(L"HotkeyUpMods", std::to_wstring(cfg.hotkeyUpMods));
@@ -979,6 +981,7 @@ MonitorControlConfig AppSettings::GetEffectiveMonitorConfig(const std::wstring& 
         result.maxBrightnessPct = own.maxBrightnessPct;
         result.syncOverscrollMax = own.syncOverscrollMax;
         result.syncOverscrollMin = own.syncOverscrollMin;
+        result.forceLowLevelVcp10 = own.forceLowLevelVcp10;
         result.overlayUseWindowsAccent = own.overlayUseWindowsAccent;
         result.overlayAccentColor = own.overlayAccentColor;
         result.overlayUseDualColors = own.overlayUseDualColors;

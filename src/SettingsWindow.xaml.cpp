@@ -772,6 +772,7 @@ namespace winrt::ClickBrightness::implementation
                 { g_Loc.Get(L"Opt_MonitorControlMode", L"Control Mode").c_str(), catMon, L"control mode sync separate independent", L"Monitors", MonitorControlModeComboBox() },
                 { g_Loc.Get(L"Opt_MonitorMinBrightness", L"Minimum Brightness (%)").c_str(), catMon, L"minimum min brightness range clamp limit", L"Monitors", MonitorMinBrightnessSlider() },
                 { g_Loc.Get(L"Opt_MonitorMaxBrightness", L"Maximum Brightness (%)").c_str(), catMon, L"maximum max brightness range clamp limit", L"Monitors", MonitorMaxBrightnessSlider() },
+                { g_Loc.Get(L"Opt_MonitorForceVcp10", L"Force Low-Level DDC/CI (VCP 0x10)").c_str(), catMon, L"vcp 0x10 low level ddcci force compatibility", L"Monitors", MonitorForceVcp10Toggle() },
                 { g_Loc.Get(L"Opt_MonitorOffset", L"Brightness Offset (%)").c_str(), catMon, L"offset relative sync main display", L"Monitors", MonitorOffsetSlider() },
 
                 // Shortcuts (under Monitors)
@@ -1286,6 +1287,18 @@ namespace winrt::ClickBrightness::implementation
         {
             if (m_isUpdatingUI || m_selectedConfigMonitorId.empty() || std::isnan(e.NewValue())) return;
             applyMaxBrightness(static_cast<int>(std::round(e.NewValue())));
+        });
+
+        // Per-Monitor Force Low-Level VCP 0x10
+        MonitorForceVcp10Toggle().Toggled([this](auto&&, auto&&)
+        {
+            if (m_isUpdatingUI || m_selectedConfigMonitorId.empty()) return;
+            bool on = MonitorForceVcp10Toggle().IsOn();
+            g_Settings.GetOrCreateMonitorConfig(m_selectedConfigMonitorId).forceLowLevelVcp10 = on;
+            MonitorForceVcp10StatusText().Text(on ? g_Loc.Get(L"Common_On", L"On") : g_Loc.Get(L"Common_Off", L"Off"));
+            ApplyAndSave();
+            g_MonitorManager.Reinitialize();
+            g_FlyoutWindow.RefreshOnDisplayChange();
         });
 
         // Per-Monitor Offset Slider & NumberBox
@@ -3135,6 +3148,8 @@ namespace winrt::ClickBrightness::implementation
         MonitorMinBrightnessNumberBox().Value(cfg->minBrightnessPct);
         MonitorMaxBrightnessSlider().Value(cfg->maxBrightnessPct);
         MonitorMaxBrightnessNumberBox().Value(cfg->maxBrightnessPct);
+        MonitorForceVcp10Toggle().IsOn(cfg->forceLowLevelVcp10);
+        MonitorForceVcp10StatusText().Text(cfg->forceLowLevelVcp10 ? g_Loc.Get(L"Common_On", L"On") : g_Loc.Get(L"Common_Off", L"Off"));
         MonitorOffsetSlider().Value(cfg->offset);
         MonitorOffsetNumberBox().Value(cfg->offset);
         SyncOverscrollMaxToggle().IsOn(cfg->syncOverscrollMax);
@@ -3277,6 +3292,8 @@ namespace winrt::ClickBrightness::implementation
         MonitorMinBrightnessDescText().Text(g_Loc.Get(L"Desc_MonitorMinBrightness", L"Lowest brightness percentage allowed for this display (0-100%)"));
         MonitorMaxBrightnessTitleText().Text(g_Loc.Get(L"Opt_MonitorMaxBrightness", L"Maximum Brightness (%)"));
         MonitorMaxBrightnessDescText().Text(g_Loc.Get(L"Desc_MonitorMaxBrightness", L"Highest brightness percentage allowed for this display (0-100%)"));
+        MonitorForceVcp10TitleText().Text(g_Loc.Get(L"Opt_MonitorForceVcp10", L"Force Low-Level DDC/CI (VCP 0x10)"));
+        MonitorForceVcp10DescText().Text(g_Loc.Get(L"Desc_MonitorForceVcp10", L"Use direct VCP 0x10 commands instead of standard Windows DDC/CI brightness APIs for this display"));
         MonitorOffsetTitleText().Text(g_Loc.Get(L"Opt_MonitorOffset", L"Brightness Offset (%)"));
         MonitorOffsetDescText().Text(g_Loc.Get(L"Desc_MonitorOffset", L"Relative brightness offset applied compared to the Main Display"));
         SyncOverscrollMaxTitleText().Text(g_Loc.Get(L"Opt_SyncOverscrollMax", L"Overscroll at maximum limit"));

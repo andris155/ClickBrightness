@@ -34,6 +34,7 @@ struct PhysicalMonitorInfo {
     DWORD currentBrightness;
     bool isPrimary;
     bool isInternal;
+    bool useLowLevelVcp10 = false;
     bool isPoweredOff = false;
     int consecutiveWriteFailures = 0;
     ULONGLONG lastPowerCheckTick = 0;

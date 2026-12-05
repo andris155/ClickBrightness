@@ -447,6 +447,7 @@ struct EnumContext {
     std::map<std::wstring, std::vector<std::wstring>> friendlyNames;
     std::map<std::wstring, std::vector<std::wstring>> modelIds;
     std::map<std::wstring, std::vector<std::wstring>> connectionNames;
+    std::vector<std::wstring> excludedWmiDevices;
     std::map<std::wstring, int> modelCounts;
     int unresponsiveCount = 0;
 };
@@ -499,22 +500,33 @@ static bool IsValidBrightnessReading(DWORD minB, DWORD curB, DWORD maxB) {
     return (minB < maxB) && (minB <= curB) && (curB <= maxB);
 }
 
-static bool GetMonitorBrightnessWithRetry(HANDLE hPhysical, DWORD* minB, DWORD* curB, DWORD* maxB) {
-    if (GetMonitorBrightness(hPhysical, minB, curB, maxB)) {
-        return IsValidBrightnessReading(*minB, *curB, *maxB);
-    }
-    if (IsTransientDdcCiError(GetLastError())) {
-        if (GetMonitorBrightness(hPhysical, minB, curB, maxB)) {
-            return IsValidBrightnessReading(*minB, *curB, *maxB);
+static bool GetMonitorBrightnessWithRetry(HANDLE hPhysical, DWORD* minB, DWORD* curB, DWORD* maxB, bool useLowLevelVcp10 = false) {
+    auto tryRead = [&]() -> bool {
+        if (useLowLevelVcp10) {
+            *minB = 0;
+            return (GetVCPFeatureAndVCPFeatureReply(hPhysical, 0x10, NULL, curB, maxB) != FALSE)
+                && IsValidBrightnessReading(*minB, *curB, *maxB);
         }
+        return (GetMonitorBrightness(hPhysical, minB, curB, maxB) != FALSE)
+            && IsValidBrightnessReading(*minB, *curB, *maxB);
+    };
+    if (tryRead()) return true;
+    if (IsTransientDdcCiError(GetLastError())) {
+        return tryRead();
     }
     return false;
 }
 
-static bool SetMonitorBrightnessWithRetry(HANDLE hPhysical, DWORD val) {
-    if (SetMonitorBrightness(hPhysical, val)) return true;
+static bool SetPhysicalBrightnessRaw(HANDLE hPhysical, DWORD val, bool useLowLevelVcp10) {
+    return useLowLevelVcp10
+        ? (SetVCPFeature(hPhysical, 0x10, val) != FALSE)
+        : (SetMonitorBrightness(hPhysical, val) != FALSE);
+}
+
+static bool SetMonitorBrightnessWithRetry(HANDLE hPhysical, DWORD val, bool useLowLevelVcp10 = false) {
+    if (SetPhysicalBrightnessRaw(hPhysical, val, useLowLevelVcp10)) return true;
     if (IsTransientDdcCiError(GetLastError())) {
-        return SetMonitorBrightness(hPhysical, val) != FALSE;
+        return SetPhysicalBrightnessRaw(hPhysical, val, useLowLevelVcp10);
     }
     return false;
 }
@@ -544,6 +556,17 @@ static BOOL CALLBACK MonitorEnumCallback(HMONITOR hMonitor, HDC hdcMonitor, LPRE
         devName = mi.szDevice;
     }
 
+    if (!devName.empty()) {
+        for (const auto& ex : ctx->excludedWmiDevices) {
+            if (_wcsicmp(devName.c_str(), ex.c_str()) == 0) {
+                auto mit = ctx->modelIds.find(devName);
+                if (mit == ctx->modelIds.end() || mit->second.size() <= 1) {
+                    return TRUE; // Already claimed by WMI internal panel
+                }
+            }
+        }
+    }
+
     DWORD numMonitors = 0;
     if (GetNumberOfPhysicalMonitorsFromHMONITOR(hMonitor, &numMonitors) && numMonitors > 0) {
         std::vector<PHYSICAL_MONITOR> phys(numMonitors);
@@ -551,8 +574,41 @@ static BOOL CALLBACK MonitorEnumCallback(HMONITOR hMonitor, HDC hdcMonitor, LPRE
             for (DWORD i = 0; i < numMonitors; ++i) {
                 ctx->rawMonitors->push_back(phys[i]);
 
+                std::wstring cleanDev = devName;
+                size_t slashPos = cleanDev.find_last_of(L"\\/");
+                if (slashPos != std::wstring::npos) {
+                    cleanDev = cleanDev.substr(slashPos + 1);
+                }
+                std::wstring legacyId = cleanDev + L"#" + std::to_wstring(i);
+
+                std::wstring modelId;
+                auto mit = ctx->modelIds.find(devName);
+                if (mit != ctx->modelIds.end() && !mit->second.empty()) {
+                    modelId = (i < mit->second.size()) ? mit->second[i] : mit->second[0];
+                }
+                std::wstring candidateId = !modelId.empty()
+                    ? (modelId + L"#" + std::to_wstring(ctx->modelCounts[modelId]))
+                    : legacyId;
+                const auto* cfg = g_Settings.FindMonitorConfig(candidateId);
+                if (!cfg && _wcsicmp(legacyId.c_str(), candidateId.c_str()) != 0) {
+                    cfg = g_Settings.FindMonitorConfig(legacyId);
+                }
+                bool forceVcp10 = (cfg && cfg->forceLowLevelVcp10);
+                bool useLowLevel = forceVcp10;
+
                 DWORD minB = 0, curB = 0, maxB = 100;
-                if (GetMonitorBrightnessWithRetry(phys[i].hPhysicalMonitor, &minB, &curB, &maxB)) {
+                bool readOk = false;
+                if (forceVcp10) {
+                    readOk = GetMonitorBrightnessWithRetry(phys[i].hPhysicalMonitor, &minB, &curB, &maxB, true);
+                } else {
+                    readOk = GetMonitorBrightnessWithRetry(phys[i].hPhysicalMonitor, &minB, &curB, &maxB, false);
+                    if (!readOk) {
+                        readOk = GetMonitorBrightnessWithRetry(phys[i].hPhysicalMonitor, &minB, &curB, &maxB, true);
+                        if (readOk) useLowLevel = true;
+                    }
+                }
+
+                if (readOk) {
                     PhysicalMonitorInfo info;
                     info.hPhysical = phys[i].hPhysicalMonitor;
                     info.description = phys[i].szPhysicalMonitorDescription;
@@ -577,19 +633,7 @@ static BOOL CALLBACK MonitorEnumCallback(HMONITOR hMonitor, HDC hdcMonitor, LPRE
                         }
                     }
 
-                    std::wstring cleanDev = devName;
-                    size_t slashPos = cleanDev.find_last_of(L"\\/");
-                    if (slashPos != std::wstring::npos) {
-                        cleanDev = cleanDev.substr(slashPos + 1);
-                    }
-                    std::wstring legacyId = cleanDev + L"#" + std::to_wstring(i);
                     info.legacyId = legacyId;
-
-                    std::wstring modelId;
-                    auto mit = ctx->modelIds.find(devName);
-                    if (mit != ctx->modelIds.end() && !mit->second.empty()) {
-                        modelId = (i < mit->second.size()) ? mit->second[i] : mit->second[0];
-                    }
                     if (!modelId.empty()) {
                         int modelIdx = ctx->modelCounts[modelId]++;
                         info.id = modelId + L"#" + std::to_wstring(modelIdx);
@@ -601,6 +645,7 @@ static BOOL CALLBACK MonitorEnumCallback(HMONITOR hMonitor, HDC hdcMonitor, LPRE
                     info.currentBrightness = curB;
                     info.isPrimary = isPrimary;
                     info.isInternal = false;
+                    info.useLowLevelVcp10 = useLowLevel;
                     info.isPoweredOff = IsExternalMonitorPoweredOffVcp(phys[i].hPhysicalMonitor);
                     info.consecutiveWriteFailures = 0;
                     ctx->monitors->push_back(info);
@@ -747,11 +792,17 @@ void MonitorManager::EnumMonitorsInternal() {
         ctx.modelIds = dispCfg.modelIds;
         ctx.connectionNames = dispCfg.connectionNames;
 
+        EnumInternalMonitorsWmi(newMonitors, dispCfg);
+        for (const auto& mon : newMonitors) {
+            if (mon.isInternal && !mon.deviceName.empty()) {
+                ctx.excludedWmiDevices.push_back(mon.deviceName);
+            }
+        }
+
         if (!m_skipDdcSafeMode.load()) {
             DiscoveryLockGuard lockGuard(GetDiscoveryLockPath());
             EnumDisplayMonitors(NULL, NULL, MonitorEnumCallback, reinterpret_cast<LPARAM>(&ctx));
         }
-        EnumInternalMonitorsWmi(newMonitors, dispCfg);
         hasUnresponsive = (ctx.unresponsiveCount > 0);
     }
 
@@ -900,7 +951,7 @@ int MonitorManager::GetCurrentBrightness() {
             DWORD minB = 0, curB = 0, maxB = 100;
             bool ok = mon.isInternal
                 ? GetInternalBrightnessWmi(mon.wmiInstanceName, curB)
-                : GetMonitorBrightnessWithRetry(mon.hPhysical, &minB, &curB, &maxB);
+                : GetMonitorBrightnessWithRetry(mon.hPhysical, &minB, &curB, &maxB, mon.useLowLevelVcp10);
             if (ok) {
                 mon.currentBrightness = curB;
                 if (!mon.isInternal) {
@@ -923,7 +974,7 @@ int MonitorManager::GetCurrentBrightness() {
             DWORD minB = 0, curB = 0, maxB = 100;
             bool ok = mon.isInternal
                 ? GetInternalBrightnessWmi(mon.wmiInstanceName, curB)
-                : GetMonitorBrightnessWithRetry(mon.hPhysical, &minB, &curB, &maxB);
+                : GetMonitorBrightnessWithRetry(mon.hPhysical, &minB, &curB, &maxB, mon.useLowLevelVcp10);
             if (ok) {
                 mon.currentBrightness = curB;
                 if (!mon.isInternal) {
@@ -943,7 +994,7 @@ int MonitorManager::GetCurrentBrightness() {
         DWORD minB = 0, curB = 0, maxB = 100;
         bool ok = mon.isInternal
             ? GetInternalBrightnessWmi(mon.wmiInstanceName, curB)
-            : GetMonitorBrightnessWithRetry(mon.hPhysical, &minB, &curB, &maxB);
+            : GetMonitorBrightnessWithRetry(mon.hPhysical, &minB, &curB, &maxB, mon.useLowLevelVcp10);
         if (ok) {
             mon.currentBrightness = curB;
             if (!mon.isInternal) {
@@ -999,7 +1050,7 @@ int MonitorManager::GetMonitorBrightnessById(const std::wstring& monitorId) {
             DWORD minB = 0, curB = 0, maxB = 100;
             bool ok = mon.isInternal
                 ? GetInternalBrightnessWmi(mon.wmiInstanceName, curB)
-                : GetMonitorBrightnessWithRetry(mon.hPhysical, &minB, &curB, &maxB);
+                : GetMonitorBrightnessWithRetry(mon.hPhysical, &minB, &curB, &maxB, mon.useLowLevelVcp10);
             if (ok) {
                 mon.currentBrightness = curB;
                 if (!mon.isInternal) {
@@ -1315,7 +1366,7 @@ bool MonitorManager::SetMonitorBrightnessTarget(const std::wstring& targetMonito
                 SyncActivePowerSchemeBrightness(targetVal);
             }
         } else {
-            if (!SetMonitorBrightnessWithRetry(mon.hPhysical, targetVal)) {
+            if (!SetMonitorBrightnessWithRetry(mon.hPhysical, targetVal, mon.useLowLevelVcp10)) {
                 allSuccess = false;
             }
         }
@@ -1444,6 +1495,7 @@ void MonitorManager::WorkerLoop() {
                 std::wstring id;
                 HANDLE hPhysical;
                 bool isInternal;
+                bool useLowLevelVcp10;
                 std::wstring wmiInstanceName;
                 DWORD targetVal;
             };
@@ -1480,7 +1532,7 @@ void MonitorManager::WorkerLoop() {
                         if (mon.isInternal && !isSim) {
                             targetVal = SnapToWmiLevels(targetVal, mon.wmiBrightnessLevels);
                         }
-                        targets.push_back({ mon.id, mon.hPhysical, mon.isInternal, mon.wmiInstanceName, targetVal });
+                        targets.push_back({ mon.id, mon.hPhysical, mon.isInternal, mon.useLowLevelVcp10, mon.wmiInstanceName, targetVal });
                     }
                 }
             }
@@ -1531,7 +1583,7 @@ void MonitorManager::WorkerLoop() {
                         SyncActivePowerSchemeBrightness(tgt.targetVal);
                     }
                 } else {
-                    ok = (SetMonitorBrightness(tgt.hPhysical, tgt.targetVal) != FALSE);
+                    ok = SetPhysicalBrightnessRaw(tgt.hPhysical, tgt.targetVal, tgt.useLowLevelVcp10);
                     if (!ok) {
                         DWORD err = GetLastError();
                         if (IsMonitorHandleGoneError(err)) {
@@ -1540,7 +1592,7 @@ void MonitorManager::WorkerLoop() {
                         } else {
                             // Immediate 1-time retry for transient I2C/checksum errors, then progressive backoff
                             if (IsTransientDdcCiError(err)) {
-                                ok = (SetMonitorBrightness(tgt.hPhysical, tgt.targetVal) != FALSE);
+                                ok = SetPhysicalBrightnessRaw(tgt.hPhysical, tgt.targetVal, tgt.useLowLevelVcp10);
                             }
                             if (!ok) {
                                 const int retryDelaysMs[] = { 25, 120 };
@@ -1552,7 +1604,7 @@ void MonitorManager::WorkerLoop() {
                                             break;
                                         }
                                     }
-                                    ok = (SetMonitorBrightness(tgt.hPhysical, tgt.targetVal) != FALSE);
+                                    ok = SetPhysicalBrightnessRaw(tgt.hPhysical, tgt.targetVal, tgt.useLowLevelVcp10);
                                     if (ok) break;
                                     if (IsMonitorHandleGoneError(GetLastError())) {
                                         std::lock_guard<std::mutex> lock(m_workerMutex);
