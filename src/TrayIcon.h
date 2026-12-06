@@ -57,6 +57,7 @@ private:
     void InitD2D();
     void CleanupD2D();
     HICON GetOrLoadCustomIcon(const std::wstring& spec, int iconSize);
+    bool UpdateExtraSlotIcon(ExtraTraySlot& slot, int brightness);
 
     HWND m_hOwnerWnd;
     UINT m_uId;

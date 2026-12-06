@@ -870,9 +870,10 @@ bool TrayIcon::UpdateBrightnessForTarget(const std::wstring& targetMonitorId, in
 
         // Also update any Sync-mode separate tray icons with their offsetted brightness
         for (auto& slot : m_extraSlots) {
-            if (slot.created && slot.isSyncSlot) {
+            if (slot.created && slot.isSyncSlot &&
+                _wcsicmp(slot.monitorId.c_str(), g_Settings.mainMonitorId.c_str()) != 0) {
                 int syncB = g_MonitorManager.GetEffectiveSyncedBrightness(slot.monitorId, rawBrightness);
-                UpdateBrightnessForTarget(slot.monitorId, syncB);
+                UpdateExtraSlotIcon(slot, syncB);
             }
         }
         return ok;
@@ -880,53 +881,59 @@ bool TrayIcon::UpdateBrightnessForTarget(const std::wstring& targetMonitorId, in
 
     for (auto& slot : m_extraSlots) {
         if (_wcsicmp(slot.monitorId.c_str(), targetMonitorId.c_str()) == 0 && slot.created) {
-            slot.lastBrightness = brightness;
-            const auto& cfg = g_Settings.GetEffectiveMonitorConfig(slot.monitorId);
-            HICON hNewIcon = NULL;
-            bool isOffBlocked = (g_Settings.disableTurnedOffControl && g_MonitorManager.IsMonitorPoweredOff(slot.monitorId));
-            bool isCustomMode = (cfg.trayPercentageMode == 4 && !isOffBlocked);
-            bool hidePctIcon = (cfg.trayPercentageMode == 2) || isCustomMode || isOffBlocked;
-            if (!hidePctIcon) {
-                hNewIcon = slot.iconCache[brightness];
-                if (!hNewIcon) {
-                    hNewIcon = CreateBrightnessIconForConfig(brightness, cfg);
-                    slot.iconCache[brightness] = hNewIcon;
-                }
-            } else if (isCustomMode) {
-                HWND hTaskbar = FindWindowW(L"Shell_TrayWnd", NULL);
-                UINT dpi = hTaskbar ? GetDpiForWindow(hTaskbar) : GetDpiForSystem();
-                int iconSize = GetSystemMetricsForDpi(SM_CXSMICON, dpi);
-                if (iconSize <= 0) iconSize = 16;
-                bool isTaskbarDark = !IsTrayColorLight();
-                const std::wstring& spec = (cfg.trayIconUseDualCustomIcons && isTaskbarDark) ? cfg.trayCustomIconDark : cfg.trayCustomIcon;
-                hNewIcon = GetOrLoadCustomIcon(spec, iconSize);
-            }
-            if (!hNewIcon) {
-                hNewIcon = m_hBaseSunIcon ? m_hBaseSunIcon : LoadIconW(NULL, (LPCWSTR)IDI_APPLICATION);
-            }
-            if (!hNewIcon) return false;
-
-            std::wstring name = !cfg.customName.empty() ? cfg.customName : slot.monitorId;
-            std::wstring tip = FormatTrayTip(name, brightness, slot.monitorId);
-            if (slot.lastSentIcon == hNewIcon && slot.lastSentTip == tip) {
-                return true;
-            }
-
-            NOTIFYICONDATAW nid = { sizeof(NOTIFYICONDATAW) };
-            nid.hWnd = m_hOwnerWnd;
-            nid.uID = slot.uId;
-            nid.uFlags = NIF_ICON | NIF_TIP | NIF_SHOWTIP;
-            nid.hIcon = hNewIcon;
-            StringCchCopyW(nid.szTip, ARRAYSIZE(nid.szTip), tip.c_str());
-            bool ok = (Shell_NotifyIconW(NIM_MODIFY, &nid) == TRUE);
-            if (ok) {
-                slot.lastSentIcon = hNewIcon;
-                slot.lastSentTip = tip;
-            }
-            return ok;
+            return UpdateExtraSlotIcon(slot, brightness);
         }
     }
     return false;
+}
+
+bool TrayIcon::UpdateExtraSlotIcon(ExtraTraySlot& slot, int brightness) {
+    if (!slot.created) return false;
+    brightness = (std::clamp)(brightness, 0, 100);
+    slot.lastBrightness = brightness;
+    const auto& cfg = g_Settings.GetEffectiveMonitorConfig(slot.monitorId);
+    HICON hNewIcon = NULL;
+    bool isOffBlocked = (g_Settings.disableTurnedOffControl && g_MonitorManager.IsMonitorPoweredOff(slot.monitorId));
+    bool isCustomMode = (cfg.trayPercentageMode == 4 && !isOffBlocked);
+    bool hidePctIcon = (cfg.trayPercentageMode == 2) || isCustomMode || isOffBlocked;
+    if (!hidePctIcon) {
+        hNewIcon = slot.iconCache[brightness];
+        if (!hNewIcon) {
+            hNewIcon = CreateBrightnessIconForConfig(brightness, cfg);
+            slot.iconCache[brightness] = hNewIcon;
+        }
+    } else if (isCustomMode) {
+        HWND hTaskbar = FindWindowW(L"Shell_TrayWnd", NULL);
+        UINT dpi = hTaskbar ? GetDpiForWindow(hTaskbar) : GetDpiForSystem();
+        int iconSize = GetSystemMetricsForDpi(SM_CXSMICON, dpi);
+        if (iconSize <= 0) iconSize = 16;
+        bool isTaskbarDark = !IsTrayColorLight();
+        const std::wstring& spec = (cfg.trayIconUseDualCustomIcons && isTaskbarDark) ? cfg.trayCustomIconDark : cfg.trayCustomIcon;
+        hNewIcon = GetOrLoadCustomIcon(spec, iconSize);
+    }
+    if (!hNewIcon) {
+        hNewIcon = m_hBaseSunIcon ? m_hBaseSunIcon : LoadIconW(NULL, (LPCWSTR)IDI_APPLICATION);
+    }
+    if (!hNewIcon) return false;
+
+    std::wstring name = !cfg.customName.empty() ? cfg.customName : slot.monitorId;
+    std::wstring tip = FormatTrayTip(name, brightness, slot.monitorId);
+    if (slot.lastSentIcon == hNewIcon && slot.lastSentTip == tip) {
+        return true;
+    }
+
+    NOTIFYICONDATAW nid = { sizeof(NOTIFYICONDATAW) };
+    nid.hWnd = m_hOwnerWnd;
+    nid.uID = slot.uId;
+    nid.uFlags = NIF_ICON | NIF_TIP | NIF_SHOWTIP;
+    nid.hIcon = hNewIcon;
+    StringCchCopyW(nid.szTip, ARRAYSIZE(nid.szTip), tip.c_str());
+    bool ok = (Shell_NotifyIconW(NIM_MODIFY, &nid) == TRUE);
+    if (ok) {
+        slot.lastSentIcon = hNewIcon;
+        slot.lastSentTip = tip;
+    }
+    return ok;
 }
 
 void TrayIcon::SyncExtraTrayIcons(bool forceRefresh) {
