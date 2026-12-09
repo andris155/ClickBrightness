@@ -2,7 +2,8 @@
   "__language_code": "hu-HU",
   "__language_name": "Magyar",
 
-  "AppTitle": "ClickBrightness beállítások",
+  "AppTitle": "ClickBrightness",
+  "Tip_ToggleNavigation": "Navigáció váltása",
   "Nav_General": "Általános",
   "Nav_Monitors": "Monitorok",
   "Nav_Timings": "Időzítések és globális",

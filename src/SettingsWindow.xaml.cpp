@@ -335,7 +335,7 @@ namespace winrt::ClickBrightness::implementation
 
             if (m_appWindow)
             {
-                m_appWindow.Title(L"ClickBrightness settings");
+                m_appWindow.Title(L"ClickBrightness");
                 if (!icoFullPath.empty())
                 {
                     m_appWindow.SetIcon(icoFullPath);
@@ -394,8 +394,19 @@ namespace winrt::ClickBrightness::implementation
         ExtendsContentIntoTitleBar(true);
         SetTitleBar(AppTitleBar());
 
-        AppTitleBar().SizeChanged([this](auto&&, auto&&)
+        AppTitleBar().SizeChanged([this](auto&&, winrt::Microsoft::UI::Xaml::SizeChangedEventArgs const& args)
         {
+            double w = args.NewSize().Width;
+            auto targetTitleVis = (w < 620.0)
+                ? winrt::Microsoft::UI::Xaml::Visibility::Collapsed
+                : winrt::Microsoft::UI::Xaml::Visibility::Visible;
+            if (AppTitleBarText().Visibility() != targetTitleVis)
+            {
+                AppTitleBarText().Visibility(targetTitleVis);
+            }
+            SettingsScrollViewer().Padding(w < 640.0
+                ? winrt::Microsoft::UI::Xaml::Thickness{ 12, 4, 12, 16 }
+                : winrt::Microsoft::UI::Xaml::Thickness{ 24, 4, 24, 16 });
             UpdateTitleBarDragRegions();
         });
 
@@ -449,6 +460,7 @@ namespace winrt::ClickBrightness::implementation
             };
 
             addPassthrough(SettingsSearchBox());
+            addPassthrough(TitleBarNavToggleButton());
             if (TitleBarBackButton().Visibility() == winrt::Microsoft::UI::Xaml::Visibility::Visible)
             {
                 addPassthrough(TitleBarBackButton());
@@ -474,9 +486,7 @@ namespace winrt::ClickBrightness::implementation
         bool visChanged = (btn.Visibility() != targetVis);
         btn.IsEnabled(usable);
         btn.Visibility(targetVis);
-        TitleBarLeftPanel().Padding(usable
-            ? winrt::Microsoft::UI::Xaml::Thickness{ 8, 0, 16, 0 }
-            : winrt::Microsoft::UI::Xaml::Thickness{ 16, 0, 16, 0 });
+        TitleBarLeftPanel().Padding(winrt::Microsoft::UI::Xaml::Thickness{ 8, 0, 12, 0 });
         if (visChanged)
         {
             AppTitleBar().UpdateLayout();
@@ -1026,6 +1036,10 @@ namespace winrt::ClickBrightness::implementation
         MonitorsScheduleCard().Click([this](auto&&, auto&&)
         {
             OpenMonitorsSubpage(L"Schedule");
+        });
+        TitleBarNavToggleButton().Click([this](auto&&, auto&&)
+        {
+            NavView().IsPaneOpen(!NavView().IsPaneOpen());
         });
         TitleBarBackButton().Click([this](auto&&, auto&&)
         {
@@ -3252,9 +3266,12 @@ namespace winrt::ClickBrightness::implementation
 
         if (m_appWindow)
         {
-            m_appWindow.Title(g_Loc.Get(L"AppTitle", L"ClickBrightness settings"));
+            m_appWindow.Title(g_Loc.Get(L"AppTitle", L"ClickBrightness"));
         }
-        AppTitleBarText().Text(g_Loc.Get(L"AppTitle", L"ClickBrightness settings"));
+        AppTitleBarText().Text(g_Loc.Get(L"AppTitle", L"ClickBrightness"));
+        winrt::Microsoft::UI::Xaml::Controls::ToolTipService::SetToolTip(
+            TitleBarNavToggleButton(),
+            box_value(g_Loc.Get(L"Tip_ToggleNavigation", L"Toggle navigation")));
 
         // Navigation
         NavItemGeneral().Content(box_value(g_Loc.Get(L"Nav_General", L"General")));
@@ -3864,6 +3881,18 @@ namespace winrt::ClickBrightness::implementation
                 FillRect(hdc, &rc, hbr);
                 DeleteObject(hbr);
                 return 1;
+            }
+        }
+        else if (uMsg == WM_GETMINMAXINFO)
+        {
+            auto* mmi = reinterpret_cast<MINMAXINFO*>(lParam);
+            if (mmi)
+            {
+                UINT dpi = GetDpiForWindow(hWnd);
+                if (dpi == 0) dpi = 96;
+                mmi->ptMinTrackSize.x = MulDiv(500, dpi, 96);
+                mmi->ptMinTrackSize.y = MulDiv(400, dpi, 96);
+                return 0;
             }
         }
         else if (uMsg == WM_TIMER && wParam == 102)

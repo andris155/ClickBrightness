@@ -2,7 +2,8 @@
   "__language_code": "en-US",
   "__language_name": "English (United States)",
 
-  "AppTitle": "ClickBrightness settings",
+  "AppTitle": "ClickBrightness",
+  "Tip_ToggleNavigation": "Toggle navigation",
   "Nav_General": "General",
   "Nav_Monitors": "Monitors",
   "Nav_Timings": "Timings & Global",
