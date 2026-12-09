@@ -2846,8 +2846,17 @@ namespace winrt::ClickBrightness::implementation
 
     void SettingsWindow::PopulateMonitorsInfo()
     {
+        bool isRemote = g_MonitorManager.IsRemoteSession();
         bool driverOk = g_MonitorManager.IsDriverAvailable();
-        if (driverOk)
+        if (isRemote)
+        {
+            HardwareStatusInfoBar().IsOpen(true);
+            HardwareStatusInfoBar().Severity(winrt::Microsoft::UI::Xaml::Controls::InfoBarSeverity::Warning);
+            HardwareStatusInfoBar().Title(g_Loc.Get(L"Status_Rdp_Title", L"Brightness Control Disabled"));
+            HardwareStatusInfoBar().Message(g_Loc.Get(L"Status_Rdp_Msg", L"Brightness control is disabled while connected via Remote Desktop (RDP)."));
+            MonitorsSummaryText().Text(g_Loc.Get(L"Status_Summary_Rdp", L"Brightness control disabled during Remote Desktop session."));
+        }
+        else if (driverOk)
         {
             HardwareStatusInfoBar().IsOpen(false);
             MonitorsSummaryText().Text(g_Loc.Get(L"Status_Summary_Ready", L"DDC/CI driver active. Hardware brightness control enabled."));
@@ -3341,6 +3350,60 @@ namespace winrt::ClickBrightness::implementation
         SubmenuTrayDescText().Text(g_Loc.Get(L"Tray_Subtitle", L"Taskbar indicator, live percentage typography, and mouse actions"));
         SubmenuFlyoutTitleText().Text(g_Loc.Get(L"Flyout_Title", L"Flyout Slider"));
         SubmenuFlyoutDescText().Text(g_Loc.Get(L"Desc_SubmenuFlyout", L"Flyout scrolling and slider accent color"));
+        SubmenuBrightnessTitleText().Text(g_Loc.Get(L"Nav_Brightness", L"Brightness"));
+        SubmenuBrightnessDescText().Text(g_Loc.Get(L"Desc_SubmenuBrightness", L"Minimum/maximum limits, overscroll, VCP 0x10 compatibility, and offset"));
+        BrightnessSectionTitle().Text(g_Loc.Get(L"Sec_BrightnessCompat", L"Brightness & Compatibility"));
+        SchedulePowerSectionTitle().Text(g_Loc.Get(L"Sec_PowerRules", L"Power Rules"));
+        ScheduleEnergySaverTitleText().Text(g_Loc.Get(L"Opt_ScheduleEnergySaver", L"Change brightness on energy saver"));
+        ScheduleEnergySaverDescText().Text(g_Loc.Get(L"Desc_ScheduleEnergySaver", L"Automatically switch to a target brightness when Windows Energy Saver is active"));
+        ScheduleEnergySaverShowOsdTitleText().Text(g_Loc.Get(L"Opt_ScheduleEnergySaverShowOsd", L"Show OSD On Energy Saver Switch"));
+        ScheduleEnergySaverShowOsdDescText().Text(g_Loc.Get(L"Desc_ScheduleEnergySaverShowOsd", L"Display the on-screen brightness banner when Energy Saver is enabled or disabled"));
+        ScheduleEnergySaverBrightnessTitleText().Text(g_Loc.Get(L"Opt_ScheduleEnergySaverBrightness", L"Energy Saver Brightness (%)"));
+        ScheduleEnergySaverBrightnessDescText().Text(g_Loc.Get(L"Desc_ScheduleEnergySaverBrightness", L"Target brightness while Energy Saver is enabled"));
+        ScheduleEnergySaverRestoreModeTitleText().Text(g_Loc.Get(L"Opt_ScheduleEnergySaverRestoreMode", L"Restore Brightness on Disable"));
+        ScheduleEnergySaverRestoreModeDescText().Text(g_Loc.Get(L"Desc_ScheduleEnergySaverRestoreMode", L"Choose how brightness is restored when Energy Saver is turned off"));
+        ScheduleEnergySaverRestoreItem().Content(box_value(g_Loc.Get(L"Opt_RestoreMode_Restore", L"Restore")));
+        ScheduleEnergySaverCustomItem().Content(box_value(g_Loc.Get(L"Opt_RestoreMode_Custom", L"Custom")));
+        ScheduleEnergySaverRestoreBrightnessTitleText().Text(g_Loc.Get(L"Opt_ScheduleEnergySaverRestoreBrightness", L"Custom Restore Brightness (%)"));
+        ScheduleEnergySaverRestoreBrightnessDescText().Text(g_Loc.Get(L"Desc_ScheduleEnergySaverRestoreBrightness", L"Target brightness when Energy Saver is turned off"));
+        SubmenuScheduleTitleText().Text(g_Loc.Get(L"Nav_Schedule", L"Schedule"));
+        SubmenuScheduleDescText().Text(g_Loc.Get(L"Desc_SubmenuSchedule", L"Automatic day and night brightness schedule"));
+        ScheduleModeSectionTitle().Text(g_Loc.Get(L"Sec_ScheduleMode", L"Schedule Mode"));
+        ScheduleModeTitleText().Text(g_Loc.Get(L"Opt_ScheduleMode", L"Automatic Schedule"));
+        ScheduleModeDescText().Text(g_Loc.Get(L"Desc_ScheduleMode", L"Automatically switch between daytime and nighttime brightness levels"));
+        ScheduleModeDisabledItem().Content(box_value(g_Loc.Get(L"ScheduleMode_Disabled", L"Disabled (Manual only)")));
+        ScheduleModeCustomItem().Content(box_value(g_Loc.Get(L"ScheduleMode_Custom", L"Custom Time Schedule")));
+        ScheduleModeSunItem().Content(box_value(g_Loc.Get(L"ScheduleMode_Sun", L"Sunrise / Sunset Sync")));
+        ScheduleShowOsdTitleText().Text(g_Loc.Get(L"Opt_ScheduleShowOsd", L"Show OSD On Scheduled Switch"));
+        ScheduleShowOsdDescText().Text(g_Loc.Get(L"Desc_ScheduleShowOsd", L"Display the on-screen brightness banner when an automatic transition occurs"));
+        ScheduleBrightnessSectionTitle().Text(g_Loc.Get(L"Sec_ScheduleBrightness", L"Brightness Levels"));
+        ApplyScheduleBrightnessButton().Content(box_value(g_Loc.Get(L"Btn_Apply", L"Apply")));
+        ScheduleDayBrightnessTitleText().Text(g_Loc.Get(L"Opt_ScheduleDayBrightness", L"Daytime Brightness (%)"));
+        ScheduleDayBrightnessDescText().Text(g_Loc.Get(L"Desc_ScheduleDayBrightness", L"Target brightness during daytime or after sunrise"));
+        ScheduleNightBrightnessTitleText().Text(g_Loc.Get(L"Opt_ScheduleNightBrightness", L"Nighttime Brightness (%)"));
+        ScheduleNightBrightnessDescText().Text(g_Loc.Get(L"Desc_ScheduleNightBrightness", L"Target brightness during nighttime or after sunset"));
+        CustomScheduleSectionTitle().Text(g_Loc.Get(L"Sec_CustomSchedule", L"Custom Time Schedule"));
+        ScheduleDayStartTitleText().Text(g_Loc.Get(L"Opt_ScheduleDayStart", L"Daytime Start Time"));
+        ScheduleDayStartDescText().Text(g_Loc.Get(L"Desc_ScheduleDayStart", L"Time of day when Daytime Brightness is applied"));
+        ScheduleNightStartTitleText().Text(g_Loc.Get(L"Opt_ScheduleNightStart", L"Nighttime Start Time"));
+        ScheduleNightStartDescText().Text(g_Loc.Get(L"Desc_ScheduleNightStart", L"Time of day when Nighttime Brightness is applied"));
+        SunScheduleSectionTitle().Text(g_Loc.Get(L"Sec_SunSchedule", L"Sunrise / Sunset Sync"));
+        ScheduleSunTimesTitleText().Text(g_Loc.Get(L"Opt_ScheduleSunTimes", L"Today's Solar Times"));
+        ScheduleRefreshSunButton().Content(box_value(g_Loc.Get(L"Btn_Refresh", L"Refresh")));
+        ScheduleSunSourceTitleText().Text(g_Loc.Get(L"Opt_ScheduleSunSource", L"Location Source"));
+        ScheduleSunSourceDescText().Text(g_Loc.Get(L"Desc_ScheduleSunSource", L"Choose how geographic location is obtained for solar calculations"));
+        ScheduleSunLocItem().Content(box_value(g_Loc.Get(L"ScheduleSun_LocService", L"Windows Location Service")));
+        ScheduleSunCoordsItem().Content(box_value(g_Loc.Get(L"ScheduleSun_Coords", L"Geographic Coordinates")));
+        ScheduleLocationTitleText().Text(g_Loc.Get(L"Opt_ScheduleLocation", L"Detected Location"));
+        ScheduleDetectLocationButton().Content(box_value(g_Loc.Get(L"Btn_DetectLocation", L"Detect Location")));
+        ScheduleLatTitleText().Text(g_Loc.Get(L"Opt_ScheduleLat", L"Latitude"));
+        ScheduleLatDescText().Text(g_Loc.Get(L"Desc_ScheduleLat", L"Geographic coordinate north or south of the equator (-90.0° to 90.0°)"));
+        ScheduleLonTitleText().Text(g_Loc.Get(L"Opt_ScheduleLon", L"Longitude"));
+        ScheduleLonDescText().Text(g_Loc.Get(L"Desc_ScheduleLon", L"Geographic coordinate east or west of the prime meridian (-180.0° to 180.0°)"));
+        ScheduleSunriseOffsetTitleText().Text(g_Loc.Get(L"Opt_ScheduleSunriseOffset", L"Sunrise Offset (minutes)"));
+        ScheduleSunriseOffsetDescText().Text(g_Loc.Get(L"Desc_ScheduleSunriseOffset", L"Shift Daytime Brightness switch earlier (negative) or later (positive) relative to sunrise"));
+        ScheduleSunsetOffsetTitleText().Text(g_Loc.Get(L"Opt_ScheduleSunsetOffset", L"Sunset Offset (minutes)"));
+        ScheduleSunsetOffsetDescText().Text(g_Loc.Get(L"Desc_ScheduleSunsetOffset", L"Shift Nighttime Brightness switch earlier (negative) or later (positive) relative to sunset"));
         MainMonitorTitleText().Text(g_Loc.Get(L"Opt_MainMonitor", L"Main Display"));
         MainMonitorDescText().Text(g_Loc.Get(L"Desc_MainMonitor", L"Primary reference display used for brightness offsets and Sync mode"));
         MainMonitorConfirmText().Text(g_Loc.Get(L"Confirm_MainMonitor", L"Changing the main display will update Sync mode and tray icons. Do you want to continue?"));
@@ -4220,20 +4283,22 @@ namespace winrt::ClickBrightness::implementation
             wchar_t sunBuf[160];
             if (g_Settings.scheduleSunriseOffset != 0 || g_Settings.scheduleSunsetOffset != 0)
             {
-                swprintf_s(sunBuf, L"Sunrise: %02d:%02d  |  Sunset: %02d:%02d  (Effective: %02d:%02d  |  %02d:%02d)",
+                std::wstring fmt = g_Loc.Get(L"Schedule_SunPreviewEffective", L"Sunrise: %02d:%02d  |  Sunset: %02d:%02d  (Effective: %02d:%02d  |  %02d:%02d)");
+                swprintf_s(sunBuf, fmt.c_str(),
                     info.riseHour, info.riseMin, info.setHour, info.setMin,
                     info.effectiveRiseHour, info.effectiveRiseMin, info.effectiveSetHour, info.effectiveSetMin);
             }
             else
             {
-                swprintf_s(sunBuf, L"Sunrise: %02d:%02d  |  Sunset: %02d:%02d",
+                std::wstring fmt = g_Loc.Get(L"Schedule_SunPreview", L"Sunrise: %02d:%02d  |  Sunset: %02d:%02d");
+                swprintf_s(sunBuf, fmt.c_str(),
                     info.riseHour, info.riseMin, info.setHour, info.setMin);
             }
             ScheduleSunTimesText().Text(sunBuf);
         }
         else
         {
-            ScheduleSunTimesText().Text(L"Polar day / night (no sunrise/sunset today)");
+            ScheduleSunTimesText().Text(g_Loc.Get(L"Schedule_SunUnavailable", L"Unable to calculate solar times for these coordinates."));
         }
     }
 

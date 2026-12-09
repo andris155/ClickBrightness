@@ -455,6 +455,9 @@ static std::wstring GetMainMonitorDisplayName() {
 }
 
 static std::wstring FormatTrayTip(const std::wstring& name, int brightness, const std::wstring& monitorId) {
+    if (g_MonitorManager.IsRemoteSession()) {
+        return L"ClickBrightness - " + g_Loc.Get(L"Status_Rdp_Title", L"Brightness Control Disabled");
+    }
     if (!g_MonitorManager.IsDriverAvailable()) {
         return L"ClickBrightness";
     }
@@ -577,7 +580,7 @@ void TrayIcon::Destroy() {
 
 void TrayIcon::UpdateWheelHook() {
     std::vector<HookSlotInfo> newSlots;
-    if (m_created && m_hOwnerWnd) {
+    if (m_created && m_hOwnerWnd && !g_MonitorManager.IsRemoteSession()) {
         const auto& mainCfg = g_Settings.GetEffectiveMonitorConfig(g_Settings.mainMonitorId);
         if (mainCfg.trayWheelEnabled) {
             newSlots.push_back({ m_uId, mainCfg.trayWheelStep });
@@ -812,7 +815,7 @@ bool TrayIcon::UpdateBrightnessForTarget(const std::wstring& targetMonitorId, in
             m_cachedMainMonitorId = g_Settings.mainMonitorId;
         }
         brightness = g_MonitorManager.GetEffectiveSyncedBrightness(g_Settings.mainMonitorId, rawBrightness);
-        bool driverUnavailable = !g_MonitorManager.IsDriverAvailable();
+        bool driverUnavailable = !g_MonitorManager.IsDriverAvailable() || g_MonitorManager.IsRemoteSession();
         if (!driverUnavailable) {
             m_lastBrightness = brightness;
         }
@@ -950,13 +953,15 @@ void TrayIcon::SyncExtraTrayIcons(bool forceRefresh) {
         bool isSyncSlot;
     };
     std::vector<DesiredSlot> desired;
-    for (const auto& mon : g_MonitorManager.GetMonitors()) {
-        if (_wcsicmp(mon.id.c_str(), g_Settings.mainMonitorId.c_str()) == 0) continue;
-        const auto* cfg = g_Settings.FindMonitorConfig(mon.id);
-        if (!cfg || !cfg->enabled) continue;
-        if (g_Settings.disableTurnedOffControl && mon.isPoweredOff) continue;
-        if (cfg->trayPercentageMode != 3) {
-            desired.push_back({ mon.id, cfg->controlMode == 0 });
+    if (!g_MonitorManager.IsRemoteSession()) {
+        for (const auto& mon : g_MonitorManager.GetMonitors()) {
+            if (_wcsicmp(mon.id.c_str(), g_Settings.mainMonitorId.c_str()) == 0) continue;
+            const auto* cfg = g_Settings.FindMonitorConfig(mon.id);
+            if (!cfg || !cfg->enabled) continue;
+            if (g_Settings.disableTurnedOffControl && mon.isPoweredOff) continue;
+            if (cfg->trayPercentageMode != 3) {
+                desired.push_back({ mon.id, cfg->controlMode == 0 });
+            }
         }
     }
 

@@ -126,6 +126,7 @@ static LRESULT CALLBACK MainWndProc(HWND hwnd, UINT uMsg, WPARAM wParam, LPARAM 
             }
             case CliAction::SetBrightness:
             {
+                if (g_MonitorManager.IsRemoteSession()) return 0;
                 if (cmd.value >= 0 && cmd.value <= 100)
                 {
                     for (const auto& tgt : getCliTargets())
@@ -137,6 +138,7 @@ static LRESULT CALLBACK MainWndProc(HWND hwnd, UINT uMsg, WPARAM wParam, LPARAM 
             }
             case CliAction::StepUp:
             {
+                if (g_MonitorManager.IsRemoteSession()) return 0;
                 for (const auto& tgt : getCliTargets())
                 {
                     const auto& effCfg = g_Settings.GetEffectiveMonitorConfig(tgt.empty() ? g_Settings.mainMonitorId : tgt);
@@ -147,6 +149,7 @@ static LRESULT CALLBACK MainWndProc(HWND hwnd, UINT uMsg, WPARAM wParam, LPARAM 
             }
             case CliAction::StepDown:
             {
+                if (g_MonitorManager.IsRemoteSession()) return 0;
                 for (const auto& tgt : getCliTargets())
                 {
                     const auto& effCfg = g_Settings.GetEffectiveMonitorConfig(tgt.empty() ? g_Settings.mainMonitorId : tgt);
@@ -157,6 +160,7 @@ static LRESULT CALLBACK MainWndProc(HWND hwnd, UINT uMsg, WPARAM wParam, LPARAM 
             }
             case CliAction::Preset1:
             {
+                if (g_MonitorManager.IsRemoteSession()) return 0;
                 for (const auto& tgt : getCliTargets())
                 {
                     const auto& effCfg = g_Settings.GetEffectiveMonitorConfig(tgt.empty() ? g_Settings.mainMonitorId : tgt);
@@ -166,6 +170,7 @@ static LRESULT CALLBACK MainWndProc(HWND hwnd, UINT uMsg, WPARAM wParam, LPARAM 
             }
             case CliAction::Preset2:
             {
+                if (g_MonitorManager.IsRemoteSession()) return 0;
                 for (const auto& tgt : getCliTargets())
                 {
                     const auto& effCfg = g_Settings.GetEffectiveMonitorConfig(tgt.empty() ? g_Settings.mainMonitorId : tgt);
@@ -175,6 +180,7 @@ static LRESULT CALLBACK MainWndProc(HWND hwnd, UINT uMsg, WPARAM wParam, LPARAM 
             }
             case CliAction::Toggle:
             {
+                if (g_MonitorManager.IsRemoteSession()) return 0;
                 for (const auto& tgt : getCliTargets())
                 {
                     const auto& effCfg = g_Settings.GetEffectiveMonitorConfig(tgt.empty() ? g_Settings.mainMonitorId : tgt);
@@ -248,6 +254,10 @@ static LRESULT CALLBACK MainWndProc(HWND hwnd, UINT uMsg, WPARAM wParam, LPARAM 
 
     case WM_APP_TRAY_WHEEL:
     {
+        if (g_MonitorManager.IsRemoteSession())
+        {
+            return 0;
+        }
         int step = static_cast<int>(wParam);
         UINT trayId = static_cast<UINT>(lParam);
         std::wstring targetMonId = g_TrayIcon.GetTargetMonitorByTrayId(trayId);
@@ -285,6 +295,7 @@ static LRESULT CALLBACK MainWndProc(HWND hwnd, UINT uMsg, WPARAM wParam, LPARAM 
         }
         case WM_MBUTTONUP:
         {
+            if (g_MonitorManager.IsRemoteSession()) break;
             ULONGLONG now = GetTickCount64();
             if (now - s_lastTrayMiddleClick < 350) break;
             s_lastTrayMiddleClick = now;
@@ -308,6 +319,12 @@ static LRESULT CALLBACK MainWndProc(HWND hwnd, UINT uMsg, WPARAM wParam, LPARAM 
             if (now - s_lastTrayLeftClick < 250) break;
             if (now - g_FlyoutWindow.GetHideTick() < 250) break;
             s_lastTrayLeftClick = now;
+
+            if (g_MonitorManager.IsRemoteSession())
+            {
+                ShowSettingsWindow();
+                break;
+            }
 
             if (g_FlyoutWindow.IsVisible())
             {
@@ -371,6 +388,10 @@ static LRESULT CALLBACK MainWndProc(HWND hwnd, UINT uMsg, WPARAM wParam, LPARAM 
 
     case WM_HOTKEY:
     {
+        if (g_MonitorManager.IsRemoteSession())
+        {
+            return 0;
+        }
         static ULONGLONG s_lastHotkeyTick = 0;
         static WPARAM s_lastHotkeyId = 0;
         static ULONGLONG s_lastToggleTick = 0;
@@ -597,7 +618,16 @@ static LRESULT CALLBACK MainWndProc(HWND hwnd, UINT uMsg, WPARAM wParam, LPARAM 
         case WTS_CONSOLE_DISCONNECT:
         case WTS_REMOTE_DISCONNECT:
             g_MonitorManager.UpdateRemoteSessionState();
-            if (!g_MonitorManager.IsRemoteSession())
+            if (g_MonitorManager.IsRemoteSession())
+            {
+                g_HotkeyManager.UnregisterAll(hwnd);
+                g_FlyoutWindow.Hide();
+                g_TrayIcon.UpdateBrightness(g_MonitorManager.GetCachedBrightness());
+                g_TrayIcon.SyncExtraTrayIcons(true);
+                g_TrayIcon.UpdateWheelHook();
+                OnSettingsDisplayChanged();
+            }
+            else
             {
                 s_pendingFullGpuReset = true;
                 g_MonitorManager.OnDisplayChanged();
@@ -947,7 +977,10 @@ namespace winrt::ClickBrightness::implementation
                 }
 
                 // Register Hotkeys
-                g_HotkeyManager.RegisterAll(g_hMainWnd);
+                if (!g_MonitorManager.IsRemoteSession())
+                {
+                    g_HotkeyManager.RegisterAll(g_hMainWnd);
+                }
 
                 // Low-frequency (5s) background check for external monitor power state (VCP 0xD6)
                 SetTimer(g_hMainWnd, IDT_POWER_STATE_POLL, 5000, NULL);

@@ -77,6 +77,10 @@ bool FlyoutWindow::Create()
 
 void FlyoutWindow::Show(const POINT* pTrayPos, const std::wstring& targetMonitorId, UINT trayIconId)
 {
+    if (g_MonitorManager.IsRemoteSession())
+    {
+        return;
+    }
     bool isSeparate = IsSeparateTarget(targetMonitorId);
     auto* other = GetImplIfCreated(isSeparate ? s_mainFlyoutWindow : s_separateFlyoutWindow);
     if (other && other->IsWindowVisible())
