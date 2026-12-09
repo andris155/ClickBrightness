@@ -455,6 +455,9 @@ static std::wstring GetMainMonitorDisplayName() {
 }
 
 static std::wstring FormatTrayTip(const std::wstring& name, int brightness, const std::wstring& monitorId) {
+    if (!g_MonitorManager.IsDriverAvailable()) {
+        return L"ClickBrightness";
+    }
     bool singleMonitor = (g_MonitorManager.GetMonitors().size() <= 1);
     bool isOff = (!monitorId.empty() && g_MonitorManager.IsMonitorPoweredOff(monitorId));
     if (singleMonitor) {
@@ -809,11 +812,14 @@ bool TrayIcon::UpdateBrightnessForTarget(const std::wstring& targetMonitorId, in
             m_cachedMainMonitorId = g_Settings.mainMonitorId;
         }
         brightness = g_MonitorManager.GetEffectiveSyncedBrightness(g_Settings.mainMonitorId, rawBrightness);
-        m_lastBrightness = brightness;
+        bool driverUnavailable = !g_MonitorManager.IsDriverAvailable();
+        if (!driverUnavailable) {
+            m_lastBrightness = brightness;
+        }
         const auto& cfg = g_Settings.GetEffectiveMonitorConfig(g_Settings.mainMonitorId);
 
         HICON hNewIcon = NULL;
-        bool isOffBlocked = (g_Settings.disableTurnedOffControl && g_MonitorManager.IsMonitorPoweredOff(g_Settings.mainMonitorId));
+        bool isOffBlocked = driverUnavailable || (g_Settings.disableTurnedOffControl && g_MonitorManager.IsMonitorPoweredOff(g_Settings.mainMonitorId));
         bool isCustomMode = (cfg.trayPercentageMode == 4 && !isOffBlocked);
         bool hidePctIcon = (cfg.trayPercentageMode == 2) || isCustomMode || isOffBlocked;
         if (!hidePctIcon) {

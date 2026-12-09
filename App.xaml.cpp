@@ -941,7 +941,10 @@ namespace winrt::ClickBrightness::implementation
             if (g_hMainWnd)
             {
                 g_TrayIcon.Create(g_hMainWnd, WM_APP_TRAYMSG, 1);
-                g_TrayIcon.UpdateBrightness(initialBrightness);
+                if (g_MonitorManager.IsDriverAvailable())
+                {
+                    g_TrayIcon.UpdateBrightness(initialBrightness);
+                }
 
                 // Register Hotkeys
                 g_HotkeyManager.RegisterAll(g_hMainWnd);
