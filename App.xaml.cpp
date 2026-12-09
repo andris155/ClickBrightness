@@ -44,10 +44,8 @@ static UINT g_uTaskbarRestartMsg = 0;
 static int g_monitorRetryCount = 0;
 static HPOWERNOTIFY s_hPowerNotify = NULL;
 static HPOWERNOTIFY s_hConsoleDisplayNotify = NULL;
-static HPOWERNOTIFY s_hPowerAcDc = NULL;
 static HPOWERNOTIFY s_hPowerSaving = NULL;
 static HPOWERNOTIFY s_hEnergySaver = NULL;
-static constexpr GUID kGuidAcDcPowerSource = { 0x5d3e9a59, 0xe9d5, 0x4b00, { 0xa6, 0xbd, 0xff, 0x34, 0xff, 0x51, 0x65, 0x48 } };
 static constexpr GUID kGuidPowerSavingStatus = { 0xe00958c0, 0xc213, 0x4ace, { 0xac, 0x77, 0xfe, 0xcc, 0xed, 0x2e, 0xee, 0xa5 } };
 static constexpr GUID kGuidEnergySaverStatus = { 0x550e8400, 0xe29b, 0x41d4, { 0xa7, 0x16, 0x44, 0x66, 0x55, 0x44, 0x00, 0x00 } };
 static HANDLE s_hEvents[4] = { NULL, NULL, NULL, NULL };
@@ -203,16 +201,6 @@ static LRESULT CALLBACK MainWndProc(HWND hwnd, UINT uMsg, WPARAM wParam, LPARAM 
             case CliAction::ShowSettings:
             {
                 ShowSettingsWindow();
-                return 1;
-            }
-            case CliAction::SimAc:
-            {
-                ScheduleManager::OnAcDcBroadcast(false, cmd.showOsd);
-                return 1;
-            }
-            case CliAction::SimDc:
-            {
-                ScheduleManager::OnAcDcBroadcast(true, cmd.showOsd);
                 return 1;
             }
             case CliAction::Exit:
@@ -558,14 +546,6 @@ static LRESULT CALLBACK MainWndProc(HWND hwnd, UINT uMsg, WPARAM wParam, LPARAM 
                     : 0;
                 ScheduleManager::OnPowerSavingBroadcast(val != 0);
             }
-            else if (pSetting && IsEqualGUID(pSetting->PowerSetting, kGuidAcDcPowerSource))
-            {
-                // PoDc (1) = Battery power, PoAc (0) = AC power
-                DWORD val = (pSetting->DataLength >= sizeof(DWORD))
-                    ? *reinterpret_cast<const DWORD*>(pSetting->Data)
-                    : 0;
-                ScheduleManager::OnAcDcBroadcast(val == 1);
-            }
             return TRUE;
         }
         else if (wParam == PBT_APMPOWERSTATUSCHANGE)
@@ -796,11 +776,6 @@ static LRESULT CALLBACK MainWndProc(HWND hwnd, UINT uMsg, WPARAM wParam, LPARAM 
             UnregisterPowerSettingNotification(s_hConsoleDisplayNotify);
             s_hConsoleDisplayNotify = NULL;
         }
-        if (s_hPowerAcDc)
-        {
-            UnregisterPowerSettingNotification(s_hPowerAcDc);
-            s_hPowerAcDc = NULL;
-        }
         if (s_hPowerSaving)
         {
             UnregisterPowerSettingNotification(s_hPowerSaving);
@@ -878,11 +853,6 @@ void ExitApp()
         UnregisterPowerSettingNotification(s_hConsoleDisplayNotify);
         s_hConsoleDisplayNotify = NULL;
     }
-    if (s_hPowerAcDc)
-    {
-        UnregisterPowerSettingNotification(s_hPowerAcDc);
-        s_hPowerAcDc = NULL;
-    }
     if (s_hPowerSaving)
     {
         UnregisterPowerSettingNotification(s_hPowerSaving);
@@ -958,7 +928,6 @@ namespace winrt::ClickBrightness::implementation
                 ChangeWindowMessageFilterEx(g_hMainWnd, WM_COPYDATA, MSGFLT_ALLOW, NULL);
                 s_hPowerNotify = RegisterPowerSettingNotification(g_hMainWnd, &GUID_MONITOR_POWER_ON, DEVICE_NOTIFY_WINDOW_HANDLE);
                 s_hConsoleDisplayNotify = RegisterPowerSettingNotification(g_hMainWnd, &GUID_CONSOLE_DISPLAY_STATE, DEVICE_NOTIFY_WINDOW_HANDLE);
-                s_hPowerAcDc = RegisterPowerSettingNotification(g_hMainWnd, &kGuidAcDcPowerSource, DEVICE_NOTIFY_WINDOW_HANDLE);
                 s_hPowerSaving = RegisterPowerSettingNotification(g_hMainWnd, &kGuidPowerSavingStatus, DEVICE_NOTIFY_WINDOW_HANDLE);
                 s_hEnergySaver = RegisterPowerSettingNotification(g_hMainWnd, &kGuidEnergySaverStatus, DEVICE_NOTIFY_WINDOW_HANDLE);
                 WTSRegisterSessionNotification(g_hMainWnd, NOTIFY_FOR_THIS_SESSION);

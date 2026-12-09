@@ -150,7 +150,7 @@ int WINAPI wWinMain(HINSTANCE hInstance, HINSTANCE hPrevInstance, PWSTR pCmdLine
         return 0;
     }
 
-    if (cmd.action == CliAction::Exit || cmd.action == CliAction::SimAc || cmd.action == CliAction::SimDc)
+    if (cmd.action == CliAction::Exit)
     {
         PrintToConsole(L"ClickBrightness is not running.\r\n");
         if (hMutex) { ReleaseMutex(hMutex); CloseHandle(hMutex); }

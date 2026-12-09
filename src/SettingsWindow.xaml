@@ -482,31 +482,7 @@
                                 </Grid>
                             </Border>
 
-                            <!-- Minimum Brightness (%) (All monitors) -->
-                            <Border x:Name="MonitorMinBrightnessCard"
-                                    Background="{ThemeResource CardBackgroundFillColorDefaultBrush}"
-                                    BorderBrush="{ThemeResource CardStrokeColorDefaultBrush}"
-                                    BorderThickness="1" CornerRadius="4" Padding="16,12,16,12" Margin="0,0,0,4">
-                                <Grid>
-                                    <Grid.ColumnDefinitions>
-                                        <ColumnDefinition Width="Auto"/>
-                                        <ColumnDefinition Width="*"/>
-                                        <ColumnDefinition Width="Auto"/>
-                                    </Grid.ColumnDefinitions>
-                                    <FontIcon Glyph="&#xEC8A;" FontSize="16" Width="20" Height="20" Margin="0,0,16,0" VerticalAlignment="Center" Foreground="{ThemeResource TextFillColorSecondaryBrush}"/>
-                                    <StackPanel Grid.Column="1" VerticalAlignment="Center" Margin="0,0,16,0">
-                                        <TextBlock x:Name="MonitorMinBrightnessTitleText" Text="Minimum Brightness (%)" FontSize="14" FontWeight="Normal"/>
-                                        <TextBlock x:Name="MonitorMinBrightnessDescText" Text="Lowest brightness percentage allowed for this display (0-100%)" FontSize="12" Foreground="{ThemeResource TextFillColorSecondaryBrush}" TextWrapping="Wrap"/>
-                                    </StackPanel>
-                                    <StackPanel Grid.Column="2" Orientation="Horizontal" Spacing="8" VerticalAlignment="Center">
-                                        <Slider x:Name="MonitorMinBrightnessSlider" Minimum="0" Maximum="100" StepFrequency="1" Width="160" VerticalAlignment="Center"/>
-                                        <NumberBox x:Name="MonitorMinBrightnessNumberBox" Minimum="0" Maximum="100" Width="90" SpinButtonPlacementMode="Hidden" VerticalAlignment="Center"/>
-                                    </StackPanel>
-                                </Grid>
-                            </Border>
-
-                            <!-- Maximum Brightness (%) (All monitors) -->
-                            <Border x:Name="MonitorMaxBrightnessCard"
+                            <Button x:Name="MonitorsBrightnessCard" HorizontalAlignment="Stretch" HorizontalContentAlignment="Stretch"
                                     Background="{ThemeResource CardBackgroundFillColorDefaultBrush}"
                                     BorderBrush="{ThemeResource CardStrokeColorDefaultBrush}"
                                     BorderThickness="1" CornerRadius="4" Padding="16,12,16,12" Margin="0,0,0,4">
@@ -518,107 +494,12 @@
                                     </Grid.ColumnDefinitions>
                                     <FontIcon Glyph="&#xE706;" FontSize="16" Width="20" Height="20" Margin="0,0,16,0" VerticalAlignment="Center" Foreground="{ThemeResource TextFillColorSecondaryBrush}"/>
                                     <StackPanel Grid.Column="1" VerticalAlignment="Center" Margin="0,0,16,0">
-                                        <TextBlock x:Name="MonitorMaxBrightnessTitleText" Text="Maximum Brightness (%)" FontSize="14" FontWeight="Normal"/>
-                                        <TextBlock x:Name="MonitorMaxBrightnessDescText" Text="Highest brightness percentage allowed for this display (0-100%)" FontSize="12" Foreground="{ThemeResource TextFillColorSecondaryBrush}" TextWrapping="Wrap"/>
+                                        <TextBlock x:Name="SubmenuBrightnessTitleText" Text="Brightness" FontSize="14" FontWeight="Normal"/>
+                                        <TextBlock x:Name="SubmenuBrightnessDescText" Text="Minimum/maximum limits, overscroll, VCP 0x10 compatibility, and offset" FontSize="12" Foreground="{ThemeResource TextFillColorSecondaryBrush}" TextWrapping="Wrap"/>
                                     </StackPanel>
-                                    <StackPanel Grid.Column="2" Orientation="Horizontal" Spacing="8" VerticalAlignment="Center">
-                                        <Slider x:Name="MonitorMaxBrightnessSlider" Minimum="0" Maximum="100" StepFrequency="1" Width="160" VerticalAlignment="Center"/>
-                                        <NumberBox x:Name="MonitorMaxBrightnessNumberBox" Minimum="0" Maximum="100" Width="90" SpinButtonPlacementMode="Hidden" VerticalAlignment="Center"/>
-                                    </StackPanel>
+                                    <FontIcon Grid.Column="2" Glyph="&#xE76C;" FontSize="12" VerticalAlignment="Center" Foreground="{ThemeResource TextFillColorSecondaryBrush}"/>
                                 </Grid>
-                            </Border>
-
-                            <!-- Force Low-Level DDC/CI (VCP 0x10) (All monitors) -->
-                            <Border x:Name="MonitorForceVcp10Card"
-                                    Background="{ThemeResource CardBackgroundFillColorDefaultBrush}"
-                                    BorderBrush="{ThemeResource CardStrokeColorDefaultBrush}"
-                                    BorderThickness="1" CornerRadius="4" Padding="16,12,16,12" Margin="0,0,0,4">
-                                <Grid>
-                                    <Grid.ColumnDefinitions>
-                                        <ColumnDefinition Width="Auto"/>
-                                        <ColumnDefinition Width="*"/>
-                                        <ColumnDefinition Width="Auto"/>
-                                    </Grid.ColumnDefinitions>
-                                    <FontIcon Glyph="&#xE7F4;" FontSize="16" Width="20" Height="20" Margin="0,0,16,0" VerticalAlignment="Center" Foreground="{ThemeResource TextFillColorSecondaryBrush}"/>
-                                    <StackPanel Grid.Column="1" VerticalAlignment="Center" Margin="0,0,16,0">
-                                        <TextBlock x:Name="MonitorForceVcp10TitleText" Text="Force Low-Level DDC/CI (VCP 0x10)" FontSize="14" FontWeight="Normal"/>
-                                        <TextBlock x:Name="MonitorForceVcp10DescText" Text="Use direct VCP 0x10 commands instead of standard Windows DDC/CI brightness APIs for this display" FontSize="12" Foreground="{ThemeResource TextFillColorSecondaryBrush}" TextWrapping="Wrap"/>
-                                    </StackPanel>
-                                    <StackPanel Grid.Column="2" Orientation="Horizontal" Spacing="8" HorizontalAlignment="Right" VerticalAlignment="Center">
-                                        <TextBlock x:Name="MonitorForceVcp10StatusText" Text="Off" FontSize="14" VerticalAlignment="Center" Foreground="{ThemeResource TextFillColorPrimaryBrush}"/>
-                                        <ToggleSwitch x:Name="MonitorForceVcp10Toggle" MinWidth="0" OnContent="" OffContent="" Margin="0" VerticalAlignment="Center" HorizontalAlignment="Right"/>
-                                    </StackPanel>
-                                </Grid>
-                            </Border>
-
-                            <!-- Brightness Offset (Sync mode, non-Main) -->
-                            <Border x:Name="MonitorOffsetCard" Visibility="Collapsed"
-                                    Background="{ThemeResource CardBackgroundFillColorDefaultBrush}"
-                                    BorderBrush="{ThemeResource CardStrokeColorDefaultBrush}"
-                                    BorderThickness="1" CornerRadius="4" Padding="16,12,16,12" Margin="0,0,0,4">
-                                <Grid>
-                                    <Grid.ColumnDefinitions>
-                                        <ColumnDefinition Width="Auto"/>
-                                        <ColumnDefinition Width="*"/>
-                                        <ColumnDefinition Width="Auto"/>
-                                    </Grid.ColumnDefinitions>
-                                    <FontIcon Glyph="&#xE948;" FontSize="16" Width="20" Height="20" Margin="0,0,16,0" VerticalAlignment="Center" Foreground="{ThemeResource TextFillColorSecondaryBrush}"/>
-                                    <StackPanel Grid.Column="1" VerticalAlignment="Center" Margin="0,0,16,0">
-                                        <TextBlock x:Name="MonitorOffsetTitleText" Text="Brightness Offset (%)" FontSize="14" FontWeight="Normal"/>
-                                        <TextBlock x:Name="MonitorOffsetDescText" Text="Relative brightness offset applied compared to the Main Display" FontSize="12" Foreground="{ThemeResource TextFillColorSecondaryBrush}" TextWrapping="Wrap"/>
-                                    </StackPanel>
-                                    <StackPanel Grid.Column="2" Orientation="Horizontal" Spacing="8" VerticalAlignment="Center">
-                                        <Slider x:Name="MonitorOffsetSlider" Minimum="-100" Maximum="100" StepFrequency="1" Width="160" VerticalAlignment="Center"/>
-                                        <NumberBox x:Name="MonitorOffsetNumberBox" Minimum="-100" Maximum="100" Width="90" SpinButtonPlacementMode="Hidden" VerticalAlignment="Center"/>
-                                    </StackPanel>
-                                </Grid>
-                            </Border>
-
-                            <!-- Sync Overscroll Max (Sync mode) -->
-                            <Border x:Name="SyncOverscrollMaxCard" Visibility="Collapsed"
-                                    Background="{ThemeResource CardBackgroundFillColorDefaultBrush}"
-                                    BorderBrush="{ThemeResource CardStrokeColorDefaultBrush}"
-                                    BorderThickness="1" CornerRadius="4" Padding="16,12,16,12" Margin="0,0,0,4">
-                                <Grid>
-                                    <Grid.ColumnDefinitions>
-                                        <ColumnDefinition Width="Auto"/>
-                                        <ColumnDefinition Width="*"/>
-                                        <ColumnDefinition Width="Auto"/>
-                                    </Grid.ColumnDefinitions>
-                                    <FontIcon Glyph="&#xE74A;" FontSize="16" Width="20" Height="20" Margin="0,0,16,0" VerticalAlignment="Center" Foreground="{ThemeResource TextFillColorSecondaryBrush}"/>
-                                    <StackPanel Grid.Column="1" VerticalAlignment="Center" Margin="0,0,16,0">
-                                        <TextBlock x:Name="SyncOverscrollMaxTitleText" Text="Overscroll at maximum limit" FontSize="14" FontWeight="Normal"/>
-                                        <TextBlock x:Name="SyncOverscrollMaxDescText" Text="Continue increasing other synced displays even when at least one synced display has reached its maximum brightness limit" FontSize="12" Foreground="{ThemeResource TextFillColorSecondaryBrush}" TextWrapping="Wrap"/>
-                                    </StackPanel>
-                                    <StackPanel Grid.Column="2" Orientation="Horizontal" Spacing="8" HorizontalAlignment="Right" VerticalAlignment="Center">
-                                        <TextBlock x:Name="SyncOverscrollMaxStatusText" Text="On" FontSize="14" VerticalAlignment="Center" Foreground="{ThemeResource TextFillColorPrimaryBrush}"/>
-                                        <ToggleSwitch x:Name="SyncOverscrollMaxToggle" MinWidth="0" OnContent="" OffContent="" Margin="0" VerticalAlignment="Center" HorizontalAlignment="Right"/>
-                                    </StackPanel>
-                                </Grid>
-                            </Border>
-
-                            <!-- Sync Overscroll Min (Sync mode) -->
-                            <Border x:Name="SyncOverscrollMinCard" Visibility="Collapsed"
-                                    Background="{ThemeResource CardBackgroundFillColorDefaultBrush}"
-                                    BorderBrush="{ThemeResource CardStrokeColorDefaultBrush}"
-                                    BorderThickness="1" CornerRadius="4" Padding="16,12,16,12" Margin="0,0,0,4">
-                                <Grid>
-                                    <Grid.ColumnDefinitions>
-                                        <ColumnDefinition Width="Auto"/>
-                                        <ColumnDefinition Width="*"/>
-                                        <ColumnDefinition Width="Auto"/>
-                                    </Grid.ColumnDefinitions>
-                                    <FontIcon Glyph="&#xE74B;" FontSize="16" Width="20" Height="20" Margin="0,0,16,0" VerticalAlignment="Center" Foreground="{ThemeResource TextFillColorSecondaryBrush}"/>
-                                    <StackPanel Grid.Column="1" VerticalAlignment="Center" Margin="0,0,16,0">
-                                        <TextBlock x:Name="SyncOverscrollMinTitleText" Text="Overscroll at minimum limit" FontSize="14" FontWeight="Normal"/>
-                                        <TextBlock x:Name="SyncOverscrollMinDescText" Text="Continue decreasing other synced displays even when at least one synced display has reached its minimum brightness limit" FontSize="12" Foreground="{ThemeResource TextFillColorSecondaryBrush}" TextWrapping="Wrap"/>
-                                    </StackPanel>
-                                    <StackPanel Grid.Column="2" Orientation="Horizontal" Spacing="8" HorizontalAlignment="Right" VerticalAlignment="Center">
-                                        <TextBlock x:Name="SyncOverscrollMinStatusText" Text="On" FontSize="14" VerticalAlignment="Center" Foreground="{ThemeResource TextFillColorPrimaryBrush}"/>
-                                        <ToggleSwitch x:Name="SyncOverscrollMinToggle" MinWidth="0" OnContent="" OffContent="" Margin="0" VerticalAlignment="Center" HorizontalAlignment="Right"/>
-                                    </StackPanel>
-                                </Grid>
-                            </Border>
+                            </Button>
 
                             <!-- Sync Mode Notice Banner (non-Main Sync displays) -->
                             <Border x:Name="MonitorSyncNoticeBanner" Visibility="Collapsed"
@@ -751,6 +632,148 @@
 
                             <!-- Per-Monitor Customizations (Subpage Container) -->
                             <StackPanel x:Name="MonitorCustomizationsPanel" Spacing="0">
+                            <StackPanel x:Name="BrightnessCustomSection" Visibility="Collapsed" Spacing="0">
+                                <TextBlock x:Name="BrightnessSectionTitle" Text="Brightness &amp; Compatibility" FontSize="14" FontWeight="SemiBold" Margin="0,0,0,6"/>
+
+                                <!-- Minimum Brightness (%) (All monitors) -->
+                                <Border x:Name="MonitorMinBrightnessCard"
+                                        Background="{ThemeResource CardBackgroundFillColorDefaultBrush}"
+                                        BorderBrush="{ThemeResource CardStrokeColorDefaultBrush}"
+                                        BorderThickness="1" CornerRadius="4" Padding="16,12,16,12" Margin="0,0,0,4">
+                                    <Grid>
+                                        <Grid.ColumnDefinitions>
+                                            <ColumnDefinition Width="Auto"/>
+                                            <ColumnDefinition Width="*"/>
+                                            <ColumnDefinition Width="Auto"/>
+                                        </Grid.ColumnDefinitions>
+                                        <FontIcon Glyph="&#xEC8A;" FontSize="16" Width="20" Height="20" Margin="0,0,16,0" VerticalAlignment="Center" Foreground="{ThemeResource TextFillColorSecondaryBrush}"/>
+                                        <StackPanel Grid.Column="1" VerticalAlignment="Center" Margin="0,0,16,0">
+                                            <TextBlock x:Name="MonitorMinBrightnessTitleText" Text="Minimum Brightness (%)" FontSize="14" FontWeight="Normal"/>
+                                            <TextBlock x:Name="MonitorMinBrightnessDescText" Text="Lowest brightness percentage allowed for this display (0-100%)" FontSize="12" Foreground="{ThemeResource TextFillColorSecondaryBrush}" TextWrapping="Wrap"/>
+                                        </StackPanel>
+                                        <StackPanel Grid.Column="2" Orientation="Horizontal" Spacing="8" VerticalAlignment="Center">
+                                            <Slider x:Name="MonitorMinBrightnessSlider" Minimum="0" Maximum="100" StepFrequency="1" Width="160" VerticalAlignment="Center"/>
+                                            <NumberBox x:Name="MonitorMinBrightnessNumberBox" Minimum="0" Maximum="100" Width="90" SpinButtonPlacementMode="Hidden" VerticalAlignment="Center"/>
+                                        </StackPanel>
+                                    </Grid>
+                                </Border>
+
+                                <!-- Maximum Brightness (%) (All monitors) -->
+                                <Border x:Name="MonitorMaxBrightnessCard"
+                                        Background="{ThemeResource CardBackgroundFillColorDefaultBrush}"
+                                        BorderBrush="{ThemeResource CardStrokeColorDefaultBrush}"
+                                        BorderThickness="1" CornerRadius="4" Padding="16,12,16,12" Margin="0,0,0,4">
+                                    <Grid>
+                                        <Grid.ColumnDefinitions>
+                                            <ColumnDefinition Width="Auto"/>
+                                            <ColumnDefinition Width="*"/>
+                                            <ColumnDefinition Width="Auto"/>
+                                        </Grid.ColumnDefinitions>
+                                        <FontIcon Glyph="&#xE706;" FontSize="16" Width="20" Height="20" Margin="0,0,16,0" VerticalAlignment="Center" Foreground="{ThemeResource TextFillColorSecondaryBrush}"/>
+                                        <StackPanel Grid.Column="1" VerticalAlignment="Center" Margin="0,0,16,0">
+                                            <TextBlock x:Name="MonitorMaxBrightnessTitleText" Text="Maximum Brightness (%)" FontSize="14" FontWeight="Normal"/>
+                                            <TextBlock x:Name="MonitorMaxBrightnessDescText" Text="Highest brightness percentage allowed for this display (0-100%)" FontSize="12" Foreground="{ThemeResource TextFillColorSecondaryBrush}" TextWrapping="Wrap"/>
+                                        </StackPanel>
+                                        <StackPanel Grid.Column="2" Orientation="Horizontal" Spacing="8" VerticalAlignment="Center">
+                                            <Slider x:Name="MonitorMaxBrightnessSlider" Minimum="0" Maximum="100" StepFrequency="1" Width="160" VerticalAlignment="Center"/>
+                                            <NumberBox x:Name="MonitorMaxBrightnessNumberBox" Minimum="0" Maximum="100" Width="90" SpinButtonPlacementMode="Hidden" VerticalAlignment="Center"/>
+                                        </StackPanel>
+                                    </Grid>
+                                </Border>
+
+                                <!-- Force Low-Level DDC/CI (VCP 0x10) (All monitors) -->
+                                <Border x:Name="MonitorForceVcp10Card"
+                                        Background="{ThemeResource CardBackgroundFillColorDefaultBrush}"
+                                        BorderBrush="{ThemeResource CardStrokeColorDefaultBrush}"
+                                        BorderThickness="1" CornerRadius="4" Padding="16,12,16,12" Margin="0,0,0,4">
+                                    <Grid>
+                                        <Grid.ColumnDefinitions>
+                                            <ColumnDefinition Width="Auto"/>
+                                            <ColumnDefinition Width="*"/>
+                                            <ColumnDefinition Width="Auto"/>
+                                        </Grid.ColumnDefinitions>
+                                        <FontIcon Glyph="&#xE7F4;" FontSize="16" Width="20" Height="20" Margin="0,0,16,0" VerticalAlignment="Center" Foreground="{ThemeResource TextFillColorSecondaryBrush}"/>
+                                        <StackPanel Grid.Column="1" VerticalAlignment="Center" Margin="0,0,16,0">
+                                            <TextBlock x:Name="MonitorForceVcp10TitleText" Text="Force Low-Level DDC/CI (VCP 0x10)" FontSize="14" FontWeight="Normal"/>
+                                            <TextBlock x:Name="MonitorForceVcp10DescText" Text="Use direct VCP 0x10 commands instead of standard Windows DDC/CI brightness APIs for this display" FontSize="12" Foreground="{ThemeResource TextFillColorSecondaryBrush}" TextWrapping="Wrap"/>
+                                        </StackPanel>
+                                        <StackPanel Grid.Column="2" Orientation="Horizontal" Spacing="8" HorizontalAlignment="Right" VerticalAlignment="Center">
+                                            <TextBlock x:Name="MonitorForceVcp10StatusText" Text="Off" FontSize="14" VerticalAlignment="Center" Foreground="{ThemeResource TextFillColorPrimaryBrush}"/>
+                                            <ToggleSwitch x:Name="MonitorForceVcp10Toggle" MinWidth="0" OnContent="" OffContent="" Margin="0" VerticalAlignment="Center" HorizontalAlignment="Right"/>
+                                        </StackPanel>
+                                    </Grid>
+                                </Border>
+
+                                <!-- Brightness Offset (Sync mode, non-Main) -->
+                                <Border x:Name="MonitorOffsetCard" Visibility="Collapsed"
+                                        Background="{ThemeResource CardBackgroundFillColorDefaultBrush}"
+                                        BorderBrush="{ThemeResource CardStrokeColorDefaultBrush}"
+                                        BorderThickness="1" CornerRadius="4" Padding="16,12,16,12" Margin="0,0,0,4">
+                                    <Grid>
+                                        <Grid.ColumnDefinitions>
+                                            <ColumnDefinition Width="Auto"/>
+                                            <ColumnDefinition Width="*"/>
+                                            <ColumnDefinition Width="Auto"/>
+                                        </Grid.ColumnDefinitions>
+                                        <FontIcon Glyph="&#xE948;" FontSize="16" Width="20" Height="20" Margin="0,0,16,0" VerticalAlignment="Center" Foreground="{ThemeResource TextFillColorSecondaryBrush}"/>
+                                        <StackPanel Grid.Column="1" VerticalAlignment="Center" Margin="0,0,16,0">
+                                            <TextBlock x:Name="MonitorOffsetTitleText" Text="Brightness Offset (%)" FontSize="14" FontWeight="Normal"/>
+                                            <TextBlock x:Name="MonitorOffsetDescText" Text="Relative brightness offset applied compared to the Main Display" FontSize="12" Foreground="{ThemeResource TextFillColorSecondaryBrush}" TextWrapping="Wrap"/>
+                                        </StackPanel>
+                                        <StackPanel Grid.Column="2" Orientation="Horizontal" Spacing="8" VerticalAlignment="Center">
+                                            <Slider x:Name="MonitorOffsetSlider" Minimum="-100" Maximum="100" StepFrequency="1" Width="160" VerticalAlignment="Center"/>
+                                            <NumberBox x:Name="MonitorOffsetNumberBox" Minimum="-100" Maximum="100" Width="90" SpinButtonPlacementMode="Hidden" VerticalAlignment="Center"/>
+                                        </StackPanel>
+                                    </Grid>
+                                </Border>
+
+                                <!-- Sync Overscroll Max (Sync mode) -->
+                                <Border x:Name="SyncOverscrollMaxCard" Visibility="Collapsed"
+                                        Background="{ThemeResource CardBackgroundFillColorDefaultBrush}"
+                                        BorderBrush="{ThemeResource CardStrokeColorDefaultBrush}"
+                                        BorderThickness="1" CornerRadius="4" Padding="16,12,16,12" Margin="0,0,0,4">
+                                    <Grid>
+                                        <Grid.ColumnDefinitions>
+                                            <ColumnDefinition Width="Auto"/>
+                                            <ColumnDefinition Width="*"/>
+                                            <ColumnDefinition Width="Auto"/>
+                                        </Grid.ColumnDefinitions>
+                                        <FontIcon Glyph="&#xE74A;" FontSize="16" Width="20" Height="20" Margin="0,0,16,0" VerticalAlignment="Center" Foreground="{ThemeResource TextFillColorSecondaryBrush}"/>
+                                        <StackPanel Grid.Column="1" VerticalAlignment="Center" Margin="0,0,16,0">
+                                            <TextBlock x:Name="SyncOverscrollMaxTitleText" Text="Overscroll at maximum limit" FontSize="14" FontWeight="Normal"/>
+                                            <TextBlock x:Name="SyncOverscrollMaxDescText" Text="Continue increasing other synced displays even when at least one synced display has reached its maximum brightness limit" FontSize="12" Foreground="{ThemeResource TextFillColorSecondaryBrush}" TextWrapping="Wrap"/>
+                                        </StackPanel>
+                                        <StackPanel Grid.Column="2" Orientation="Horizontal" Spacing="8" HorizontalAlignment="Right" VerticalAlignment="Center">
+                                            <TextBlock x:Name="SyncOverscrollMaxStatusText" Text="On" FontSize="14" VerticalAlignment="Center" Foreground="{ThemeResource TextFillColorPrimaryBrush}"/>
+                                            <ToggleSwitch x:Name="SyncOverscrollMaxToggle" MinWidth="0" OnContent="" OffContent="" Margin="0" VerticalAlignment="Center" HorizontalAlignment="Right"/>
+                                        </StackPanel>
+                                    </Grid>
+                                </Border>
+
+                                <!-- Sync Overscroll Min (Sync mode) -->
+                                <Border x:Name="SyncOverscrollMinCard" Visibility="Collapsed"
+                                        Background="{ThemeResource CardBackgroundFillColorDefaultBrush}"
+                                        BorderBrush="{ThemeResource CardStrokeColorDefaultBrush}"
+                                        BorderThickness="1" CornerRadius="4" Padding="16,12,16,12" Margin="0,0,0,4">
+                                    <Grid>
+                                        <Grid.ColumnDefinitions>
+                                            <ColumnDefinition Width="Auto"/>
+                                            <ColumnDefinition Width="*"/>
+                                            <ColumnDefinition Width="Auto"/>
+                                        </Grid.ColumnDefinitions>
+                                        <FontIcon Glyph="&#xE74B;" FontSize="16" Width="20" Height="20" Margin="0,0,16,0" VerticalAlignment="Center" Foreground="{ThemeResource TextFillColorSecondaryBrush}"/>
+                                        <StackPanel Grid.Column="1" VerticalAlignment="Center" Margin="0,0,16,0">
+                                            <TextBlock x:Name="SyncOverscrollMinTitleText" Text="Overscroll at minimum limit" FontSize="14" FontWeight="Normal"/>
+                                            <TextBlock x:Name="SyncOverscrollMinDescText" Text="Continue decreasing other synced displays even when at least one synced display has reached its minimum brightness limit" FontSize="12" Foreground="{ThemeResource TextFillColorSecondaryBrush}" TextWrapping="Wrap"/>
+                                        </StackPanel>
+                                        <StackPanel Grid.Column="2" Orientation="Horizontal" Spacing="8" HorizontalAlignment="Right" VerticalAlignment="Center">
+                                            <TextBlock x:Name="SyncOverscrollMinStatusText" Text="On" FontSize="14" VerticalAlignment="Center" Foreground="{ThemeResource TextFillColorPrimaryBrush}"/>
+                                            <ToggleSwitch x:Name="SyncOverscrollMinToggle" MinWidth="0" OnContent="" OffContent="" Margin="0" VerticalAlignment="Center" HorizontalAlignment="Right"/>
+                                        </StackPanel>
+                                    </Grid>
+                                </Border>
+                            </StackPanel>
+
                             <StackPanel x:Name="ShortcutsCustomSection" Spacing="0">
                             <!-- Section: Stepping Shortcuts -->
                             <TextBlock x:Name="ShortcutsAdjustSectionTitle" Text="Brightness Stepping Shortcuts" FontSize="14" FontWeight="SemiBold" Margin="0,0,0,6"/>
@@ -2105,121 +2128,8 @@
                                     </Border>
                                 </StackPanel>
 
-                                <!-- Power Rules (Battery & Energy Saver) -->
-                                <TextBlock x:Name="SchedulePowerSectionTitle" Text="Power &amp; Battery Rules" FontSize="14" FontWeight="SemiBold" Margin="0,14,0,6"/>
-
-                                <!-- Change brightness on battery -->
-                                <Border Background="{ThemeResource CardBackgroundFillColorDefaultBrush}"
-                                        BorderBrush="{ThemeResource CardStrokeColorDefaultBrush}"
-                                        BorderThickness="1" CornerRadius="4" Padding="16,12,16,12" Margin="0,0,0,4">
-                                    <Grid>
-                                        <Grid.ColumnDefinitions>
-                                            <ColumnDefinition Width="Auto"/>
-                                            <ColumnDefinition Width="*"/>
-                                            <ColumnDefinition Width="Auto"/>
-                                        </Grid.ColumnDefinitions>
-                                        <FontIcon Glyph="&#xE83F;" FontSize="16" Width="20" Height="20" Margin="0,0,16,0" VerticalAlignment="Center" Foreground="{ThemeResource TextFillColorSecondaryBrush}"/>
-                                        <StackPanel Grid.Column="1" VerticalAlignment="Center" Margin="0,0,16,0">
-                                            <TextBlock x:Name="ScheduleBatteryTitleText" Text="Change brightness on battery" FontSize="14" FontWeight="Normal"/>
-                                            <TextBlock x:Name="ScheduleBatteryDescText" Text="Automatically switch to a target brightness when running on battery power (DC)" FontSize="12" Foreground="{ThemeResource TextFillColorSecondaryBrush}" TextWrapping="Wrap"/>
-                                        </StackPanel>
-                                        <StackPanel Grid.Column="2" Orientation="Horizontal" Spacing="8" HorizontalAlignment="Right" VerticalAlignment="Center">
-                                            <TextBlock x:Name="ScheduleBatteryStatusText" Text="Off" FontSize="14" VerticalAlignment="Center" Foreground="{ThemeResource TextFillColorPrimaryBrush}"/>
-                                            <ToggleSwitch x:Name="ScheduleBatteryToggle" MinWidth="0" OnContent="" OffContent="" Margin="0" VerticalAlignment="Center" HorizontalAlignment="Right"/>
-                                        </StackPanel>
-                                    </Grid>
-                                </Border>
-
-                                <StackPanel x:Name="ScheduleBatteryDetailsPanel" Visibility="Collapsed" Spacing="0">
-                                    <!-- Show OSD On Battery Switch -->
-                                    <Border Background="{ThemeResource CardBackgroundFillColorDefaultBrush}"
-                                            BorderBrush="{ThemeResource CardStrokeColorDefaultBrush}"
-                                            BorderThickness="1" CornerRadius="4" Padding="16,12,16,12" Margin="0,0,0,4">
-                                        <Grid>
-                                            <Grid.ColumnDefinitions>
-                                                <ColumnDefinition Width="Auto"/>
-                                                <ColumnDefinition Width="*"/>
-                                                <ColumnDefinition Width="Auto"/>
-                                            </Grid.ColumnDefinitions>
-                                            <FontIcon Glyph="&#xE7F4;" FontSize="16" Width="20" Height="20" Margin="0,0,16,0" VerticalAlignment="Center" Foreground="{ThemeResource TextFillColorSecondaryBrush}"/>
-                                            <StackPanel Grid.Column="1" VerticalAlignment="Center" Margin="0,0,16,0">
-                                                <TextBlock x:Name="ScheduleBatteryShowOsdTitleText" Text="Show OSD On Battery Switch" FontSize="14" FontWeight="Normal"/>
-                                                <TextBlock x:Name="ScheduleBatteryShowOsdDescText" Text="Display the on-screen brightness banner when switching between AC and battery power" FontSize="12" Foreground="{ThemeResource TextFillColorSecondaryBrush}" TextWrapping="Wrap"/>
-                                            </StackPanel>
-                                            <StackPanel Grid.Column="2" Orientation="Horizontal" Spacing="8" HorizontalAlignment="Right" VerticalAlignment="Center">
-                                                <TextBlock x:Name="ScheduleBatteryShowOsdStatusText" Text="On" FontSize="14" VerticalAlignment="Center" Foreground="{ThemeResource TextFillColorPrimaryBrush}"/>
-                                                <ToggleSwitch x:Name="ScheduleBatteryShowOsdToggle" MinWidth="0" OnContent="" OffContent="" Margin="0" VerticalAlignment="Center" HorizontalAlignment="Right"/>
-                                            </StackPanel>
-                                        </Grid>
-                                    </Border>
-
-                                    <!-- Battery Brightness (%) -->
-                                    <Border Background="{ThemeResource CardBackgroundFillColorDefaultBrush}"
-                                            BorderBrush="{ThemeResource CardStrokeColorDefaultBrush}"
-                                            BorderThickness="1" CornerRadius="4" Padding="16,12,16,12" Margin="0,0,0,4">
-                                        <Grid>
-                                            <Grid.ColumnDefinitions>
-                                                <ColumnDefinition Width="Auto"/>
-                                                <ColumnDefinition Width="*"/>
-                                                <ColumnDefinition Width="Auto"/>
-                                            </Grid.ColumnDefinitions>
-                                            <FontIcon Glyph="&#xE706;" FontSize="16" Width="20" Height="20" Margin="0,0,16,0" VerticalAlignment="Center" Foreground="{ThemeResource TextFillColorSecondaryBrush}"/>
-                                            <StackPanel Grid.Column="1" VerticalAlignment="Center" Margin="0,0,16,0">
-                                                <TextBlock x:Name="ScheduleBatteryBrightnessTitleText" Text="Battery Brightness (%)" FontSize="14" FontWeight="Normal"/>
-                                                <TextBlock x:Name="ScheduleBatteryBrightnessDescText" Text="Target brightness while on battery power" FontSize="12" Foreground="{ThemeResource TextFillColorSecondaryBrush}" TextWrapping="Wrap"/>
-                                            </StackPanel>
-                                            <StackPanel Grid.Column="2" Orientation="Horizontal" Spacing="10" VerticalAlignment="Center">
-                                                <Slider x:Name="ScheduleBatteryBrightnessSlider" Width="120" Minimum="0" Maximum="100" StepFrequency="1" VerticalAlignment="Center"/>
-                                                <NumberBox x:Name="ScheduleBatteryBrightnessNumberBox" Width="90" Minimum="0" Maximum="100" SpinButtonPlacementMode="Hidden" VerticalAlignment="Center"/>
-                                            </StackPanel>
-                                        </Grid>
-                                    </Border>
-
-                                    <!-- Restore Brightness on AC -->
-                                    <Border Background="{ThemeResource CardBackgroundFillColorDefaultBrush}"
-                                            BorderBrush="{ThemeResource CardStrokeColorDefaultBrush}"
-                                            BorderThickness="1" CornerRadius="4" Padding="16,12,16,12" Margin="0,0,0,4">
-                                        <Grid>
-                                            <Grid.ColumnDefinitions>
-                                                <ColumnDefinition Width="Auto"/>
-                                                <ColumnDefinition Width="*"/>
-                                                <ColumnDefinition Width="Auto"/>
-                                            </Grid.ColumnDefinitions>
-                                            <FontIcon Glyph="&#xE777;" FontSize="16" Width="20" Height="20" Margin="0,0,16,0" VerticalAlignment="Center" Foreground="{ThemeResource TextFillColorSecondaryBrush}"/>
-                                            <StackPanel Grid.Column="1" VerticalAlignment="Center" Margin="0,0,16,0">
-                                                <TextBlock x:Name="ScheduleBatteryRestoreModeTitleText" Text="Restore Brightness on AC" FontSize="14" FontWeight="Normal"/>
-                                                <TextBlock x:Name="ScheduleBatteryRestoreModeDescText" Text="Choose how brightness is restored when switching back to AC power" FontSize="12" Foreground="{ThemeResource TextFillColorSecondaryBrush}" TextWrapping="Wrap"/>
-                                            </StackPanel>
-                                            <ComboBox x:Name="ScheduleBatteryRestoreModeComboBox" Grid.Column="2" Width="220" VerticalAlignment="Center">
-                                                <ComboBoxItem x:Name="ScheduleBatteryRestoreItem" Content="Restore"/>
-                                                <ComboBoxItem x:Name="ScheduleBatteryCustomItem" Content="Custom"/>
-                                            </ComboBox>
-                                        </Grid>
-                                    </Border>
-
-                                    <!-- Custom AC Restore Brightness (%) -->
-                                    <Border x:Name="ScheduleBatteryRestoreBrightnessCard" Visibility="Collapsed"
-                                            Background="{ThemeResource CardBackgroundFillColorDefaultBrush}"
-                                            BorderBrush="{ThemeResource CardStrokeColorDefaultBrush}"
-                                            BorderThickness="1" CornerRadius="4" Padding="16,12,16,12" Margin="0,0,0,4">
-                                        <Grid>
-                                            <Grid.ColumnDefinitions>
-                                                <ColumnDefinition Width="Auto"/>
-                                                <ColumnDefinition Width="*"/>
-                                                <ColumnDefinition Width="Auto"/>
-                                            </Grid.ColumnDefinitions>
-                                            <FontIcon Glyph="&#xE706;" FontSize="16" Width="20" Height="20" Margin="0,0,16,0" VerticalAlignment="Center" Foreground="{ThemeResource TextFillColorSecondaryBrush}"/>
-                                            <StackPanel Grid.Column="1" VerticalAlignment="Center" Margin="0,0,16,0">
-                                                <TextBlock x:Name="ScheduleBatteryRestoreBrightnessTitleText" Text="Custom AC Brightness (%)" FontSize="14" FontWeight="Normal"/>
-                                                <TextBlock x:Name="ScheduleBatteryRestoreBrightnessDescText" Text="Target brightness when switching back to AC power" FontSize="12" Foreground="{ThemeResource TextFillColorSecondaryBrush}" TextWrapping="Wrap"/>
-                                            </StackPanel>
-                                            <StackPanel Grid.Column="2" Orientation="Horizontal" Spacing="10" VerticalAlignment="Center">
-                                                <Slider x:Name="ScheduleBatteryRestoreBrightnessSlider" Width="120" Minimum="0" Maximum="100" StepFrequency="1" VerticalAlignment="Center"/>
-                                                <NumberBox x:Name="ScheduleBatteryRestoreBrightnessNumberBox" Width="90" Minimum="0" Maximum="100" SpinButtonPlacementMode="Hidden" VerticalAlignment="Center"/>
-                                            </StackPanel>
-                                        </Grid>
-                                    </Border>
-                                </StackPanel>
+                                <!-- Energy Saver Rules -->
+                                <TextBlock x:Name="SchedulePowerSectionTitle" Text="Power Rules" FontSize="14" FontWeight="SemiBold" Margin="0,14,0,6"/>
 
                                 <!-- Change brightness on energy saver -->
                                 <Border Background="{ThemeResource CardBackgroundFillColorDefaultBrush}"

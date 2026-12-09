@@ -14,7 +14,6 @@ void Refresh();
 void CheckPowerRules(bool triggeredByToggleChange = false, bool allowOsd = true);
 void OnPowerResume();
 void OnPowerSavingBroadcast(bool enabled);
-void OnAcDcBroadcast(bool onBattery, bool allowOsd = true);
 
 struct TodaySunInfo {
     bool valid = false;

@@ -764,16 +764,16 @@ namespace winrt::ClickBrightness::implementation
                 { g_Loc.Get(L"Opt_SyncLaptopFnKeys", L"Sync External Monitors with Laptop Fn Keys").c_str(), catMon, L"laptop fn keys internal display sync external", L"Monitors", SyncLaptopFnKeysToggle() },
                 { g_Loc.Get(L"Opt_ShowSeparateInMultiFlyout", L"Show Separate Monitors in Multi-Monitor Flyout").c_str(), catMon, L"separate monitors multi monitor flyout show hide sliders", L"Monitors", ShowSeparateInMultiFlyoutToggle() },
                 { g_Loc.Get(L"Opt_DisableTurnedOffControl", L"Disable Control for Turned-Off Monitors").c_str(), catMon, L"disable turned off monitor powered off standby brightness control", L"Monitors", DisableTurnedOffControlToggle() },
-                { g_Loc.Get(L"Opt_SyncOverscrollMax", L"Overscroll at maximum limit").c_str(), catMon, L"overscroll 100 max limit sync offset range", L"Monitors", SyncOverscrollMaxToggle() },
-                { g_Loc.Get(L"Opt_SyncOverscrollMin", L"Overscroll at minimum limit").c_str(), catMon, L"overscroll 0 min limit sync offset range", L"Monitors", SyncOverscrollMinToggle() },
+                { g_Loc.Get(L"Opt_SyncOverscrollMax", L"Overscroll at maximum limit").c_str(), catMon, L"overscroll 100 max limit sync offset range", L"Monitors_Brightness", SyncOverscrollMaxToggle() },
+                { g_Loc.Get(L"Opt_SyncOverscrollMin", L"Overscroll at minimum limit").c_str(), catMon, L"overscroll 0 min limit sync offset range", L"Monitors_Brightness", SyncOverscrollMinToggle() },
                 { g_Loc.Get(L"Opt_ConfigMonitor", L"Selected Display").c_str(), catMon, L"monitor display select configure", L"Monitors", ConfigMonitorComboBox() },
                 { g_Loc.Get(L"Opt_MonitorEnabled", L"Brightness Control").c_str(), catMon, L"enable disable monitor brightness control", L"Monitors", MonitorEnabledToggle() },
                 { g_Loc.Get(L"Opt_MonitorCustomName", L"Monitor Name").c_str(), catMon, L"monitor name label rename osd flyout", L"Monitors", MonitorCustomNameTextBox() },
                 { g_Loc.Get(L"Opt_MonitorControlMode", L"Control Mode").c_str(), catMon, L"control mode sync separate independent", L"Monitors", MonitorControlModeComboBox() },
-                { g_Loc.Get(L"Opt_MonitorMinBrightness", L"Minimum Brightness (%)").c_str(), catMon, L"minimum min brightness range clamp limit", L"Monitors", MonitorMinBrightnessSlider() },
-                { g_Loc.Get(L"Opt_MonitorMaxBrightness", L"Maximum Brightness (%)").c_str(), catMon, L"maximum max brightness range clamp limit", L"Monitors", MonitorMaxBrightnessSlider() },
-                { g_Loc.Get(L"Opt_MonitorForceVcp10", L"Force Low-Level DDC/CI (VCP 0x10)").c_str(), catMon, L"vcp 0x10 low level ddcci force compatibility", L"Monitors", MonitorForceVcp10Toggle() },
-                { g_Loc.Get(L"Opt_MonitorOffset", L"Brightness Offset (%)").c_str(), catMon, L"offset relative sync main display", L"Monitors", MonitorOffsetSlider() },
+                { g_Loc.Get(L"Opt_MonitorMinBrightness", L"Minimum Brightness (%)").c_str(), catMon, L"minimum min brightness range clamp limit", L"Monitors_Brightness", MonitorMinBrightnessSlider() },
+                { g_Loc.Get(L"Opt_MonitorMaxBrightness", L"Maximum Brightness (%)").c_str(), catMon, L"maximum max brightness range clamp limit", L"Monitors_Brightness", MonitorMaxBrightnessSlider() },
+                { g_Loc.Get(L"Opt_MonitorForceVcp10", L"Force Low-Level DDC/CI (VCP 0x10)").c_str(), catMon, L"vcp 0x10 low level ddcci force compatibility", L"Monitors_Brightness", MonitorForceVcp10Toggle() },
+                { g_Loc.Get(L"Opt_MonitorOffset", L"Brightness Offset (%)").c_str(), catMon, L"offset relative sync main display", L"Monitors_Brightness", MonitorOffsetSlider() },
 
                 // Shortcuts (under Monitors)
                 { g_Loc.Get(L"Opt_HotkeyAdjust", L"Increase & Decrease Shortcuts").c_str(), catMon, L"enable disable stepping shortcuts hotkeys", L"Monitors_Shortcuts", HotkeyAdjustToggle() },
@@ -828,7 +828,6 @@ namespace winrt::ClickBrightness::implementation
                 { g_Loc.Get(L"Opt_ScheduleMode", L"Automatic Schedule").c_str(), catMon, L"schedule automatic day night custom time sunrise sunset", L"Monitors_Schedule", ScheduleModeComboBox() },
                 { g_Loc.Get(L"Opt_ScheduleDayBrightness", L"Daytime Brightness (%)").c_str(), catMon, L"schedule day brightness level", L"Monitors_Schedule", ScheduleDayBrightnessSlider() },
                 { g_Loc.Get(L"Opt_ScheduleNightBrightness", L"Nighttime Brightness (%)").c_str(), catMon, L"schedule night brightness level", L"Monitors_Schedule", ScheduleNightBrightnessSlider() },
-                { g_Loc.Get(L"Opt_ScheduleBattery", L"Change brightness on battery").c_str(), catMon, L"schedule battery dc power ac restore", L"Monitors_Schedule", ScheduleBatteryToggle() },
                 { g_Loc.Get(L"Opt_ScheduleEnergySaver", L"Change brightness on energy saver").c_str(), catMon, L"schedule energy battery saver power restore", L"Monitors_Schedule", ScheduleEnergySaverToggle() },
 
                 // Timings & Global
@@ -855,6 +854,7 @@ namespace winrt::ClickBrightness::implementation
         {
             if (entry.navTag == L"General") NavView().SelectedItem(NavItemGeneral());
             else if (entry.navTag == L"Monitors") { EnsureTrayTabLoaded(); NavView().SelectedItem(NavItemMonitors()); OpenMonitorsSubpage(L""); }
+            else if (entry.navTag == L"Monitors_Brightness") { EnsureTrayTabLoaded(); NavView().SelectedItem(NavItemMonitors()); OpenMonitorsSubpage(L"Brightness"); }
             else if (entry.navTag == L"Monitors_Shortcuts") { EnsureTrayTabLoaded(); NavView().SelectedItem(NavItemMonitors()); OpenMonitorsSubpage(L"Shortcuts"); }
             else if (entry.navTag == L"Monitors_OSD") { EnsureTrayTabLoaded(); NavView().SelectedItem(NavItemMonitors()); OpenMonitorsSubpage(L"OSD"); }
             else if (entry.navTag == L"Monitors_Tray") { EnsureTrayTabLoaded(); NavView().SelectedItem(NavItemMonitors()); OpenMonitorsSubpage(L"Tray"); }
@@ -1003,6 +1003,10 @@ namespace winrt::ClickBrightness::implementation
         });
 
         // Monitors Submenu Navigation Cards & Breadcrumb Back
+        MonitorsBrightnessCard().Click([this](auto&&, auto&&)
+        {
+            OpenMonitorsSubpage(L"Brightness");
+        });
         MonitorsShortcutsCard().Click([this](auto&&, auto&&)
         {
             OpenMonitorsSubpage(L"Shortcuts");
@@ -2417,36 +2421,6 @@ namespace winrt::ClickBrightness::implementation
             });
         };
 
-        // Change brightness on battery
-        ScheduleBatteryToggle().Toggled([this](auto&&, auto&&)
-        {
-            bool on = ScheduleBatteryToggle().IsOn();
-            ScheduleBatteryStatusText().Text(on ? g_Loc.Get(L"Common_On", L"On") : g_Loc.Get(L"Common_Off", L"Off"));
-            if (m_isUpdatingUI) return;
-            g_Settings.scheduleBatteryEnabled = on;
-            UpdateScheduleVisibility();
-            ApplyAndSave();
-            ScheduleManager::CheckPowerRules(true);
-        });
-        ScheduleBatteryShowOsdToggle().Toggled([this](auto&&, auto&&)
-        {
-            bool on = ScheduleBatteryShowOsdToggle().IsOn();
-            ScheduleBatteryShowOsdStatusText().Text(on ? g_Loc.Get(L"Common_On", L"On") : g_Loc.Get(L"Common_Off", L"Off"));
-            if (m_isUpdatingUI) return;
-            g_Settings.scheduleBatteryShowOsd = on;
-            ApplyAndSave();
-        });
-        bindPowerRuleSliderPair(ScheduleBatteryBrightnessSlider(), ScheduleBatteryBrightnessNumberBox(), &g_Settings.scheduleBatteryBrightness);
-        ScheduleBatteryRestoreModeComboBox().SelectionChanged([this](auto&&, auto&&)
-        {
-            if (m_isUpdatingUI) return;
-            int idx = ScheduleBatteryRestoreModeComboBox().SelectedIndex();
-            g_Settings.scheduleBatteryRestoreMode = (idx == 1) ? 1 : 0;
-            UpdateScheduleVisibility();
-            ApplyAndSave();
-        });
-        bindPowerRuleSliderPair(ScheduleBatteryRestoreBrightnessSlider(), ScheduleBatteryRestoreBrightnessNumberBox(), &g_Settings.scheduleBatteryRestoreBrightness);
-
         // Change brightness on energy saver
         ScheduleEnergySaverToggle().Toggled([this](auto&&, auto&&)
         {
@@ -3099,18 +3073,21 @@ namespace winrt::ClickBrightness::implementation
         std::wstring dispLabel = (cfg && !cfg->customName.empty()) ? cfg->customName : m_selectedConfigMonitorId;
         MonitorsBreadcrumbTargetText().Text(dispLabel);
 
+        bool showBrightness = (m_currentMonitorsSubpage == L"Brightness");
         bool showShortcuts = (m_currentMonitorsSubpage == L"Shortcuts" && !isSyncNonMain);
         bool showOsd = (m_currentMonitorsSubpage == L"OSD");
         bool showTray = (m_currentMonitorsSubpage == L"Tray");
         bool showFlyout = (m_currentMonitorsSubpage == L"Flyout");
         bool showSchedule = (m_currentMonitorsSubpage == L"Schedule" && !isSyncNonMain);
 
-        if (showShortcuts) MonitorsBreadcrumbCurrentText().Text(g_Loc.Get(L"Nav_Shortcuts", L"Shortcuts"));
+        if (showBrightness) MonitorsBreadcrumbCurrentText().Text(g_Loc.Get(L"Nav_Brightness", L"Brightness"));
+        else if (showShortcuts) MonitorsBreadcrumbCurrentText().Text(g_Loc.Get(L"Nav_Shortcuts", L"Shortcuts"));
         else if (showOsd) MonitorsBreadcrumbCurrentText().Text(g_Loc.Get(L"Nav_OSD", L"On-Screen Display"));
         else if (showTray) MonitorsBreadcrumbCurrentText().Text(g_Loc.Get(L"Nav_Tray", L"System Tray"));
         else if (showFlyout) MonitorsBreadcrumbCurrentText().Text(g_Loc.Get(L"Nav_FlyoutSlider", L"Flyout Slider"));
         else if (showSchedule) MonitorsBreadcrumbCurrentText().Text(g_Loc.Get(L"Nav_Schedule", L"Schedule"));
 
+        BrightnessCustomSection().Visibility(showBrightness ? winrt::Microsoft::UI::Xaml::Visibility::Visible : winrt::Microsoft::UI::Xaml::Visibility::Collapsed);
         ShortcutsCustomSection().Visibility(showShortcuts ? winrt::Microsoft::UI::Xaml::Visibility::Visible : winrt::Microsoft::UI::Xaml::Visibility::Collapsed);
         OsdAccentCustomSection().Visibility(showOsd ? winrt::Microsoft::UI::Xaml::Visibility::Visible : winrt::Microsoft::UI::Xaml::Visibility::Collapsed);
         TrayAppearanceCustomSection().Visibility(showTray ? winrt::Microsoft::UI::Xaml::Visibility::Visible : winrt::Microsoft::UI::Xaml::Visibility::Collapsed);
@@ -4116,14 +4093,6 @@ namespace winrt::ClickBrightness::implementation
             slider.Value(clamped);
             numberBox.Value(clamped);
         };
-        ScheduleBatteryToggle().IsOn(g_Settings.scheduleBatteryEnabled);
-        ScheduleBatteryStatusText().Text(g_Settings.scheduleBatteryEnabled ? g_Loc.Get(L"Common_On", L"On") : g_Loc.Get(L"Common_Off", L"Off"));
-        ScheduleBatteryShowOsdToggle().IsOn(g_Settings.scheduleBatteryShowOsd);
-        ScheduleBatteryShowOsdStatusText().Text(g_Settings.scheduleBatteryShowOsd ? g_Loc.Get(L"Common_On", L"On") : g_Loc.Get(L"Common_Off", L"Off"));
-        ScheduleBatteryRestoreModeComboBox().SelectedIndex(g_Settings.scheduleBatteryRestoreMode == 1 ? 1 : 0);
-        loadBoundedPair(ScheduleBatteryBrightnessSlider(), ScheduleBatteryBrightnessNumberBox(), g_Settings.scheduleBatteryBrightness);
-        loadBoundedPair(ScheduleBatteryRestoreBrightnessSlider(), ScheduleBatteryRestoreBrightnessNumberBox(), g_Settings.scheduleBatteryRestoreBrightness);
-
         ScheduleEnergySaverToggle().IsOn(g_Settings.scheduleEnergySaverEnabled);
         ScheduleEnergySaverStatusText().Text(g_Settings.scheduleEnergySaverEnabled ? g_Loc.Get(L"Common_On", L"On") : g_Loc.Get(L"Common_Off", L"Off"));
         ScheduleEnergySaverShowOsdToggle().IsOn(g_Settings.scheduleEnergySaverShowOsd);
@@ -4231,8 +4200,6 @@ namespace winrt::ClickBrightness::implementation
         ScheduleLatCard().Visibility(!isLocService ? winrt::Microsoft::UI::Xaml::Visibility::Visible : winrt::Microsoft::UI::Xaml::Visibility::Collapsed);
         ScheduleLonCard().Visibility(!isLocService ? winrt::Microsoft::UI::Xaml::Visibility::Visible : winrt::Microsoft::UI::Xaml::Visibility::Collapsed);
 
-        ScheduleBatteryDetailsPanel().Visibility(g_Settings.scheduleBatteryEnabled ? winrt::Microsoft::UI::Xaml::Visibility::Visible : winrt::Microsoft::UI::Xaml::Visibility::Collapsed);
-        ScheduleBatteryRestoreBrightnessCard().Visibility((g_Settings.scheduleBatteryEnabled && g_Settings.scheduleBatteryRestoreMode == 1) ? winrt::Microsoft::UI::Xaml::Visibility::Visible : winrt::Microsoft::UI::Xaml::Visibility::Collapsed);
         ScheduleEnergySaverDetailsPanel().Visibility(g_Settings.scheduleEnergySaverEnabled ? winrt::Microsoft::UI::Xaml::Visibility::Visible : winrt::Microsoft::UI::Xaml::Visibility::Collapsed);
         ScheduleEnergySaverRestoreBrightnessCard().Visibility((g_Settings.scheduleEnergySaverEnabled && g_Settings.scheduleEnergySaverRestoreMode == 1) ? winrt::Microsoft::UI::Xaml::Visibility::Visible : winrt::Microsoft::UI::Xaml::Visibility::Collapsed);
     }
