@@ -97,6 +97,16 @@ struct MonitorControlConfig {
     int scheduleSunriseOffset = 0;      // -180 to +180 min
     int scheduleSunsetOffset = 0;       // -180 to +180 min
     bool scheduleShowOsd = true;
+    bool scheduleBatteryEnabled = false;
+    bool scheduleBatteryShowOsd = true;
+    int scheduleBatteryBrightness = 30;
+    int scheduleBatteryRestoreMode = 0;       // 0 = Restore previous brightness, 1 = Custom
+    int scheduleBatteryRestoreBrightness = 70;
+    bool scheduleEnergySaverEnabled = false;
+    bool scheduleEnergySaverShowOsd = true;
+    int scheduleEnergySaverBrightness = 30;
+    int scheduleEnergySaverRestoreMode = 0;   // 0 = Restore previous brightness, 1 = Custom
+    int scheduleEnergySaverRestoreBrightness = 70;
 
     int cachedBrightness = 45;
 };
@@ -204,6 +214,16 @@ struct AppSettings {
     int scheduleSunriseOffset = 0;
     int scheduleSunsetOffset = 0;
     bool scheduleShowOsd = true;
+    bool scheduleBatteryEnabled = false;
+    bool scheduleBatteryShowOsd = true;
+    int scheduleBatteryBrightness = 30;
+    int scheduleBatteryRestoreMode = 0;
+    int scheduleBatteryRestoreBrightness = 70;
+    bool scheduleEnergySaverEnabled = false;
+    bool scheduleEnergySaverShowOsd = true;
+    int scheduleEnergySaverBrightness = 30;
+    int scheduleEnergySaverRestoreMode = 0;
+    int scheduleEnergySaverRestoreBrightness = 70;
 
     // OSD & Tray Menu Theme (0 = Follow Windows (system), 1 = Dark, 2 = Light)
     int overlayTheme = 0;

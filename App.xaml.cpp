@@ -44,6 +44,12 @@ static UINT g_uTaskbarRestartMsg = 0;
 static int g_monitorRetryCount = 0;
 static HPOWERNOTIFY s_hPowerNotify = NULL;
 static HPOWERNOTIFY s_hConsoleDisplayNotify = NULL;
+static HPOWERNOTIFY s_hPowerAcDc = NULL;
+static HPOWERNOTIFY s_hPowerSaving = NULL;
+static HPOWERNOTIFY s_hEnergySaver = NULL;
+static constexpr GUID kGuidAcDcPowerSource = { 0x5d3e9a59, 0xe9d5, 0x4b00, { 0xa6, 0xbd, 0xff, 0x34, 0xff, 0x51, 0x65, 0x48 } };
+static constexpr GUID kGuidPowerSavingStatus = { 0xe00958c0, 0xc213, 0x4ace, { 0xac, 0x77, 0xfe, 0xcc, 0xed, 0x2e, 0xee, 0xa5 } };
+static constexpr GUID kGuidEnergySaverStatus = { 0x550e8400, 0xe29b, 0x41d4, { 0xa7, 0x16, 0x44, 0x66, 0x55, 0x44, 0x00, 0x00 } };
 static HANDLE s_hEvents[4] = { NULL, NULL, NULL, NULL };
 static std::atomic<bool> s_ipcRunning{ false };
 static std::thread s_ipcThread;
@@ -197,6 +203,16 @@ static LRESULT CALLBACK MainWndProc(HWND hwnd, UINT uMsg, WPARAM wParam, LPARAM 
             case CliAction::ShowSettings:
             {
                 ShowSettingsWindow();
+                return 1;
+            }
+            case CliAction::SimAc:
+            {
+                ScheduleManager::OnAcDcBroadcast(false, cmd.showOsd);
+                return 1;
+            }
+            case CliAction::SimDc:
+            {
+                ScheduleManager::OnAcDcBroadcast(true, cmd.showOsd);
                 return 1;
             }
             case CliAction::Exit:
@@ -526,6 +542,7 @@ static LRESULT CALLBACK MainWndProc(HWND hwnd, UINT uMsg, WPARAM wParam, LPARAM 
                     bool wasOff = !g_MonitorManager.IsDisplayPoweredOn();
                     g_MonitorManager.OnDisplayPowerOn();
                     ScheduleManager::Refresh();
+                    ScheduleManager::CheckPowerRules();
                     if (wasOff)
                     {
                         s_wakeResyncCount = 0;
@@ -533,10 +550,27 @@ static LRESULT CALLBACK MainWndProc(HWND hwnd, UINT uMsg, WPARAM wParam, LPARAM 
                     }
                 }
             }
+            else if (pSetting && (IsEqualGUID(pSetting->PowerSetting, kGuidPowerSavingStatus) ||
+                                  IsEqualGUID(pSetting->PowerSetting, kGuidEnergySaverStatus)))
+            {
+                DWORD val = (pSetting->DataLength >= sizeof(DWORD))
+                    ? *reinterpret_cast<const DWORD*>(pSetting->Data)
+                    : 0;
+                ScheduleManager::OnPowerSavingBroadcast(val != 0);
+            }
+            else if (pSetting && IsEqualGUID(pSetting->PowerSetting, kGuidAcDcPowerSource))
+            {
+                // PoDc (1) = Battery power, PoAc (0) = AC power
+                DWORD val = (pSetting->DataLength >= sizeof(DWORD))
+                    ? *reinterpret_cast<const DWORD*>(pSetting->Data)
+                    : 0;
+                ScheduleManager::OnAcDcBroadcast(val == 1);
+            }
             return TRUE;
         }
         else if (wParam == PBT_APMPOWERSTATUSCHANGE)
         {
+            ScheduleManager::CheckPowerRules();
             s_powerStatusResyncCount = 0;
             SetTimer(hwnd, IDT_POWER_STATUS_RESYNC, 1000, NULL);
         }
@@ -550,7 +584,7 @@ static LRESULT CALLBACK MainWndProc(HWND hwnd, UINT uMsg, WPARAM wParam, LPARAM 
             g_MonitorManager.OnPowerResume();
             int b = g_MonitorManager.GetCachedBrightness();
             g_TrayIcon.UpdateBrightness(b);
-            ScheduleManager::Refresh();
+            ScheduleManager::OnPowerResume();
             SetTimer(hwnd, IDT_GPU_RESET_COOLDOWN, 500, NULL);
         }
         return TRUE;
@@ -762,6 +796,21 @@ static LRESULT CALLBACK MainWndProc(HWND hwnd, UINT uMsg, WPARAM wParam, LPARAM 
             UnregisterPowerSettingNotification(s_hConsoleDisplayNotify);
             s_hConsoleDisplayNotify = NULL;
         }
+        if (s_hPowerAcDc)
+        {
+            UnregisterPowerSettingNotification(s_hPowerAcDc);
+            s_hPowerAcDc = NULL;
+        }
+        if (s_hPowerSaving)
+        {
+            UnregisterPowerSettingNotification(s_hPowerSaving);
+            s_hPowerSaving = NULL;
+        }
+        if (s_hEnergySaver)
+        {
+            UnregisterPowerSettingNotification(s_hEnergySaver);
+            s_hEnergySaver = NULL;
+        }
         g_Settings.Save();
         g_HotkeyManager.UnregisterAll(hwnd);
         g_TrayIcon.Destroy();
@@ -829,6 +878,21 @@ void ExitApp()
         UnregisterPowerSettingNotification(s_hConsoleDisplayNotify);
         s_hConsoleDisplayNotify = NULL;
     }
+    if (s_hPowerAcDc)
+    {
+        UnregisterPowerSettingNotification(s_hPowerAcDc);
+        s_hPowerAcDc = NULL;
+    }
+    if (s_hPowerSaving)
+    {
+        UnregisterPowerSettingNotification(s_hPowerSaving);
+        s_hPowerSaving = NULL;
+    }
+    if (s_hEnergySaver)
+    {
+        UnregisterPowerSettingNotification(s_hEnergySaver);
+        s_hEnergySaver = NULL;
+    }
 
     // 3. Destroy message window (triggers WM_DESTROY for remaining cleanup)
     if (g_hMainWnd)
@@ -894,6 +958,9 @@ namespace winrt::ClickBrightness::implementation
                 ChangeWindowMessageFilterEx(g_hMainWnd, WM_COPYDATA, MSGFLT_ALLOW, NULL);
                 s_hPowerNotify = RegisterPowerSettingNotification(g_hMainWnd, &GUID_MONITOR_POWER_ON, DEVICE_NOTIFY_WINDOW_HANDLE);
                 s_hConsoleDisplayNotify = RegisterPowerSettingNotification(g_hMainWnd, &GUID_CONSOLE_DISPLAY_STATE, DEVICE_NOTIFY_WINDOW_HANDLE);
+                s_hPowerAcDc = RegisterPowerSettingNotification(g_hMainWnd, &kGuidAcDcPowerSource, DEVICE_NOTIFY_WINDOW_HANDLE);
+                s_hPowerSaving = RegisterPowerSettingNotification(g_hMainWnd, &kGuidPowerSavingStatus, DEVICE_NOTIFY_WINDOW_HANDLE);
+                s_hEnergySaver = RegisterPowerSettingNotification(g_hMainWnd, &kGuidEnergySaverStatus, DEVICE_NOTIFY_WINDOW_HANDLE);
                 WTSRegisterSessionNotification(g_hMainWnd, NOTIFY_FOR_THIS_SESSION);
             }
 

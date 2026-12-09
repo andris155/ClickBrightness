@@ -21,6 +21,8 @@ enum class CliAction {
     ShowFlyout,
     ShowSettings,
     ListMonitors,
+    SimAc,
+    SimDc,
     Exit
 };
 
@@ -90,6 +92,8 @@ inline std::wstring GetHelpText()
            L"  --monitors, -m              List all detected DDC/CI physical displays and their status\r\n"
            L"  --flyout, -f                Open the Windows 11 brightness slider flyout popup\r\n"
            L"  --settings, -s              Open the Settings configuration window\r\n"
+           L"  --sim-ac                    Simulate AC power mode (for battery brightness testing)\r\n"
+           L"  --sim-dc, --sim-battery     Simulate DC/battery mode (for battery brightness testing)\r\n"
            L"  --exit, -e                  Cleanly terminate running background instance\r\n"
            L"  --help, -h, /?              Show this help information\r\n\r\n"
            L"Options:\r\n"
@@ -308,6 +312,18 @@ inline CliCommand ParseCommandLine(const std::wstring& cmdLine)
         if (_wcsicmp(arg.c_str(), L"--flyout") == 0 || _wcsicmp(arg.c_str(), L"-f") == 0)
         {
             cmd.action = CliAction::ShowFlyout;
+            break;
+        }
+
+        // Simulate AC / DC power mode
+        if (_wcsicmp(arg.c_str(), L"--sim-ac") == 0)
+        {
+            cmd.action = CliAction::SimAc;
+            break;
+        }
+        if (_wcsicmp(arg.c_str(), L"--sim-dc") == 0 || _wcsicmp(arg.c_str(), L"--sim-battery") == 0)
+        {
+            cmd.action = CliAction::SimDc;
             break;
         }
 

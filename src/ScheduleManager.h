@@ -11,6 +11,10 @@ void Init(HWND hWnd);
 void Uninit();
 void Tick();
 void Refresh();
+void CheckPowerRules(bool triggeredByToggleChange = false, bool allowOsd = true);
+void OnPowerResume();
+void OnPowerSavingBroadcast(bool enabled);
+void OnAcDcBroadcast(bool onBattery, bool allowOsd = true);
 
 struct TodaySunInfo {
     bool valid = false;
