@@ -49,7 +49,7 @@
                         ToolTipService.ToolTip="Toggle navigation">
                     <FontIcon Glyph="&#xE700;" FontSize="14"/>
                 </Button>
-                <StackPanel Orientation="Horizontal" VerticalAlignment="Center" Spacing="8" Margin="4,0,0,0" IsHitTestVisible="False">
+                <StackPanel Orientation="Horizontal" VerticalAlignment="Center" Spacing="8" Margin="4,-1,0,1" IsHitTestVisible="False">
                     <Image x:Name="AppTitleBarIcon" Width="16" Height="16" VerticalAlignment="Center"/>
                     <TextBlock x:Name="AppTitleBarText" Text="ClickBrightness" FontSize="13" FontWeight="Normal" VerticalAlignment="Center" Margin="0,-1.5,0,0"/>
                 </StackPanel>
