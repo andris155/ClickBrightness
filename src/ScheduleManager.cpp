@@ -151,6 +151,15 @@ int GetDesiredStateForConfig(const MonitorControlConfig& cfg) {
     GetLocalTime(&st);
     int nowM = st.wHour * 60 + st.wMinute;
 
+    if (cfg.scheduleMode == 2) {
+        auto times = SolarCalculator::Calculate(cfg.scheduleLatitude, cfg.scheduleLongitude, st);
+        if (!times.hasSunrise || !times.hasSunset) {
+            if (times.isPolarNight) return 0;
+            if (times.isPolarDay) return 1;
+            return -1;
+        }
+    }
+
     int dayM = 0, nightM = 0;
     if (!GetTransitionMinutesForConfig(cfg, st, dayM, nightM)) {
         return -1;
@@ -161,7 +170,7 @@ int GetDesiredStateForConfig(const MonitorControlConfig& cfg) {
     } else if (nightM < dayM) {
         return (nowM >= nightM && nowM < dayM) ? 0 : 1;
     }
-    return 1;
+    return -1;
 }
 
 static void ScheduleExactNextSecondIfImminent(const MonitorControlConfig& cfg, const SYSTEMTIME& st) {
@@ -305,7 +314,7 @@ static int GetSolarDayNightStateForConfig(const MonitorControlConfig& cfg) {
 
     auto times = SolarCalculator::Calculate(cfg.scheduleLatitude, cfg.scheduleLongitude, st);
     if (!times.hasSunrise || !times.hasSunset) {
-        return 1;
+        return times.isPolarNight ? 0 : 1;
     }
     int dayM = (times.sunriseHour * 60 + times.sunriseMinute + cfg.scheduleSunriseOffset) % 1440;
     if (dayM < 0) dayM += 1440;

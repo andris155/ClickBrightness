@@ -8,6 +8,8 @@ namespace SolarCalculator {
 struct SolarTimes {
     bool hasSunrise = false;
     bool hasSunset = false;
+    bool isPolarDay = false;
+    bool isPolarNight = false;
     int sunriseHour = 0;
     int sunriseMinute = 0;
     int sunsetHour = 0;
@@ -61,7 +63,12 @@ inline SolarTimes Calculate(double lat, double lon, const SYSTEMTIME& stLocal) {
         double cosDec = std::cos(std::asin(sinDec));
 
         double cosH = (std::cos(zenith * deg2rad) - (sinDec * std::sin(lat * deg2rad))) / (cosDec * std::cos(lat * deg2rad));
-        if (cosH > 1.0 || cosH < -1.0) {
+        if (cosH > 1.0) {
+            result.isPolarNight = true;
+            return false;
+        }
+        if (cosH < -1.0) {
+            result.isPolarDay = true;
             return false;
         }
 
