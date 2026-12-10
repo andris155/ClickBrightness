@@ -28,17 +28,13 @@
             <!-- Left Back Button + Nav Toggle + App Title & Icon -->
             <StackPanel x:Name="TitleBarLeftPanel" Grid.Column="0" Orientation="Horizontal" VerticalAlignment="Center" Spacing="4" Padding="8,0,12,0">
                 <Button x:Name="TitleBarBackButton"
+                        Style="{StaticResource TitleBarBackButtonStyle}"
                         Width="36" Height="32"
-                        Padding="0"
-                        Background="Transparent"
-                        BorderThickness="0"
-                        CornerRadius="4"
+                        Margin="0"
                         IsEnabled="False"
                         Visibility="Collapsed"
                         VerticalAlignment="Center"
-                        ToolTipService.ToolTip="Back">
-                    <FontIcon Glyph="&#xE72B;" FontSize="12"/>
-                </Button>
+                        ToolTipService.ToolTip="Back"/>
                 <Button x:Name="TitleBarNavToggleButton"
                         Style="{StaticResource TitleBarPaneToggleButtonStyle}"
                         Width="36" Height="32"
@@ -60,7 +56,11 @@
                             VerticalAlignment="Center"
                             Margin="0,0,12,0"
                             PlaceholderText="Search settings"
-                            QueryIcon="Find"/>
+                            QueryIcon="Find">
+                <AutoSuggestBox.KeyboardAccelerators>
+                    <KeyboardAccelerator x:Name="SettingsSearchCtrlFAccelerator" Key="F" Modifiers="Control"/>
+                </AutoSuggestBox.KeyboardAccelerators>
+            </AutoSuggestBox>
         </Grid>
 
         <!-- Modern Fluent Navigation with Submenus -->
@@ -628,17 +628,13 @@
 
                                 <!-- Subpage Breadcrumb Header -->
                                 <StackPanel Spacing="2" Margin="0,0,0,12">
-                                    <StackPanel Orientation="Horizontal" Spacing="6" VerticalAlignment="Center">
-                                        <Button x:Name="MonitorsBreadcrumbRootButton" Background="Transparent" BorderThickness="0" Padding="4,2" CornerRadius="4" VerticalAlignment="Center">
-                                            <TextBlock x:Name="MonitorsBreadcrumbRootText" Text="Monitors" FontSize="20" FontWeight="SemiBold" Foreground="{ThemeResource TextFillColorSecondaryBrush}"/>
-                                        </Button>
-                                        <FontIcon Glyph="&#xE76C;" FontSize="12" VerticalAlignment="Center" Foreground="{ThemeResource TextFillColorSecondaryBrush}" Margin="0,2,0,0"/>
-                                        <Button x:Name="MonitorsBreadcrumbScheduleButton" Visibility="Collapsed" Background="Transparent" BorderThickness="0" Padding="4,2" CornerRadius="4" VerticalAlignment="Center">
-                                            <TextBlock x:Name="MonitorsBreadcrumbScheduleText" Text="Schedule" FontSize="20" FontWeight="SemiBold" Foreground="{ThemeResource TextFillColorSecondaryBrush}"/>
-                                        </Button>
-                                        <FontIcon x:Name="MonitorsBreadcrumbScheduleChevron" Visibility="Collapsed" Glyph="&#xE76C;" FontSize="12" VerticalAlignment="Center" Foreground="{ThemeResource TextFillColorSecondaryBrush}" Margin="0,2,0,0"/>
-                                        <TextBlock x:Name="MonitorsBreadcrumbCurrentText" Text="Shortcuts" FontSize="20" FontWeight="SemiBold" VerticalAlignment="Center"/>
-                                    </StackPanel>
+                                    <BreadcrumbBar x:Name="MonitorsBreadcrumbBar">
+                                        <BreadcrumbBar.ItemTemplate>
+                                            <DataTemplate>
+                                                <TextBlock Text="{Binding}" FontSize="20" FontWeight="SemiBold"/>
+                                            </DataTemplate>
+                                        </BreadcrumbBar.ItemTemplate>
+                                    </BreadcrumbBar>
                                     <TextBlock x:Name="MonitorsBreadcrumbTargetText" Text="" FontSize="12" Foreground="{ThemeResource TextFillColorSecondaryBrush}" Margin="4,0,0,0"/>
                                 </StackPanel>
 
@@ -2719,13 +2715,13 @@
                             <!-- Timings Subpage View -->
                             <StackPanel x:Name="TimingsSubpageView" Visibility="Collapsed" Spacing="0">
                                 <StackPanel Spacing="2" Margin="0,0,0,12">
-                                    <StackPanel Orientation="Horizontal" Spacing="6" VerticalAlignment="Center">
-                                        <Button x:Name="TimingsBreadcrumbRootButton" Background="Transparent" BorderThickness="0" Padding="4,2" CornerRadius="4" VerticalAlignment="Center">
-                                            <TextBlock x:Name="TimingsBreadcrumbRootText" Text="Timings &amp; Global" FontSize="20" FontWeight="SemiBold" Foreground="{ThemeResource TextFillColorSecondaryBrush}"/>
-                                        </Button>
-                                        <FontIcon Glyph="&#xE76C;" FontSize="12" VerticalAlignment="Center" Foreground="{ThemeResource TextFillColorSecondaryBrush}" Margin="0,2,0,0"/>
-                                        <TextBlock x:Name="TimingsBreadcrumbCurrentText" Text="Flyout Slider" FontSize="20" FontWeight="SemiBold" VerticalAlignment="Center"/>
-                                    </StackPanel>
+                                    <BreadcrumbBar x:Name="TimingsBreadcrumbBar">
+                                        <BreadcrumbBar.ItemTemplate>
+                                            <DataTemplate>
+                                                <TextBlock Text="{Binding}" FontSize="20" FontWeight="SemiBold"/>
+                                            </DataTemplate>
+                                        </BreadcrumbBar.ItemTemplate>
+                                    </BreadcrumbBar>
                                 </StackPanel>
 
                             <!-- Subpage: Keyboard Shortcuts -->

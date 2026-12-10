@@ -1068,19 +1068,21 @@ namespace winrt::ClickBrightness::implementation
         {
             NavView().IsPaneOpen(!NavView().IsPaneOpen());
         });
+        SettingsSearchCtrlFAccelerator().Invoked([this](auto&&, winrt::Microsoft::UI::Xaml::Input::KeyboardAcceleratorInvokedEventArgs const& args)
+        {
+            SettingsSearchBox().Focus(winrt::Microsoft::UI::Xaml::FocusState::Keyboard);
+            args.Handled(true);
+        });
         TitleBarBackButton().Click([this](auto&&, auto&&)
         {
             if (m_currentMonitorsSubpage.rfind(L"Schedule_", 0) == 0) OpenMonitorsSubpage(L"Schedule");
             else if (!m_currentMonitorsSubpage.empty()) OpenMonitorsSubpage(L"");
             else if (!m_currentTimingsSubpage.empty()) OpenTimingsSubpage(L"");
         });
-        MonitorsBreadcrumbRootButton().Click([this](auto&&, auto&&)
+        MonitorsBreadcrumbBar().ItemClicked([this](auto&&, winrt::Microsoft::UI::Xaml::Controls::BreadcrumbBarItemClickedEventArgs const& args)
         {
-            OpenMonitorsSubpage(L"");
-        });
-        MonitorsBreadcrumbScheduleButton().Click([this](auto&&, auto&&)
-        {
-            OpenMonitorsSubpage(L"Schedule");
+            if (args.Index() == 0) OpenMonitorsSubpage(L"");
+            else if (args.Index() == 1 && m_currentMonitorsSubpage.rfind(L"Schedule_", 0) == 0) OpenMonitorsSubpage(L"Schedule");
         });
         TimingsShortcutsCard().Click([this](auto&&, auto&&)
         {
@@ -1098,9 +1100,9 @@ namespace winrt::ClickBrightness::implementation
         {
             OpenTimingsSubpage(L"Tray");
         });
-        TimingsBreadcrumbRootButton().Click([this](auto&&, auto&&)
+        TimingsBreadcrumbBar().ItemClicked([this](auto&&, winrt::Microsoft::UI::Xaml::Controls::BreadcrumbBarItemClickedEventArgs const& args)
         {
-            OpenTimingsSubpage(L"");
+            if (args.Index() == 0) OpenTimingsSubpage(L"");
         });
 
         // Main Display ComboBox
@@ -3181,19 +3183,29 @@ namespace winrt::ClickBrightness::implementation
         bool showScheduleLocation = (m_currentMonitorsSubpage == L"Schedule_Location" && !isSyncNonMain);
         bool showScheduleAny = showScheduleMenu || showScheduleTime || showScheduleBattery || showScheduleEnergySaver || showScheduleLocation;
 
-        MonitorsBreadcrumbScheduleButton().Visibility(isScheduleSub ? winrt::Microsoft::UI::Xaml::Visibility::Visible : winrt::Microsoft::UI::Xaml::Visibility::Collapsed);
-        MonitorsBreadcrumbScheduleChevron().Visibility(isScheduleSub ? winrt::Microsoft::UI::Xaml::Visibility::Visible : winrt::Microsoft::UI::Xaml::Visibility::Collapsed);
+        auto crumbs = winrt::single_threaded_observable_vector<winrt::Windows::Foundation::IInspectable>();
+        crumbs.Append(winrt::box_value(g_Loc.Get(L"Nav_Monitors", L"Monitors")));
+        if (isScheduleSub)
+        {
+            crumbs.Append(winrt::box_value(g_Loc.Get(L"Nav_Schedule", L"Schedule")));
+        }
 
-        if (showBrightness) MonitorsBreadcrumbCurrentText().Text(g_Loc.Get(L"Nav_Brightness", L"Brightness"));
-        else if (showShortcuts) MonitorsBreadcrumbCurrentText().Text(g_Loc.Get(L"Nav_Shortcuts", L"Shortcuts"));
-        else if (showOsd) MonitorsBreadcrumbCurrentText().Text(g_Loc.Get(L"Nav_OSD", L"On-Screen Display"));
-        else if (showTray) MonitorsBreadcrumbCurrentText().Text(g_Loc.Get(L"Nav_Tray", L"System Tray"));
-        else if (showFlyout) MonitorsBreadcrumbCurrentText().Text(g_Loc.Get(L"Nav_FlyoutSlider", L"Flyout Slider"));
-        else if (showScheduleMenu) MonitorsBreadcrumbCurrentText().Text(g_Loc.Get(L"Nav_Schedule", L"Schedule"));
-        else if (showScheduleTime) MonitorsBreadcrumbCurrentText().Text(g_Loc.Get(L"Opt_ScheduleMode", L"Automatic Schedule"));
-        else if (showScheduleBattery) MonitorsBreadcrumbCurrentText().Text(g_Loc.Get(L"ScheduleBatterySubcard_Title", L"On Battery (DC)"));
-        else if (showScheduleEnergySaver) MonitorsBreadcrumbCurrentText().Text(g_Loc.Get(L"ScheduleEnergySaverSubcard_Title", L"Energy Saver"));
-        else if (showScheduleLocation) MonitorsBreadcrumbCurrentText().Text(g_Loc.Get(L"ScheduleLocationSubcard_Title", L"Solar & Location"));
+        std::wstring currentCrumb;
+        if (showBrightness) currentCrumb = g_Loc.Get(L"Nav_Brightness", L"Brightness");
+        else if (showShortcuts) currentCrumb = g_Loc.Get(L"Nav_Shortcuts", L"Shortcuts");
+        else if (showOsd) currentCrumb = g_Loc.Get(L"Nav_OSD", L"On-Screen Display");
+        else if (showTray) currentCrumb = g_Loc.Get(L"Nav_Tray", L"System Tray");
+        else if (showFlyout) currentCrumb = g_Loc.Get(L"Nav_FlyoutSlider", L"Flyout Slider");
+        else if (showScheduleMenu) currentCrumb = g_Loc.Get(L"Nav_Schedule", L"Schedule");
+        else if (showScheduleTime) currentCrumb = g_Loc.Get(L"Opt_ScheduleMode", L"Automatic Schedule");
+        else if (showScheduleBattery) currentCrumb = g_Loc.Get(L"ScheduleBatterySubcard_Title", L"On Battery (DC)");
+        else if (showScheduleEnergySaver) currentCrumb = g_Loc.Get(L"ScheduleEnergySaverSubcard_Title", L"Energy Saver");
+        else if (showScheduleLocation) currentCrumb = g_Loc.Get(L"ScheduleLocationSubcard_Title", L"Solar & Location");
+        if (!currentCrumb.empty())
+        {
+            crumbs.Append(winrt::box_value(currentCrumb));
+        }
+        MonitorsBreadcrumbBar().ItemsSource(crumbs);
 
         BrightnessCustomSection().Visibility(showBrightness ? winrt::Microsoft::UI::Xaml::Visibility::Visible : winrt::Microsoft::UI::Xaml::Visibility::Collapsed);
         ShortcutsCustomSection().Visibility(showShortcuts ? winrt::Microsoft::UI::Xaml::Visibility::Visible : winrt::Microsoft::UI::Xaml::Visibility::Collapsed);
@@ -3279,10 +3291,18 @@ namespace winrt::ClickBrightness::implementation
         bool showTray = (m_currentTimingsSubpage == L"Tray");
         bool showFlyout = (m_currentTimingsSubpage == L"Flyout");
 
-        if (showShortcuts) TimingsBreadcrumbCurrentText().Text(g_Loc.Get(L"Nav_Shortcuts", L"Shortcuts"));
-        else if (showOsd) TimingsBreadcrumbCurrentText().Text(g_Loc.Get(L"Nav_OSD", L"On-Screen Display"));
-        else if (showTray) TimingsBreadcrumbCurrentText().Text(g_Loc.Get(L"Nav_Tray", L"System Tray"));
-        else if (showFlyout) TimingsBreadcrumbCurrentText().Text(g_Loc.Get(L"Nav_FlyoutSlider", L"Flyout Slider"));
+        auto crumbs = winrt::single_threaded_observable_vector<winrt::Windows::Foundation::IInspectable>();
+        crumbs.Append(winrt::box_value(g_Loc.Get(L"Nav_Timings", L"Timings & Global")));
+        std::wstring currentCrumb;
+        if (showShortcuts) currentCrumb = g_Loc.Get(L"Nav_Shortcuts", L"Shortcuts");
+        else if (showOsd) currentCrumb = g_Loc.Get(L"Nav_OSD", L"On-Screen Display");
+        else if (showTray) currentCrumb = g_Loc.Get(L"Nav_Tray", L"System Tray");
+        else if (showFlyout) currentCrumb = g_Loc.Get(L"Nav_FlyoutSlider", L"Flyout Slider");
+        if (!currentCrumb.empty())
+        {
+            crumbs.Append(winrt::box_value(currentCrumb));
+        }
+        TimingsBreadcrumbBar().ItemsSource(crumbs);
 
         TimingsShortcutsSection().Visibility(showShortcuts ? winrt::Microsoft::UI::Xaml::Visibility::Visible : winrt::Microsoft::UI::Xaml::Visibility::Collapsed);
         TimingsOsdSection().Visibility(showOsd ? winrt::Microsoft::UI::Xaml::Visibility::Visible : winrt::Microsoft::UI::Xaml::Visibility::Collapsed);
@@ -3465,7 +3485,6 @@ namespace winrt::ClickBrightness::implementation
         // Monitors & Timings Headers
         MonitorsHeaderTitle().Text(g_Loc.Get(L"Monitors_Title", L"Monitors & Displays"));
         MonitorsHeaderSubtitle().Text(g_Loc.Get(L"Monitors_Subtitle", L"Configure main display, sync/separate modes, offsets, and per-monitor controls"));
-        MonitorsBreadcrumbRootText().Text(g_Loc.Get(L"Nav_Monitors", L"Monitors"));
         MonitorSubmenusSectionTitle().Text(g_Loc.Get(L"Sec_MonitorSubmenus", L"Customization & Controls"));
         SubmenuShortcutsTitleText().Text(g_Loc.Get(L"Shortcuts_Title", L"Keyboard Shortcuts"));
         SubmenuShortcutsDescText().Text(g_Loc.Get(L"Shortcuts_Subtitle", L"Global hotkeys for brightness stepping and preset jumping"));
@@ -3480,7 +3499,6 @@ namespace winrt::ClickBrightness::implementation
         BrightnessSectionTitle().Text(g_Loc.Get(L"Sec_BrightnessCompat", L"Brightness & Compatibility"));
         SchedulePowerSectionTitle().Text(g_Loc.Get(L"ScheduleBatterySubcard_Title", L"On Battery (DC)"));
         ScheduleEnergySaverSectionTitle().Text(g_Loc.Get(L"ScheduleEnergySaverSubcard_Title", L"Energy Saver"));
-        MonitorsBreadcrumbScheduleText().Text(g_Loc.Get(L"Nav_Schedule", L"Schedule"));
         ScheduleMenuSectionTitle().Text(g_Loc.Get(L"Sec_ScheduleMenu", L"Schedule & Power Rules"));
         ScheduleTimeSubcardTitleText().Text(g_Loc.Get(L"Opt_ScheduleMode", L"Automatic Schedule"));
         ScheduleTimeSubcardDescText().Text(g_Loc.Get(L"Desc_ScheduleTimeSubcard", L"Daytime & nighttime brightness levels, start times, and OSD"));
@@ -3611,7 +3629,8 @@ namespace winrt::ClickBrightness::implementation
 
         TimingsHeaderTitle().Text(g_Loc.Get(L"Timings_Title", L"Timings & Global"));
         TimingsHeaderSubtitle().Text(g_Loc.Get(L"Timings_Subtitle", L"Global hardware delays, OSD appearance, and flyout keyboard navigation"));
-        TimingsBreadcrumbRootText().Text(g_Loc.Get(L"Nav_Timings", L"Timings & Global"));
+        if (!m_currentMonitorsSubpage.empty()) OpenMonitorsSubpage(m_currentMonitorsSubpage);
+        if (!m_currentTimingsSubpage.empty()) OpenTimingsSubpage(m_currentTimingsSubpage);
         GlobalOsdFlyoutSectionTitle().Text(g_Loc.Get(L"Nav_OSD", L"On-Screen Display"));
         TimingsSubmenusSectionTitle().Text(g_Loc.Get(L"Sec_TimingsSubmenus", L"Feature Settings & Delays"));
         SubmenuTimingsShortcutsTitleText().Text(g_Loc.Get(L"Nav_Shortcuts", L"Shortcuts"));
