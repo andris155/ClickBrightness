@@ -2495,6 +2495,7 @@ namespace winrt::ClickBrightness::implementation
             g_Settings.scheduleBatteryRestoreMode = (idx >= 0 && idx <= 2) ? idx : 0;
             UpdateScheduleVisibility();
             ApplyAndSave();
+            ScheduleManager::CheckPowerRules(true);
         });
         bindPowerRuleSliderPair(ScheduleBatteryRestoreBrightnessSlider(), ScheduleBatteryRestoreBrightnessNumberBox(), &g_Settings.scheduleBatteryRestoreBrightness);
         bindPowerRuleSliderPair(ScheduleBatteryRestoreDayBrightnessSlider(), ScheduleBatteryRestoreDayBrightnessNumberBox(), &g_Settings.scheduleBatteryRestoreDayBrightness);
@@ -2528,6 +2529,7 @@ namespace winrt::ClickBrightness::implementation
             g_Settings.scheduleEnergySaverRestoreMode = (idx >= 0 && idx <= 2) ? idx : 0;
             UpdateScheduleVisibility();
             ApplyAndSave();
+            ScheduleManager::CheckPowerRules(true);
         });
         bindPowerRuleSliderPair(ScheduleEnergySaverRestoreBrightnessSlider(), ScheduleEnergySaverRestoreBrightnessNumberBox(), &g_Settings.scheduleEnergySaverRestoreBrightness);
         bindPowerRuleSliderPair(ScheduleEnergySaverRestoreDayBrightnessSlider(), ScheduleEnergySaverRestoreDayBrightnessNumberBox(), &g_Settings.scheduleEnergySaverRestoreDayBrightness);

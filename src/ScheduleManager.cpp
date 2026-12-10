@@ -23,6 +23,7 @@ struct PowerRuleState {
     bool activeByEnergySaver = false;
     int preBatteryBrightness = -1;
     int preEnergySaverBrightness = -1;
+    int lastSolarState = -1;
 };
 
 static std::map<std::wstring, PowerRuleState> s_powerStates;
@@ -176,6 +177,8 @@ static void ScheduleExactNextSecondIfImminent(const MonitorControlConfig& cfg, c
     }
 }
 
+static int GetSolarDayNightStateForConfig(const MonitorControlConfig& cfg);
+
 void Tick() {
     if (!g_MonitorManager.IsDriverAvailable() || !g_MonitorManager.IsDisplayPoweredOn() ||
         g_MonitorManager.IsSessionLocked() || g_MonitorManager.IsRemoteSession()) {
@@ -198,16 +201,38 @@ void Tick() {
                 int minB = 0, maxB = 100;
                 g_MonitorManager.GetTargetBounds(L"", minB, maxB);
                 int targetB = (std::clamp)(desired == 1 ? mainCfg.scheduleDayBrightness : mainCfg.scheduleNightBrightness, minB, maxB);
-                int currentB = g_MonitorManager.GetTargetControlBrightness(L"");
-                bool showOsd = mainCfg.scheduleShowOsd && (currentB != targetB);
-                if (showOsd) {
-                    g_OverlayWindow.TriggerBrightnessSetForTarget(L"", targetB, true);
+                auto pit = s_powerStates.find(L"__SYNC__");
+                if (pit != s_powerStates.end() && (pit->second.activeByBattery || pit->second.activeByEnergySaver)) {
+                    if (pit->second.activeByBattery) pit->second.preBatteryBrightness = targetB;
+                    if (pit->second.activeByEnergySaver) pit->second.preEnergySaverBrightness = targetB;
                 } else {
-                    g_MonitorManager.SetMonitorBrightnessTarget(L"", targetB, true);
-                    g_TrayIcon.UpdateBrightness(targetB);
-                    g_FlyoutWindow.SetBrightness(targetB, false);
+                    int currentB = g_MonitorManager.GetTargetControlBrightness(L"");
+                    bool showOsd = mainCfg.scheduleShowOsd && (currentB != targetB);
+                    if (showOsd) {
+                        g_OverlayWindow.TriggerBrightnessSetForTarget(L"", targetB, true);
+                    } else {
+                        g_MonitorManager.SetMonitorBrightnessTarget(L"", targetB, true);
+                        g_TrayIcon.UpdateBrightness(targetB);
+                        g_FlyoutWindow.SetBrightness(targetB, false);
+                    }
                 }
                 s_lastEvaluatedStates[L"__SYNC__"] = desired;
+            }
+        }
+        auto pit = s_powerStates.find(L"__SYNC__");
+        if (pit != s_powerStates.end() && (pit->second.activeByEnergySaver || pit->second.activeByBattery)) {
+            bool govEnergy = pit->second.activeByEnergySaver;
+            int govRestoreMode = govEnergy ? mainCfg.scheduleEnergySaverRestoreMode : mainCfg.scheduleBatteryRestoreMode;
+            if (govRestoreMode == 2) {
+                int solarState = GetSolarDayNightStateForConfig(mainCfg);
+                if (pit->second.lastSolarState != solarState) {
+                    pit->second.lastSolarState = solarState;
+                    int targetB = govEnergy
+                        ? (solarState == 1 ? mainCfg.scheduleEnergySaverBrightness : mainCfg.scheduleEnergySaverNightBrightness)
+                        : (solarState == 1 ? mainCfg.scheduleBatteryBrightness : mainCfg.scheduleBatteryNightBrightness);
+                    bool showOsd = govEnergy ? mainCfg.scheduleEnergySaverShowOsd : mainCfg.scheduleBatteryShowOsd;
+                    ApplyTargetBrightness(L"", targetB, showOsd, true);
+                }
             }
         }
     }
@@ -225,23 +250,45 @@ void Tick() {
         int desired = GetDesiredStateForConfig(*cfg);
         if (desired == -1) {
             s_lastEvaluatedStates.erase(mon.id);
-            continue;
-        }
-        ScheduleExactNextSecondIfImminent(*cfg, st);
-        auto it = s_lastEvaluatedStates.find(mon.id);
-        if (it == s_lastEvaluatedStates.end() || it->second != desired) {
-            int minB = 0, maxB = 100;
-            g_MonitorManager.GetTargetBounds(mon.id, minB, maxB);
-            int targetB = (std::clamp)(desired == 1 ? cfg->scheduleDayBrightness : cfg->scheduleNightBrightness, minB, maxB);
-            int currentB = g_MonitorManager.GetTargetControlBrightness(mon.id);
-            bool showOsd = cfg->scheduleShowOsd && (currentB != targetB);
-            if (showOsd) {
-                g_OverlayWindow.TriggerBrightnessSetForTarget(mon.id, targetB, true);
-            } else {
-                g_MonitorManager.SetMonitorBrightnessTarget(mon.id, targetB, true);
-                g_TrayIcon.UpdateBrightnessForTarget(mon.id, targetB);
+        } else {
+            ScheduleExactNextSecondIfImminent(*cfg, st);
+            auto it = s_lastEvaluatedStates.find(mon.id);
+            if (it == s_lastEvaluatedStates.end() || it->second != desired) {
+                int minB = 0, maxB = 100;
+                g_MonitorManager.GetTargetBounds(mon.id, minB, maxB);
+                int targetB = (std::clamp)(desired == 1 ? cfg->scheduleDayBrightness : cfg->scheduleNightBrightness, minB, maxB);
+                auto pit = s_powerStates.find(mon.id);
+                if (pit != s_powerStates.end() && (pit->second.activeByBattery || pit->second.activeByEnergySaver)) {
+                    if (pit->second.activeByBattery) pit->second.preBatteryBrightness = targetB;
+                    if (pit->second.activeByEnergySaver) pit->second.preEnergySaverBrightness = targetB;
+                } else {
+                    int currentB = g_MonitorManager.GetTargetControlBrightness(mon.id);
+                    bool showOsd = cfg->scheduleShowOsd && (currentB != targetB);
+                    if (showOsd) {
+                        g_OverlayWindow.TriggerBrightnessSetForTarget(mon.id, targetB, true);
+                    } else {
+                        g_MonitorManager.SetMonitorBrightnessTarget(mon.id, targetB, true);
+                        g_TrayIcon.UpdateBrightnessForTarget(mon.id, targetB);
+                    }
+                }
+                s_lastEvaluatedStates[mon.id] = desired;
             }
-            s_lastEvaluatedStates[mon.id] = desired;
+        }
+        auto pit = s_powerStates.find(mon.id);
+        if (pit != s_powerStates.end() && (pit->second.activeByEnergySaver || pit->second.activeByBattery)) {
+            bool govEnergy = pit->second.activeByEnergySaver;
+            int govRestoreMode = govEnergy ? cfg->scheduleEnergySaverRestoreMode : cfg->scheduleBatteryRestoreMode;
+            if (govRestoreMode == 2) {
+                int solarState = GetSolarDayNightStateForConfig(*cfg);
+                if (pit->second.lastSolarState != solarState) {
+                    pit->second.lastSolarState = solarState;
+                    int targetB = govEnergy
+                        ? (solarState == 1 ? cfg->scheduleEnergySaverBrightness : cfg->scheduleEnergySaverNightBrightness)
+                        : (solarState == 1 ? cfg->scheduleBatteryBrightness : cfg->scheduleBatteryNightBrightness);
+                    bool showOsd = govEnergy ? cfg->scheduleEnergySaverShowOsd : cfg->scheduleBatteryShowOsd;
+                    ApplyTargetBrightness(mon.id, targetB, showOsd, false);
+                }
+            }
         }
     }
 }
@@ -314,16 +361,28 @@ static void CheckPowerRulesForTarget(const std::wstring& targetId, const std::ws
     int curB = g_MonitorManager.GetTargetControlBrightness(targetId);
 
     if (batteryJustActivated && !st.activeByBattery) {
-        st.preBatteryBrightness = curB;
+        st.preBatteryBrightness = (st.activeByEnergySaver && st.preEnergySaverBrightness >= 0) ? st.preEnergySaverBrightness : curB;
         st.activeByBattery = true;
     }
     if (energyJustActivated && !st.activeByEnergySaver) {
-        st.preEnergySaverBrightness = curB;
+        st.preEnergySaverBrightness = (st.activeByBattery && st.preBatteryBrightness >= 0) ? st.preBatteryBrightness : curB;
         st.activeByEnergySaver = true;
     }
 
     int energyTargetB = ResolveTargetBrightness(cfg, cfg.scheduleEnergySaverRestoreMode, cfg.scheduleEnergySaverBrightness, cfg.scheduleEnergySaverNightBrightness);
     int batteryTargetB = ResolveTargetBrightness(cfg, cfg.scheduleBatteryRestoreMode, cfg.scheduleBatteryBrightness, cfg.scheduleBatteryNightBrightness);
+    st.lastSolarState = (cfg.scheduleBatteryRestoreMode == 2 || cfg.scheduleEnergySaverRestoreMode == 2)
+        ? GetSolarDayNightStateForConfig(cfg)
+        : -1;
+
+    if (batteryReleased && st.activeByBattery && energyJustActivated) {
+        st.activeByBattery = false;
+        st.preBatteryBrightness = -1;
+    }
+    if (energyReleased && st.activeByEnergySaver && batteryJustActivated) {
+        st.activeByEnergySaver = false;
+        st.preEnergySaverBrightness = -1;
+    }
 
     if (energyJustActivated) {
         ApplyTargetBrightness(targetId, energyTargetB, showEnergyOsd, isMainTarget);
