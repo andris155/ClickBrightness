@@ -8,7 +8,7 @@
         <Grid.ChildrenTransitions>
             <TransitionCollection/>
         </Grid.ChildrenTransitions>
-        <Border x:Name="ContainerBorder"
+        <Border
                 Background="Transparent"
                 BorderThickness="0"
                 CornerRadius="8"

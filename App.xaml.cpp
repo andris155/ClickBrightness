@@ -632,6 +632,7 @@ static LRESULT CALLBACK MainWndProc(HWND hwnd, UINT uMsg, WPARAM wParam, LPARAM 
             if (!g_MonitorManager.IsRemoteSession())
             {
                 g_MonitorManager.RefreshExternalPowerStatesAsync();
+                ScheduleManager::CheckPowerRules(false, false);
                 ScheduleManager::Refresh();
             }
             break;
@@ -688,6 +689,7 @@ static LRESULT CALLBACK MainWndProc(HWND hwnd, UINT uMsg, WPARAM wParam, LPARAM 
             g_TrayIcon.SyncExtraTrayIcons(true);
             g_FlyoutWindow.RefreshOnDisplayChange();
             g_OverlayWindow.RefreshOnDisplayChange();
+            ScheduleManager::CheckPowerRules(false, false);
             ScheduleManager::Refresh();
 
             // If driver is still settling or a newly plugged monitor isn't ready yet, start retry loop
@@ -747,6 +749,7 @@ static LRESULT CALLBACK MainWndProc(HWND hwnd, UINT uMsg, WPARAM wParam, LPARAM 
                 g_TrayIcon.UpdateBrightness(b);
                 g_TrayIcon.SyncExtraTrayIcons(true);
                 g_FlyoutWindow.RefreshOnDisplayChange();
+                ScheduleManager::CheckPowerRules(false, false);
                 ScheduleManager::Refresh();
             }
             return 0;

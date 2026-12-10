@@ -363,7 +363,7 @@
                             </Border>
 
                             <!-- Show Separate Monitors in Multi-Monitor Flyout -->
-                            <Border x:Name="ShowSeparateInMultiFlyoutCard"
+                            <Border
                                     Background="{ThemeResource CardBackgroundFillColorDefaultBrush}"
                                     BorderBrush="{ThemeResource CardStrokeColorDefaultBrush}"
                                     BorderThickness="1" CornerRadius="4" Padding="16,12,16,12" Margin="0,0,0,4">
@@ -386,7 +386,7 @@
                             </Border>
 
                             <!-- Disable Brightness Control for Turned-Off Monitors -->
-                            <Border x:Name="DisableTurnedOffControlCard"
+                            <Border
                                     Background="{ThemeResource CardBackgroundFillColorDefaultBrush}"
                                     BorderBrush="{ThemeResource CardStrokeColorDefaultBrush}"
                                     BorderThickness="1" CornerRadius="4" Padding="16,12,16,12" Margin="0,0,0,4">
@@ -631,7 +631,7 @@
                             <StackPanel x:Name="MonitorsSubpageView" Visibility="Collapsed" Spacing="0">
 
                                 <!-- Subpage Breadcrumb Header -->
-                                <StackPanel x:Name="MonitorsBreadcrumbHeader" Spacing="2" Margin="0,0,0,12">
+                                <StackPanel Spacing="2" Margin="0,0,0,12">
                                     <StackPanel Orientation="Horizontal" Spacing="6" VerticalAlignment="Center">
                                         <Button x:Name="MonitorsBreadcrumbRootButton" Background="Transparent" BorderThickness="0" Padding="4,2" CornerRadius="4" VerticalAlignment="Center">
                                             <TextBlock x:Name="MonitorsBreadcrumbRootText" Text="Monitors" FontSize="20" FontWeight="SemiBold" Foreground="{ThemeResource TextFillColorSecondaryBrush}"/>
@@ -647,12 +647,12 @@
                                 </StackPanel>
 
                             <!-- Per-Monitor Customizations (Subpage Container) -->
-                            <StackPanel x:Name="MonitorCustomizationsPanel" Spacing="0">
+                            <StackPanel Spacing="0">
                             <StackPanel x:Name="BrightnessCustomSection" Visibility="Collapsed" Spacing="0">
                                 <TextBlock x:Name="BrightnessSectionTitle" Text="Brightness &amp; Compatibility" FontSize="14" FontWeight="SemiBold" Margin="0,0,0,6"/>
 
                                 <!-- Minimum Brightness (%) (All monitors) -->
-                                <Border x:Name="MonitorMinBrightnessCard"
+                                <Border
                                         Background="{ThemeResource CardBackgroundFillColorDefaultBrush}"
                                         BorderBrush="{ThemeResource CardStrokeColorDefaultBrush}"
                                         BorderThickness="1" CornerRadius="4" Padding="16,12,16,12" Margin="0,0,0,4">
@@ -675,7 +675,7 @@
                                 </Border>
 
                                 <!-- Maximum Brightness (%) (All monitors) -->
-                                <Border x:Name="MonitorMaxBrightnessCard"
+                                <Border
                                         Background="{ThemeResource CardBackgroundFillColorDefaultBrush}"
                                         BorderBrush="{ThemeResource CardStrokeColorDefaultBrush}"
                                         BorderThickness="1" CornerRadius="4" Padding="16,12,16,12" Margin="0,0,0,4">
@@ -698,7 +698,7 @@
                                 </Border>
 
                                 <!-- Force Low-Level DDC/CI (VCP 0x10) (All monitors) -->
-                                <Border x:Name="MonitorForceVcp10Card"
+                                <Border
                                         Background="{ThemeResource CardBackgroundFillColorDefaultBrush}"
                                         BorderBrush="{ThemeResource CardStrokeColorDefaultBrush}"
                                         BorderThickness="1" CornerRadius="4" Padding="16,12,16,12" Margin="0,0,0,4">
@@ -1228,8 +1228,8 @@
                                     </Grid.ColumnDefinitions>
                                     <FontIcon Glyph="&#xE708;" FontSize="16" Width="20" Height="20" Margin="0,0,16,0" VerticalAlignment="Center" Foreground="{ThemeResource TextFillColorSecondaryBrush}"/>
                                     <StackPanel Grid.Column="1" VerticalAlignment="Center" Margin="0,0,16,0">
-                                        <TextBlock x:Name="OverlayDualColorTitleText" Text="Separate Dark &amp; Light Colors" FontSize="14" FontWeight="Normal"/>
-                                        <TextBlock x:Name="OverlayDualColorDescText" Text="Use a different overlay accent color when OSD is in dark mode" FontSize="12" Foreground="{ThemeResource TextFillColorSecondaryBrush}" TextWrapping="Wrap"/>
+                                        <TextBlock Text="Separate Dark &amp; Light Colors" FontSize="14" FontWeight="Normal"/>
+                                        <TextBlock Text="Use a different overlay accent color when OSD is in dark mode" FontSize="12" Foreground="{ThemeResource TextFillColorSecondaryBrush}" TextWrapping="Wrap"/>
                                     </StackPanel>
                                     <StackPanel Grid.Column="2" Orientation="Horizontal" Spacing="8" HorizontalAlignment="Right" VerticalAlignment="Center">
                                         <TextBlock x:Name="OverlayDualColorStatusText" Text="Off" FontSize="14" VerticalAlignment="Center" Foreground="{ThemeResource TextFillColorPrimaryBrush}"/>
@@ -1250,11 +1250,11 @@
                                     </Grid.ColumnDefinitions>
                                     <FontIcon Glyph="&#xE790;" FontSize="16" Width="20" Height="20" Margin="0,0,16,0" VerticalAlignment="Center" Foreground="{ThemeResource TextFillColorSecondaryBrush}"/>
                                     <StackPanel Grid.Column="1" VerticalAlignment="Center" Margin="0,0,16,0">
-                                        <TextBlock x:Name="OverlayDarkColorTitleText" Text="Dark Mode Color" FontSize="14" FontWeight="Normal"/>
-                                        <TextBlock x:Name="OverlayDarkColorDescText" Text="Custom accent color for the overlay brightness bar in dark mode" FontSize="12" Foreground="{ThemeResource TextFillColorSecondaryBrush}" TextWrapping="Wrap"/>
+                                        <TextBlock Text="Dark Mode Color" FontSize="14" FontWeight="Normal"/>
+                                        <TextBlock Text="Custom accent color for the overlay brightness bar in dark mode" FontSize="12" Foreground="{ThemeResource TextFillColorSecondaryBrush}" TextWrapping="Wrap"/>
                                     </StackPanel>
                                     <StackPanel Grid.Column="2" Orientation="Horizontal" Spacing="8" VerticalAlignment="Center">
-                                        <Button x:Name="OverlayDarkColorPickerButton" Padding="0" Width="32" Height="32" CornerRadius="4" ToolTipService.ToolTip="Choose color">
+                                        <Button Padding="0" Width="32" Height="32" CornerRadius="4" ToolTipService.ToolTip="Choose color">
                                             <Border x:Name="OverlayDarkColorPreview" Width="24" Height="24" CornerRadius="3" BorderThickness="1" BorderBrush="{ThemeResource CardStrokeColorDefaultBrush}"/>
                                             <Button.Flyout>
                                                 <Flyout Placement="Bottom">
@@ -1819,8 +1819,8 @@
                                     </Grid.ColumnDefinitions>
                                     <FontIcon Glyph="&#xE708;" FontSize="16" Width="20" Height="20" Margin="0,0,16,0" VerticalAlignment="Center" Foreground="{ThemeResource TextFillColorSecondaryBrush}"/>
                                     <StackPanel Grid.Column="1" VerticalAlignment="Center" Margin="0,0,16,0">
-                                        <TextBlock x:Name="FlyoutDualColorTitleText" Text="Separate Dark &amp; Light Colors" FontSize="14" FontWeight="Normal"/>
-                                        <TextBlock x:Name="FlyoutDualColorDescText" Text="Use a different flyout accent color when the flyout is in dark mode" FontSize="12" Foreground="{ThemeResource TextFillColorSecondaryBrush}" TextWrapping="Wrap"/>
+                                        <TextBlock Text="Separate Dark &amp; Light Colors" FontSize="14" FontWeight="Normal"/>
+                                        <TextBlock Text="Use a different flyout accent color when the flyout is in dark mode" FontSize="12" Foreground="{ThemeResource TextFillColorSecondaryBrush}" TextWrapping="Wrap"/>
                                     </StackPanel>
                                     <StackPanel Grid.Column="2" Orientation="Horizontal" Spacing="8" HorizontalAlignment="Right" VerticalAlignment="Center">
                                         <TextBlock x:Name="FlyoutDualColorStatusText" Text="Off" FontSize="14" VerticalAlignment="Center" Foreground="{ThemeResource TextFillColorPrimaryBrush}"/>
@@ -1841,11 +1841,11 @@
                                     </Grid.ColumnDefinitions>
                                     <FontIcon Glyph="&#xE790;" FontSize="16" Width="20" Height="20" Margin="0,0,16,0" VerticalAlignment="Center" Foreground="{ThemeResource TextFillColorSecondaryBrush}"/>
                                     <StackPanel Grid.Column="1" VerticalAlignment="Center" Margin="0,0,16,0">
-                                        <TextBlock x:Name="FlyoutDarkColorTitleText" Text="Dark Mode Color" FontSize="14" FontWeight="Normal"/>
-                                        <TextBlock x:Name="FlyoutDarkColorDescText" Text="Custom accent color for the flyout slider track in dark mode" FontSize="12" Foreground="{ThemeResource TextFillColorSecondaryBrush}" TextWrapping="Wrap"/>
+                                        <TextBlock Text="Dark Mode Color" FontSize="14" FontWeight="Normal"/>
+                                        <TextBlock Text="Custom accent color for the flyout slider track in dark mode" FontSize="12" Foreground="{ThemeResource TextFillColorSecondaryBrush}" TextWrapping="Wrap"/>
                                     </StackPanel>
                                     <StackPanel Grid.Column="2" Orientation="Horizontal" Spacing="8" VerticalAlignment="Center">
-                                        <Button x:Name="FlyoutDarkColorPickerButton" Padding="0" Width="32" Height="32" CornerRadius="4" ToolTipService.ToolTip="Choose color">
+                                        <Button Padding="0" Width="32" Height="32" CornerRadius="4" ToolTipService.ToolTip="Choose color">
                                             <Border x:Name="FlyoutDarkColorPreview" Width="24" Height="24" CornerRadius="3" BorderThickness="1" BorderBrush="{ThemeResource CardStrokeColorDefaultBrush}"/>
                                             <Button.Flyout>
                                                 <Flyout Placement="Bottom">
@@ -2722,7 +2722,7 @@
 
                             <!-- Timings Subpage View -->
                             <StackPanel x:Name="TimingsSubpageView" Visibility="Collapsed" Spacing="0">
-                                <StackPanel x:Name="TimingsBreadcrumbHeader" Spacing="2" Margin="0,0,0,12">
+                                <StackPanel Spacing="2" Margin="0,0,0,12">
                                     <StackPanel Orientation="Horizontal" Spacing="6" VerticalAlignment="Center">
                                         <Button x:Name="TimingsBreadcrumbRootButton" Background="Transparent" BorderThickness="0" Padding="4,2" CornerRadius="4" VerticalAlignment="Center">
                                             <TextBlock x:Name="TimingsBreadcrumbRootText" Text="Timings &amp; Global" FontSize="20" FontWeight="SemiBold" Foreground="{ThemeResource TextFillColorSecondaryBrush}"/>
@@ -2778,7 +2778,7 @@
                                 </Grid>
                             </Border>
 
-                            <Border x:Name="HoldSpeedCard" Background="{ThemeResource CardBackgroundFillColorDefaultBrush}"
+                            <Border Background="{ThemeResource CardBackgroundFillColorDefaultBrush}"
                                     BorderBrush="{ThemeResource CardStrokeColorDefaultBrush}"
                                     BorderThickness="1" CornerRadius="4" Padding="16,12,16,12" Margin="0,0,0,4">
                                 <Grid>
@@ -2871,7 +2871,7 @@
                                 </Grid>
                             </Border>
 
-                            <Border x:Name="OsdShowAnimCard" Background="{ThemeResource CardBackgroundFillColorDefaultBrush}"
+                            <Border Background="{ThemeResource CardBackgroundFillColorDefaultBrush}"
                                     BorderBrush="{ThemeResource CardStrokeColorDefaultBrush}"
                                     BorderThickness="1" CornerRadius="4" Padding="16,12,16,12" Margin="0,0,0,4">
                                 <Grid>
@@ -2894,7 +2894,7 @@
                             </StackPanel>
                             <StackPanel x:Name="TimingsTraySection" Spacing="0">
                             <!-- System Tray Timing & Hardware Delay -->
-                            <TextBlock x:Name="TrayTimingDelaySectionTitle" Text="System Tray Timing &amp; Hardware Delay" FontSize="14" FontWeight="SemiBold" Margin="0,0,0,6"/>
+                            <TextBlock Text="System Tray Timing &amp; Hardware Delay" FontSize="14" FontWeight="SemiBold" Margin="0,0,0,6"/>
 
                             <Border x:Name="TrayWheelDelayCard" Background="{ThemeResource CardBackgroundFillColorDefaultBrush}"
                                     BorderBrush="{ThemeResource CardStrokeColorDefaultBrush}"
