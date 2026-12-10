@@ -361,5 +361,16 @@
   "About_License": "Free and Open Source under the MIT License.",
 
   "Common_On": "On",
-  "Common_Off": "Off"
+  "Common_Off": "Off",
+  "MainDisplay": "Main",
+  "Confirm_MainMonitor": "Changing the main display will update Sync mode and tray icons. Do you want to continue?",
+  "Btn_ConfirmMainMonitor": "Yes, change main display",
+  "Opt_ShowSeparateInMultiFlyout": "Show Separate Monitors in Multi-Monitor Flyout",
+  "Desc_ShowSeparateInMultiFlyout": "Include Separate-mode displays with their individual preset buttons in the main multi-monitor flyout",
+  "Opt_DisableTurnedOffControl": "Disable Control for Turned-Off Monitors",
+  "Desc_DisableTurnedOffControl": "Prevent brightness changes and OSD popups for displays detected as switched off",
+  "Opt_OsdDnd": "Suppress in Do Not Disturb",
+  "Desc_OsdDnd": "Do not show on-screen display when Windows Do Not Disturb or Focus Assist is active",
+  "Opt_OsdShowAnim": "Show OSD Animation",
+  "Desc_OsdShowAnim": "Animate the on-screen display when showing and hiding"
 }

@@ -361,5 +361,16 @@
   "About_License": "Ingyenes és nyílt forráskódú az MIT Licenc alatt.",
 
   "Common_On": "Be",
-  "Common_Off": "Ki"
+  "Common_Off": "Ki",
+  "MainDisplay": "Fő",
+  "Confirm_MainMonitor": "A fő kijelző módosítása frissíti a Szinkron módot és a tálcaikonokat. Biztosan folytatod?",
+  "Btn_ConfirmMainMonitor": "Igen, fő kijelző módosítása",
+  "Opt_ShowSeparateInMultiFlyout": "Különálló monitorok megjelenítése a többmonitoros felugróban",
+  "Desc_ShowSeparateInMultiFlyout": "A Különálló módú kijelzők és saját előre beállított gombjaik megjelenítése a fő többmonitoros felugró ablakban",
+  "Opt_DisableTurnedOffControl": "Kikapcsolt monitorok vezérlésének letiltása",
+  "Desc_DisableTurnedOffControl": "A fényerő-módosítások és OSD felugrók megakadályozása a kikapcsoltnak észlelt kijelzőknél",
+  "Opt_OsdDnd": "Elrejtés Ne zavarjanak módban",
+  "Desc_OsdDnd": "Ne jelenjen meg képernyőkijelzés, ha a Windows Ne zavarjanak vagy Fókuszsegéd módja aktív",
+  "Opt_OsdShowAnim": "OSD animáció megjelenítése",
+  "Desc_OsdShowAnim": "A képernyőkijelzés animálása megjelenítéskor és elrejtéskor"
 }

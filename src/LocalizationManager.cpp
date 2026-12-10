@@ -602,6 +602,15 @@ void LocalizationManager::LoadBuiltInDefaults() {
         { L"About_LicenseTitle", L"License" },
         { L"About_License", L"Free and Open Source under the MIT License." },
         { L"Common_On", L"On" },
-        { L"Common_Off", L"Off" }
+        { L"Common_Off", L"Off" },
+        { L"MainDisplay", L"Main" },
+        { L"Opt_ShowSeparateInMultiFlyout", L"Show Separate Monitors in Multi-Monitor Flyout" },
+        { L"Desc_ShowSeparateInMultiFlyout", L"Include Separate-mode displays with their individual preset buttons in the main multi-monitor flyout" },
+        { L"Opt_DisableTurnedOffControl", L"Disable Control for Turned-Off Monitors" },
+        { L"Desc_DisableTurnedOffControl", L"Prevent brightness changes and OSD popups for displays detected as switched off" },
+        { L"Opt_OsdDnd", L"Suppress in Do Not Disturb" },
+        { L"Desc_OsdDnd", L"Do not show on-screen display when Windows Do Not Disturb or Focus Assist is active" },
+        { L"Opt_OsdShowAnim", L"Show OSD Animation" },
+        { L"Desc_OsdShowAnim", L"Animate the on-screen display when showing and hiding" }
     };
 }
