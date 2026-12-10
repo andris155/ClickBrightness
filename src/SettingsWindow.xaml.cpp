@@ -397,20 +397,104 @@ namespace winrt::ClickBrightness::implementation
         AppTitleBar().SizeChanged([this](auto&&, winrt::Microsoft::UI::Xaml::SizeChangedEventArgs const& args)
         {
             double w = args.NewSize().Width;
-            AppTitleBar().Title(w < 620.0 ? L"" : g_Loc.Get(L"AppTitle", L"ClickBrightness"));
-            SettingsSearchBox().Margin(w >= 760.0
-                ? winrt::Microsoft::UI::Xaml::Thickness{ 72, 0, 0, 0 }
-                : winrt::Microsoft::UI::Xaml::Thickness{ 0, 0, 0, 0 });
+            auto targetTitleVis = (w < 620.0)
+                ? winrt::Microsoft::UI::Xaml::Visibility::Collapsed
+                : winrt::Microsoft::UI::Xaml::Visibility::Visible;
+            if (AppTitleBarText().Visibility() != targetTitleVis)
+            {
+                AppTitleBarText().Visibility(targetTitleVis);
+            }
             SettingsScrollViewer().Padding(w < 640.0
                 ? winrt::Microsoft::UI::Xaml::Thickness{ 12, 4, 12, 16 }
                 : winrt::Microsoft::UI::Xaml::Thickness{ 24, 4, 24, 16 });
+            UpdateTitleBarDragRegions();
         });
+
+        SettingsSearchBox().SizeChanged([this](auto&&, auto&&)
+        {
+            UpdateTitleBarDragRegions();
+        });
+
+        SettingsSearchBox().Loaded([this](auto&&, auto&&)
+        {
+            UpdateTitleBarDragRegions();
+        });
+    }
+
+    void SettingsWindow::UpdateTitleBarDragRegions()
+    {
+        try
+        {
+            if (!m_appWindow) return;
+            auto windowId = m_appWindow.Id();
+            auto nonClientSource = winrt::Microsoft::UI::Input::InputNonClientPointerSource::GetForWindowId(windowId);
+            if (!nonClientSource) return;
+
+            auto searchBox = SettingsSearchBox();
+            if (!searchBox) return;
+
+            auto xamlRoot = searchBox.XamlRoot();
+            if (!xamlRoot) return;
+
+            double scale = xamlRoot.RasterizationScale();
+            std::vector<winrt::Windows::Graphics::RectInt32> passthroughRects;
+            auto addPassthrough = [&](winrt::Microsoft::UI::Xaml::FrameworkElement const& el)
+            {
+                if (!el) return;
+                auto transform = el.TransformToVisual(nullptr);
+                auto bounds = transform.TransformBounds(winrt::Windows::Foundation::Rect{
+                    0.0f,
+                    0.0f,
+                    static_cast<float>(el.ActualWidth()),
+                    static_cast<float>(el.ActualHeight())
+                });
+                if (bounds.Width > 0.0f && bounds.Height > 0.0f)
+                {
+                    passthroughRects.push_back({
+                        static_cast<int32_t>(std::round(bounds.X * scale)),
+                        static_cast<int32_t>(std::round(bounds.Y * scale)),
+                        static_cast<int32_t>(std::round(bounds.Width * scale)),
+                        static_cast<int32_t>(std::round(bounds.Height * scale))
+                    });
+                }
+            };
+
+            addPassthrough(SettingsSearchBox());
+            addPassthrough(TitleBarNavToggleButton());
+            if (TitleBarBackButton().Visibility() == winrt::Microsoft::UI::Xaml::Visibility::Visible)
+            {
+                addPassthrough(TitleBarBackButton());
+            }
+
+            if (!passthroughRects.empty())
+            {
+                nonClientSource.SetRegionRects(
+                    winrt::Microsoft::UI::Input::NonClientRegionKind::Passthrough,
+                    passthroughRects
+                );
+            }
+        }
+        catch (...)
+        {
+        }
     }
 
     void SettingsWindow::SetBackButtonUsable(bool usable)
     {
-        AppTitleBar().IsBackButtonVisible(usable);
-        AppTitleBar().IsBackButtonEnabled(usable);
+        auto btn = TitleBarBackButton();
+        auto targetVis = usable ? winrt::Microsoft::UI::Xaml::Visibility::Visible : winrt::Microsoft::UI::Xaml::Visibility::Collapsed;
+        bool visChanged = (btn.Visibility() != targetVis);
+        btn.IsEnabled(usable);
+        btn.Visibility(targetVis);
+        TitleBarLeftPanel().Padding(winrt::Microsoft::UI::Xaml::Thickness{ 8, 0, 12, 0 });
+        TitleBarNavToggleButton().Margin(usable
+            ? winrt::Microsoft::UI::Xaml::Thickness{ 4, 0, 12, 0 }
+            : winrt::Microsoft::UI::Xaml::Thickness{ 0, 0, 0, 0 });
+        if (visChanged)
+        {
+            AppTitleBar().UpdateLayout();
+            UpdateTitleBarDragRegions();
+        }
     }
 
     void SettingsWindow::SetupBackdrop()
@@ -600,10 +684,12 @@ namespace winrt::ClickBrightness::implementation
             {
                 UINT dpi = m_hwnd ? GetDpiForWindow(m_hwnd) : 96;
                 if (dpi == 0) dpi = 96;
-                auto wbTitle = HIconToWriteableBitmap(hTitleIcon, 48, 48);
+                int smIconSize = ::GetSystemMetricsForDpi(SM_CXSMICON, dpi);
+                if (smIconSize <= 0) smIconSize = 16;
+                auto wbTitle = HIconToWriteableBitmap(hTitleIcon, smIconSize, smIconSize);
                 if (wbTitle)
                 {
-                    AppTitleBarIconSource().ImageSource(wbTitle);
+                    AppTitleBarIcon().Source(wbTitle);
                 }
                 if (destroyTitleIcon)
                 {
@@ -981,7 +1067,7 @@ namespace winrt::ClickBrightness::implementation
         {
             OpenMonitorsSubpage(L"Schedule_Location");
         });
-        AppTitleBar().PaneToggleRequested([this](auto&&, auto&&)
+        TitleBarNavToggleButton().Click([this](auto&&, auto&&)
         {
             NavView().IsPaneOpen(!NavView().IsPaneOpen());
         });
@@ -990,7 +1076,7 @@ namespace winrt::ClickBrightness::implementation
             SettingsSearchBox().Focus(winrt::Microsoft::UI::Xaml::FocusState::Keyboard);
             args.Handled(true);
         });
-        AppTitleBar().BackRequested([this](auto&&, auto&&)
+        TitleBarBackButton().Click([this](auto&&, auto&&)
         {
             if (m_currentMonitorsSubpage.rfind(L"Schedule_", 0) == 0) OpenMonitorsSubpage(L"Schedule");
             else if (!m_currentMonitorsSubpage.empty()) OpenMonitorsSubpage(L"");
@@ -2835,6 +2921,7 @@ namespace winrt::ClickBrightness::implementation
         {
             SetForegroundWindow(m_hwnd);
         }
+        UpdateTitleBarDragRegions();
     }
 
     void SettingsWindow::HideWindow()
@@ -3312,8 +3399,10 @@ namespace winrt::ClickBrightness::implementation
         {
             m_appWindow.Title(g_Loc.Get(L"AppTitle", L"ClickBrightness"));
         }
-        double titleWidth = AppTitleBar().ActualWidth();
-        AppTitleBar().Title((titleWidth > 0.0 && titleWidth < 620.0) ? L"" : g_Loc.Get(L"AppTitle", L"ClickBrightness"));
+        AppTitleBarText().Text(g_Loc.Get(L"AppTitle", L"ClickBrightness"));
+        winrt::Microsoft::UI::Xaml::Controls::ToolTipService::SetToolTip(
+            TitleBarNavToggleButton(),
+            box_value(g_Loc.Get(L"Tip_ToggleNavigation", L"Toggle navigation")));
 
         // Navigation
         NavItemGeneral().Content(box_value(g_Loc.Get(L"Nav_General", L"General")));
@@ -4369,6 +4458,7 @@ namespace winrt::ClickBrightness::implementation
             PopulateMonitorsInfo();
             PopulateMonitorsSelectionList();
             UpdateMonitorsSelectionUI();
+            UpdateTitleBarDragRegions();
             SetupBackdrop();
         }
         catch (...)
