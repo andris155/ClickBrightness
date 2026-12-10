@@ -43,7 +43,7 @@
                         ToolTipService.ToolTip="Toggle navigation"/>
                 <StackPanel Orientation="Horizontal" VerticalAlignment="Center" Spacing="14.5" Margin="2.5,-1,0,1" IsHitTestVisible="False">
                     <Image x:Name="AppTitleBarIcon" Width="16" Height="16" VerticalAlignment="Center"/>
-                    <TextBlock x:Name="AppTitleBarText" Text="ClickBrightness" FontSize="13" FontWeight="Normal" VerticalAlignment="Center" Margin="0,-1.5,0,0"/>
+                    <TextBlock x:Name="AppTitleBarText" Text="ClickBrightness" FontSize="12" FontWeight="Normal" VerticalAlignment="Center" Margin="0,-1.5,0,0"/>
                 </StackPanel>
             </StackPanel>
 
