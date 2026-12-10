@@ -17,51 +17,33 @@
             <RowDefinition Height="*"/>
         </Grid.RowDefinitions>
 
-        <!-- Custom Title Bar -->
-        <Grid x:Name="AppTitleBar" Grid.Row="0" Height="48" Background="Transparent">
-            <Grid.ColumnDefinitions>
-                <ColumnDefinition Width="Auto"/>
-                <ColumnDefinition Width="*"/>
-                <ColumnDefinition Width="144"/>
-            </Grid.ColumnDefinitions>
-
-            <!-- Left Back Button + Nav Toggle + App Title & Icon -->
-            <StackPanel x:Name="TitleBarLeftPanel" Grid.Column="0" Orientation="Horizontal" VerticalAlignment="Center" Spacing="4" Padding="8,0,12,0">
-                <Button x:Name="TitleBarBackButton"
-                        Style="{StaticResource TitleBarBackButtonStyle}"
-                        Width="36" Height="32"
-                        Margin="0"
-                        IsEnabled="False"
-                        Visibility="Collapsed"
-                        VerticalAlignment="Center"
-                        ToolTipService.ToolTip="Back"/>
-                <Button x:Name="TitleBarNavToggleButton"
-                        Style="{StaticResource TitleBarPaneToggleButtonStyle}"
-                        Width="36" Height="32"
-                        Margin="0"
-                        VerticalAlignment="Center"
-                        ToolTipService.ToolTip="Toggle navigation"/>
-                <StackPanel Orientation="Horizontal" VerticalAlignment="Center" Spacing="14" Margin="1,-1,0,1" IsHitTestVisible="False">
-                    <Image x:Name="AppTitleBarIcon" Width="16" Height="16" VerticalAlignment="Center"/>
-                    <TextBlock x:Name="AppTitleBarText" Text="ClickBrightness" FontSize="13" FontWeight="Normal" VerticalAlignment="Center" Margin="0,-1.5,0,0"/>
-                </StackPanel>
-            </StackPanel>
-
-            <!-- Search Box -->
-            <AutoSuggestBox x:Name="SettingsSearchBox"
-                            Grid.Column="1"
-                            MinWidth="120"
-                            MaxWidth="320"
-                            HorizontalAlignment="Stretch"
-                            VerticalAlignment="Center"
-                            Margin="0,0,12,0"
-                            PlaceholderText="Search settings"
-                            QueryIcon="Find">
-                <AutoSuggestBox.KeyboardAccelerators>
-                    <KeyboardAccelerator x:Name="SettingsSearchCtrlFAccelerator" Key="F" Modifiers="Control"/>
-                </AutoSuggestBox.KeyboardAccelerators>
-            </AutoSuggestBox>
-        </Grid>
+        <!-- WinUI 3 TitleBar -->
+        <TitleBar x:Name="AppTitleBar"
+                  Grid.Row="0"
+                  Title="ClickBrightness"
+                  IsBackButtonVisible="False"
+                  IsPaneToggleButtonVisible="True">
+            <TitleBar.Resources>
+                <HorizontalAlignment x:Key="TitleBarContentHorizontalAlignment">Stretch</HorizontalAlignment>
+                <x:Double x:Key="TitleBarMinDragRegionWidth">12</x:Double>
+            </TitleBar.Resources>
+            <TitleBar.IconSource>
+                <ImageIconSource x:Name="AppTitleBarIconSource"/>
+            </TitleBar.IconSource>
+            <TitleBar.Content>
+                <AutoSuggestBox x:Name="SettingsSearchBox"
+                                MaxWidth="580"
+                                HorizontalAlignment="Stretch"
+                                VerticalAlignment="Center"
+                                KeyboardAcceleratorPlacementMode="Hidden"
+                                PlaceholderText="Search settings"
+                                QueryIcon="Find">
+                    <AutoSuggestBox.KeyboardAccelerators>
+                        <KeyboardAccelerator x:Name="SettingsSearchCtrlFAccelerator" Key="F" Modifiers="Control"/>
+                    </AutoSuggestBox.KeyboardAccelerators>
+                </AutoSuggestBox>
+            </TitleBar.Content>
+        </TitleBar>
 
         <!-- Modern Fluent Navigation with Submenus -->
         <NavigationView x:Name="NavView"

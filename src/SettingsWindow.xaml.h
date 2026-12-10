@@ -45,7 +45,6 @@ namespace winrt::ClickBrightness::implementation
         void UpdateScheduleVisibility();
         void UpdateScheduleSunPreview();
         winrt::fire_and_forget DetectScheduleLocationAsync();
-        void UpdateTitleBarDragRegions();
         void SetBackButtonUsable(bool usable);
 
         void EnsureTrayTabLoaded();
