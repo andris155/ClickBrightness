@@ -486,9 +486,9 @@ namespace winrt::ClickBrightness::implementation
         bool visChanged = (btn.Visibility() != targetVis);
         btn.IsEnabled(usable);
         btn.Visibility(targetVis);
-        TitleBarLeftPanel().Padding(winrt::Microsoft::UI::Xaml::Thickness{ 8, 0, 12, 0 });
+        TitleBarLeftPanel().Padding(winrt::Microsoft::UI::Xaml::Thickness{ 6, 0, 12, 0 });
         TitleBarNavToggleButton().Margin(usable
-            ? winrt::Microsoft::UI::Xaml::Thickness{ 4, 0, 12, 0 }
+            ? winrt::Microsoft::UI::Xaml::Thickness{ 0, 0, 12, 0 }
             : winrt::Microsoft::UI::Xaml::Thickness{ 0, 0, 0, 0 });
         if (visChanged)
         {

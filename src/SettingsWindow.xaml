@@ -26,10 +26,10 @@
             </Grid.ColumnDefinitions>
 
             <!-- Left Back Button + Nav Toggle + App Title & Icon -->
-            <StackPanel x:Name="TitleBarLeftPanel" Grid.Column="0" Orientation="Horizontal" VerticalAlignment="Center" Spacing="4" Padding="8,0,12,0">
+            <StackPanel x:Name="TitleBarLeftPanel" Grid.Column="0" Orientation="Horizontal" VerticalAlignment="Center" Spacing="4" Padding="6,0,12,0">
                 <Button x:Name="TitleBarBackButton"
                         Style="{StaticResource TitleBarBackButtonStyle}"
-                        Width="36" Height="32"
+                        Width="40" Height="38"
                         Margin="0"
                         IsEnabled="False"
                         Visibility="Collapsed"
@@ -37,11 +37,11 @@
                         ToolTipService.ToolTip="Back"/>
                 <Button x:Name="TitleBarNavToggleButton"
                         Style="{StaticResource TitleBarPaneToggleButtonStyle}"
-                        Width="36" Height="32"
+                        Width="40" Height="38"
                         Margin="0"
                         VerticalAlignment="Center"
                         ToolTipService.ToolTip="Toggle navigation"/>
-                <StackPanel Orientation="Horizontal" VerticalAlignment="Center" Spacing="14.5" Margin="2.5,-1,0,1" IsHitTestVisible="False">
+                <StackPanel Orientation="Horizontal" VerticalAlignment="Center" Spacing="14.5" Margin="0.5,-1,0,1" IsHitTestVisible="False">
                     <Image x:Name="AppTitleBarIcon" Width="16" Height="16" VerticalAlignment="Center"/>
                     <TextBlock x:Name="AppTitleBarText" Text="ClickBrightness" FontSize="12" FontWeight="Normal" VerticalAlignment="Center" Margin="0,-1.5,0,0"/>
                 </StackPanel>
