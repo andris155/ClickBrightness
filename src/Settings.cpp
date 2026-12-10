@@ -447,11 +447,22 @@ void AppSettings::Load() {
         cfg.scheduleSunriseOffset = (std::clamp)(iniFile.GetInt(sec, L"ScheduleSunriseOffset", 0), -180, 180);
         cfg.scheduleSunsetOffset = (std::clamp)(iniFile.GetInt(sec, L"ScheduleSunsetOffset", 0), -180, 180);
         cfg.scheduleShowOsd = (iniFile.GetInt(sec, L"ScheduleShowOsd", 1) != 0);
+        cfg.scheduleBatteryEnabled = (iniFile.GetInt(sec, L"ScheduleBatteryEnabled", 0) != 0);
+        cfg.scheduleBatteryShowOsd = (iniFile.GetInt(sec, L"ScheduleBatteryShowOsd", 1) != 0);
+        cfg.scheduleBatteryBrightness = (std::clamp)(iniFile.GetInt(sec, L"ScheduleBatteryBrightness", 30), 0, 100);
+        cfg.scheduleBatteryNightBrightness = (std::clamp)(iniFile.GetInt(sec, L"ScheduleBatteryNightBrightness", 20), 0, 100);
+        cfg.scheduleBatteryRestoreMode = (std::clamp)(iniFile.GetInt(sec, L"ScheduleBatteryRestoreMode", 0), 0, 2);
+        cfg.scheduleBatteryRestoreBrightness = (std::clamp)(iniFile.GetInt(sec, L"ScheduleBatteryRestoreBrightness", 70), 0, 100);
+        cfg.scheduleBatteryRestoreDayBrightness = (std::clamp)(iniFile.GetInt(sec, L"ScheduleBatteryRestoreDayBrightness", 80), 0, 100);
+        cfg.scheduleBatteryRestoreNightBrightness = (std::clamp)(iniFile.GetInt(sec, L"ScheduleBatteryRestoreNightBrightness", 30), 0, 100);
         cfg.scheduleEnergySaverEnabled = (iniFile.GetInt(sec, L"ScheduleEnergySaverEnabled", 0) != 0);
         cfg.scheduleEnergySaverShowOsd = (iniFile.GetInt(sec, L"ScheduleEnergySaverShowOsd", 1) != 0);
         cfg.scheduleEnergySaverBrightness = (std::clamp)(iniFile.GetInt(sec, L"ScheduleEnergySaverBrightness", 30), 0, 100);
-        cfg.scheduleEnergySaverRestoreMode = (std::clamp)(iniFile.GetInt(sec, L"ScheduleEnergySaverRestoreMode", 0), 0, 1);
+        cfg.scheduleEnergySaverNightBrightness = (std::clamp)(iniFile.GetInt(sec, L"ScheduleEnergySaverNightBrightness", 20), 0, 100);
+        cfg.scheduleEnergySaverRestoreMode = (std::clamp)(iniFile.GetInt(sec, L"ScheduleEnergySaverRestoreMode", 0), 0, 2);
         cfg.scheduleEnergySaverRestoreBrightness = (std::clamp)(iniFile.GetInt(sec, L"ScheduleEnergySaverRestoreBrightness", 70), 0, 100);
+        cfg.scheduleEnergySaverRestoreDayBrightness = (std::clamp)(iniFile.GetInt(sec, L"ScheduleEnergySaverRestoreDayBrightness", 80), 0, 100);
+        cfg.scheduleEnergySaverRestoreNightBrightness = (std::clamp)(iniFile.GetInt(sec, L"ScheduleEnergySaverRestoreNightBrightness", 30), 0, 100);
 
         cfg.cachedBrightness = (std::clamp)(iniFile.GetInt(sec, L"CachedBrightness", cachedBrightness), 0, 100);
         monitorConfigs[monId] = cfg;
@@ -674,11 +685,22 @@ void AppSettings::Save() const {
         addLine(L"ScheduleSunriseOffset", std::to_wstring(cfg.scheduleSunriseOffset));
         addLine(L"ScheduleSunsetOffset", std::to_wstring(cfg.scheduleSunsetOffset));
         addLine(L"ScheduleShowOsd", cfg.scheduleShowOsd ? L"1" : L"0");
+        addLine(L"ScheduleBatteryEnabled", cfg.scheduleBatteryEnabled ? L"1" : L"0");
+        addLine(L"ScheduleBatteryShowOsd", cfg.scheduleBatteryShowOsd ? L"1" : L"0");
+        addLine(L"ScheduleBatteryBrightness", std::to_wstring(cfg.scheduleBatteryBrightness));
+        addLine(L"ScheduleBatteryNightBrightness", std::to_wstring(cfg.scheduleBatteryNightBrightness));
+        addLine(L"ScheduleBatteryRestoreMode", std::to_wstring(cfg.scheduleBatteryRestoreMode));
+        addLine(L"ScheduleBatteryRestoreBrightness", std::to_wstring(cfg.scheduleBatteryRestoreBrightness));
+        addLine(L"ScheduleBatteryRestoreDayBrightness", std::to_wstring(cfg.scheduleBatteryRestoreDayBrightness));
+        addLine(L"ScheduleBatteryRestoreNightBrightness", std::to_wstring(cfg.scheduleBatteryRestoreNightBrightness));
         addLine(L"ScheduleEnergySaverEnabled", cfg.scheduleEnergySaverEnabled ? L"1" : L"0");
         addLine(L"ScheduleEnergySaverShowOsd", cfg.scheduleEnergySaverShowOsd ? L"1" : L"0");
         addLine(L"ScheduleEnergySaverBrightness", std::to_wstring(cfg.scheduleEnergySaverBrightness));
+        addLine(L"ScheduleEnergySaverNightBrightness", std::to_wstring(cfg.scheduleEnergySaverNightBrightness));
         addLine(L"ScheduleEnergySaverRestoreMode", std::to_wstring(cfg.scheduleEnergySaverRestoreMode));
         addLine(L"ScheduleEnergySaverRestoreBrightness", std::to_wstring(cfg.scheduleEnergySaverRestoreBrightness));
+        addLine(L"ScheduleEnergySaverRestoreDayBrightness", std::to_wstring(cfg.scheduleEnergySaverRestoreDayBrightness));
+        addLine(L"ScheduleEnergySaverRestoreNightBrightness", std::to_wstring(cfg.scheduleEnergySaverRestoreNightBrightness));
         addLine(L"CachedBrightness", std::to_wstring(cfg.cachedBrightness));
     }
 
@@ -1026,11 +1048,22 @@ MonitorControlConfig AppSettings::GetEffectiveMonitorConfig(const std::wstring& 
         result.scheduleSunriseOffset = own.scheduleSunriseOffset;
         result.scheduleSunsetOffset = own.scheduleSunsetOffset;
         result.scheduleShowOsd = own.scheduleShowOsd;
+        result.scheduleBatteryEnabled = own.scheduleBatteryEnabled;
+        result.scheduleBatteryShowOsd = own.scheduleBatteryShowOsd;
+        result.scheduleBatteryBrightness = own.scheduleBatteryBrightness;
+        result.scheduleBatteryNightBrightness = own.scheduleBatteryNightBrightness;
+        result.scheduleBatteryRestoreMode = own.scheduleBatteryRestoreMode;
+        result.scheduleBatteryRestoreBrightness = own.scheduleBatteryRestoreBrightness;
+        result.scheduleBatteryRestoreDayBrightness = own.scheduleBatteryRestoreDayBrightness;
+        result.scheduleBatteryRestoreNightBrightness = own.scheduleBatteryRestoreNightBrightness;
         result.scheduleEnergySaverEnabled = own.scheduleEnergySaverEnabled;
         result.scheduleEnergySaverShowOsd = own.scheduleEnergySaverShowOsd;
         result.scheduleEnergySaverBrightness = own.scheduleEnergySaverBrightness;
+        result.scheduleEnergySaverNightBrightness = own.scheduleEnergySaverNightBrightness;
         result.scheduleEnergySaverRestoreMode = own.scheduleEnergySaverRestoreMode;
         result.scheduleEnergySaverRestoreBrightness = own.scheduleEnergySaverRestoreBrightness;
+        result.scheduleEnergySaverRestoreDayBrightness = own.scheduleEnergySaverRestoreDayBrightness;
+        result.scheduleEnergySaverRestoreNightBrightness = own.scheduleEnergySaverRestoreNightBrightness;
         result.cachedBrightness = own.cachedBrightness;
     }
     if (isMain && result.trayPercentageMode == 3) {
@@ -1106,11 +1139,22 @@ void AppSettings::CopyCustomizationToMonitor(MonitorControlConfig& dst) const {
     dst.scheduleSunriseOffset = scheduleSunriseOffset;
     dst.scheduleSunsetOffset = scheduleSunsetOffset;
     dst.scheduleShowOsd = scheduleShowOsd;
+    dst.scheduleBatteryEnabled = scheduleBatteryEnabled;
+    dst.scheduleBatteryShowOsd = scheduleBatteryShowOsd;
+    dst.scheduleBatteryBrightness = scheduleBatteryBrightness;
+    dst.scheduleBatteryNightBrightness = scheduleBatteryNightBrightness;
+    dst.scheduleBatteryRestoreMode = scheduleBatteryRestoreMode;
+    dst.scheduleBatteryRestoreBrightness = scheduleBatteryRestoreBrightness;
+    dst.scheduleBatteryRestoreDayBrightness = scheduleBatteryRestoreDayBrightness;
+    dst.scheduleBatteryRestoreNightBrightness = scheduleBatteryRestoreNightBrightness;
     dst.scheduleEnergySaverEnabled = scheduleEnergySaverEnabled;
     dst.scheduleEnergySaverShowOsd = scheduleEnergySaverShowOsd;
     dst.scheduleEnergySaverBrightness = scheduleEnergySaverBrightness;
+    dst.scheduleEnergySaverNightBrightness = scheduleEnergySaverNightBrightness;
     dst.scheduleEnergySaverRestoreMode = scheduleEnergySaverRestoreMode;
     dst.scheduleEnergySaverRestoreBrightness = scheduleEnergySaverRestoreBrightness;
+    dst.scheduleEnergySaverRestoreDayBrightness = scheduleEnergySaverRestoreDayBrightness;
+    dst.scheduleEnergySaverRestoreNightBrightness = scheduleEnergySaverRestoreNightBrightness;
     dst.cachedBrightness = cachedBrightness;
 }
 
@@ -1181,11 +1225,22 @@ void AppSettings::ApplyMonitorCustomizationToLegacy(const MonitorControlConfig& 
     scheduleSunriseOffset = src.scheduleSunriseOffset;
     scheduleSunsetOffset = src.scheduleSunsetOffset;
     scheduleShowOsd = src.scheduleShowOsd;
+    scheduleBatteryEnabled = src.scheduleBatteryEnabled;
+    scheduleBatteryShowOsd = src.scheduleBatteryShowOsd;
+    scheduleBatteryBrightness = src.scheduleBatteryBrightness;
+    scheduleBatteryNightBrightness = src.scheduleBatteryNightBrightness;
+    scheduleBatteryRestoreMode = src.scheduleBatteryRestoreMode;
+    scheduleBatteryRestoreBrightness = src.scheduleBatteryRestoreBrightness;
+    scheduleBatteryRestoreDayBrightness = src.scheduleBatteryRestoreDayBrightness;
+    scheduleBatteryRestoreNightBrightness = src.scheduleBatteryRestoreNightBrightness;
     scheduleEnergySaverEnabled = src.scheduleEnergySaverEnabled;
     scheduleEnergySaverShowOsd = src.scheduleEnergySaverShowOsd;
     scheduleEnergySaverBrightness = src.scheduleEnergySaverBrightness;
+    scheduleEnergySaverNightBrightness = src.scheduleEnergySaverNightBrightness;
     scheduleEnergySaverRestoreMode = src.scheduleEnergySaverRestoreMode;
     scheduleEnergySaverRestoreBrightness = src.scheduleEnergySaverRestoreBrightness;
+    scheduleEnergySaverRestoreDayBrightness = src.scheduleEnergySaverRestoreDayBrightness;
+    scheduleEnergySaverRestoreNightBrightness = src.scheduleEnergySaverRestoreNightBrightness;
 }
 
 

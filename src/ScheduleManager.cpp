@@ -17,14 +17,28 @@ static std::map<std::wstring, int> s_lastEvaluatedStates;
 
 struct PowerRuleState {
     bool initialized = false;
+    bool lastOnBattery = false;
     bool lastEnergySaver = false;
+    bool activeByBattery = false;
     bool activeByEnergySaver = false;
+    int preBatteryBrightness = -1;
     int preEnergySaverBrightness = -1;
 };
 
 static std::map<std::wstring, PowerRuleState> s_powerStates;
+static bool s_hasAcDcOverride = false;
+static bool s_acDcOverride = false;
 static bool s_hasEnergySaverOverride = false;
 static bool s_energySaverOverride = false;
+
+static bool IsOnBatteryOnly() {
+    if (s_hasAcDcOverride) return s_acDcOverride;
+    SYSTEM_POWER_STATUS sps = {};
+    if (GetSystemPowerStatus(&sps)) {
+        return (sps.ACLineStatus == 0);
+    }
+    return false;
+}
 
 static bool IsEnergySaverEnabled() {
     if (s_hasEnergySaverOverride) return s_energySaverOverride;
@@ -237,44 +251,137 @@ void Refresh() {
     Tick();
 }
 
+static int GetSolarDayNightStateForConfig(const MonitorControlConfig& cfg) {
+    SYSTEMTIME st;
+    GetLocalTime(&st);
+    int nowM = st.wHour * 60 + st.wMinute;
+
+    auto times = SolarCalculator::Calculate(cfg.scheduleLatitude, cfg.scheduleLongitude, st);
+    if (!times.hasSunrise || !times.hasSunset) {
+        return 1;
+    }
+    int dayM = (times.sunriseHour * 60 + times.sunriseMinute + cfg.scheduleSunriseOffset) % 1440;
+    if (dayM < 0) dayM += 1440;
+    int nightM = (times.sunsetHour * 60 + times.sunsetMinute + cfg.scheduleSunsetOffset) % 1440;
+    if (nightM < 0) nightM += 1440;
+
+    if (dayM < nightM) {
+        return (nowM >= dayM && nowM < nightM) ? 1 : 0;
+    } else if (nightM < dayM) {
+        return (nowM >= nightM && nowM < dayM) ? 0 : 1;
+    }
+    return 1;
+}
+
+static int ResolveTargetBrightness(const MonitorControlConfig& cfg, int restoreMode, int dayOrDefaultB, int nightB) {
+    if (restoreMode == 2) {
+        return (GetSolarDayNightStateForConfig(cfg) == 1) ? dayOrDefaultB : nightB;
+    }
+    return dayOrDefaultB;
+}
+
+static int ResolveRestoreBrightness(const MonitorControlConfig& cfg, int restoreMode, int customB, int dayB, int nightB, int preSwitchB, int curB) {
+    if (restoreMode == 1) {
+        return customB;
+    }
+    if (restoreMode == 2) {
+        return (GetSolarDayNightStateForConfig(cfg) == 1) ? dayB : nightB;
+    }
+    return (preSwitchB >= 0) ? preSwitchB : curB;
+}
+
 static void CheckPowerRulesForTarget(const std::wstring& targetId, const std::wstring& stateKey, const MonitorControlConfig& cfg,
-                                     bool energySaver, bool triggeredByToggleChange, bool allowOsd, bool isMainTarget) {
+                                     bool onBattery, bool energySaver, bool triggeredByToggleChange, bool allowOsd, bool isMainTarget) {
     PowerRuleState& st = s_powerStates[stateKey];
 
+    bool batteryActive = cfg.scheduleBatteryEnabled && onBattery;
     bool energyActive = cfg.scheduleEnergySaverEnabled && energySaver;
+
+    bool batteryJustActivated = batteryActive && (!st.initialized || !st.lastOnBattery || (triggeredByToggleChange && !st.activeByBattery));
     bool energyJustActivated = energyActive && (!st.initialized || !st.lastEnergySaver || (triggeredByToggleChange && !st.activeByEnergySaver));
+
+    bool batteryReleased = (st.initialized && !onBattery && st.lastOnBattery && cfg.scheduleBatteryEnabled) ||
+                           (triggeredByToggleChange && !cfg.scheduleBatteryEnabled && st.activeByBattery);
     bool energyReleased = (st.initialized && !energySaver && st.lastEnergySaver && cfg.scheduleEnergySaverEnabled) ||
                           (triggeredByToggleChange && !cfg.scheduleEnergySaverEnabled && st.activeByEnergySaver);
 
+    st.lastOnBattery = onBattery;
     st.lastEnergySaver = energySaver;
     st.initialized = true;
 
+    bool showBatteryOsd = allowOsd && cfg.scheduleBatteryShowOsd;
     bool showEnergyOsd = allowOsd && cfg.scheduleEnergySaverShowOsd;
     int curB = g_MonitorManager.GetTargetControlBrightness(targetId);
 
+    if (batteryJustActivated && !st.activeByBattery) {
+        st.preBatteryBrightness = curB;
+        st.activeByBattery = true;
+    }
     if (energyJustActivated && !st.activeByEnergySaver) {
         st.preEnergySaverBrightness = curB;
         st.activeByEnergySaver = true;
     }
 
+    int energyTargetB = ResolveTargetBrightness(cfg, cfg.scheduleEnergySaverRestoreMode, cfg.scheduleEnergySaverBrightness, cfg.scheduleEnergySaverNightBrightness);
+    int batteryTargetB = ResolveTargetBrightness(cfg, cfg.scheduleBatteryRestoreMode, cfg.scheduleBatteryBrightness, cfg.scheduleBatteryNightBrightness);
+
     if (energyJustActivated) {
-        ApplyTargetBrightness(targetId, cfg.scheduleEnergySaverBrightness, showEnergyOsd, isMainTarget);
+        ApplyTargetBrightness(targetId, energyTargetB, showEnergyOsd, isMainTarget);
+        return;
+    }
+    if (batteryJustActivated) {
+        if (!energyActive) {
+            ApplyTargetBrightness(targetId, batteryTargetB, showBatteryOsd, isMainTarget);
+        }
         return;
     }
 
-    // If user adjusted brightness slider/mode while already in energy saver state
-    if (triggeredByToggleChange && energyActive) {
-        ApplyTargetBrightness(targetId, cfg.scheduleEnergySaverBrightness, showEnergyOsd, isMainTarget);
+    // If user adjusted brightness slider/mode while already in battery/energy saver state
+    if (triggeredByToggleChange && (energyActive || batteryActive)) {
+        int targetB = energyActive ? energyTargetB : batteryTargetB;
+        bool useOsd = energyActive ? showEnergyOsd : showBatteryOsd;
+        ApplyTargetBrightness(targetId, targetB, useOsd, isMainTarget);
         return;
     }
 
     if (energyReleased && st.activeByEnergySaver) {
         st.activeByEnergySaver = false;
-        int restoredB = (cfg.scheduleEnergySaverRestoreMode == 1)
-            ? cfg.scheduleEnergySaverRestoreBrightness
-            : ((st.preEnergySaverBrightness >= 0) ? st.preEnergySaverBrightness : curB);
+        int restoredB = ResolveRestoreBrightness(
+            cfg,
+            cfg.scheduleEnergySaverRestoreMode,
+            cfg.scheduleEnergySaverRestoreBrightness,
+            cfg.scheduleEnergySaverRestoreDayBrightness,
+            cfg.scheduleEnergySaverRestoreNightBrightness,
+            st.preEnergySaverBrightness,
+            curB);
         st.preEnergySaverBrightness = -1;
-        ApplyTargetBrightness(targetId, restoredB, showEnergyOsd, isMainTarget);
+
+        if (batteryActive) {
+            // Battery rule is still active: keep battery brightness (unless battery was also released)
+            if (!batteryReleased) {
+                ApplyTargetBrightness(targetId, batteryTargetB, showEnergyOsd, isMainTarget);
+                return;
+            }
+        } else {
+            ApplyTargetBrightness(targetId, restoredB, showEnergyOsd, isMainTarget);
+        }
+    }
+
+    if (batteryReleased && st.activeByBattery) {
+        st.activeByBattery = false;
+        int restoredB = ResolveRestoreBrightness(
+            cfg,
+            cfg.scheduleBatteryRestoreMode,
+            cfg.scheduleBatteryRestoreBrightness,
+            cfg.scheduleBatteryRestoreDayBrightness,
+            cfg.scheduleBatteryRestoreNightBrightness,
+            st.preBatteryBrightness,
+            curB);
+        st.preBatteryBrightness = -1;
+
+        if (!energyActive) {
+            ApplyTargetBrightness(targetId, restoredB, showBatteryOsd, isMainTarget);
+        }
     }
 }
 
@@ -284,11 +391,12 @@ void CheckPowerRules(bool triggeredByToggleChange, bool allowOsd) {
         return;
     }
 
+    bool onBattery = IsOnBatteryOnly();
     bool energySaver = IsEnergySaverEnabled();
 
     if (!g_Settings.mainMonitorId.empty()) {
         const auto mainCfg = g_Settings.GetEffectiveMonitorConfig(g_Settings.mainMonitorId);
-        CheckPowerRulesForTarget(L"", L"__SYNC__", mainCfg, energySaver, triggeredByToggleChange, allowOsd, true);
+        CheckPowerRulesForTarget(L"", L"__SYNC__", mainCfg, onBattery, energySaver, triggeredByToggleChange, allowOsd, true);
     }
 
     for (const auto& mon : g_MonitorManager.GetMonitors()) {
@@ -300,20 +408,31 @@ void CheckPowerRules(bool triggeredByToggleChange, bool allowOsd) {
             s_powerStates.erase(mon.id);
             continue;
         }
-        CheckPowerRulesForTarget(mon.id, mon.id, *cfg, energySaver, triggeredByToggleChange, allowOsd, false);
+        CheckPowerRulesForTarget(mon.id, mon.id, *cfg, onBattery, energySaver, triggeredByToggleChange, allowOsd, false);
     }
 }
 
 void OnPowerResume() {
+    s_hasAcDcOverride = false;
     s_hasEnergySaverOverride = false;
     CheckPowerRules(false, true);
     Refresh();
 }
 
-void OnPowerSavingBroadcast(bool enabled) {
+void OnPowerSavingBroadcast(bool enabled, bool applyNow) {
     s_hasEnergySaverOverride = true;
     s_energySaverOverride = enabled;
-    CheckPowerRules(false, true);
+    if (applyNow) {
+        CheckPowerRules(false, true);
+    }
+}
+
+void OnAcDcBroadcast(bool onBattery, bool allowOsd, bool applyNow) {
+    s_hasAcDcOverride = true;
+    s_acDcOverride = onBattery;
+    if (applyNow) {
+        CheckPowerRules(false, allowOsd);
+    }
 }
 
 } // namespace ScheduleManager

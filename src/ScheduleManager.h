@@ -13,7 +13,8 @@ void Tick();
 void Refresh();
 void CheckPowerRules(bool triggeredByToggleChange = false, bool allowOsd = true);
 void OnPowerResume();
-void OnPowerSavingBroadcast(bool enabled);
+void OnPowerSavingBroadcast(bool enabled, bool applyNow = true);
+void OnAcDcBroadcast(bool onBattery, bool allowOsd = true, bool applyNow = true);
 
 struct TodaySunInfo {
     bool valid = false;

@@ -88,6 +88,11 @@ namespace winrt::ClickBrightness::implementation
         winrt::Microsoft::UI::Xaml::Controls::StackPanel m_monitorsPanel{ nullptr };
         winrt::Microsoft::UI::Xaml::Controls::StackPanel m_monitorsMainView{ nullptr };
         winrt::Microsoft::UI::Xaml::Controls::StackPanel m_monitorsSubpageView{ nullptr };
+        winrt::Microsoft::UI::Xaml::Controls::StackPanel m_scheduleMenuView{ nullptr };
+        winrt::Microsoft::UI::Xaml::Controls::StackPanel m_scheduleTimeView{ nullptr };
+        winrt::Microsoft::UI::Xaml::Controls::StackPanel m_scheduleLocationView{ nullptr };
+        winrt::Microsoft::UI::Xaml::Controls::StackPanel m_scheduleBatteryView{ nullptr };
+        winrt::Microsoft::UI::Xaml::Controls::StackPanel m_scheduleEnergySaverView{ nullptr };
         winrt::Microsoft::UI::Xaml::Controls::StackPanel m_timingsPanel{ nullptr };
         winrt::Microsoft::UI::Xaml::Controls::StackPanel m_timingsMainView{ nullptr };
         winrt::Microsoft::UI::Xaml::Controls::StackPanel m_timingsSubpageView{ nullptr };

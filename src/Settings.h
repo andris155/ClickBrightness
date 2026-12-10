@@ -97,11 +97,22 @@ struct MonitorControlConfig {
     int scheduleSunriseOffset = 0;      // -180 to +180 min
     int scheduleSunsetOffset = 0;       // -180 to +180 min
     bool scheduleShowOsd = true;
+    bool scheduleBatteryEnabled = false;
+    bool scheduleBatteryShowOsd = true;
+    int scheduleBatteryBrightness = 30;
+    int scheduleBatteryNightBrightness = 20;
+    int scheduleBatteryRestoreMode = 0;       // 0 = Restore previous brightness, 1 = Custom, 2 = Sunrise / Sunset
+    int scheduleBatteryRestoreBrightness = 70;
+    int scheduleBatteryRestoreDayBrightness = 80;
+    int scheduleBatteryRestoreNightBrightness = 30;
     bool scheduleEnergySaverEnabled = false;
     bool scheduleEnergySaverShowOsd = true;
     int scheduleEnergySaverBrightness = 30;
-    int scheduleEnergySaverRestoreMode = 0;   // 0 = Restore previous brightness, 1 = Custom
+    int scheduleEnergySaverNightBrightness = 20;
+    int scheduleEnergySaverRestoreMode = 0;   // 0 = Restore previous brightness, 1 = Custom, 2 = Sunrise / Sunset
     int scheduleEnergySaverRestoreBrightness = 70;
+    int scheduleEnergySaverRestoreDayBrightness = 80;
+    int scheduleEnergySaverRestoreNightBrightness = 30;
 
     int cachedBrightness = 45;
 };
@@ -209,11 +220,22 @@ struct AppSettings {
     int scheduleSunriseOffset = 0;
     int scheduleSunsetOffset = 0;
     bool scheduleShowOsd = true;
+    bool scheduleBatteryEnabled = false;
+    bool scheduleBatteryShowOsd = true;
+    int scheduleBatteryBrightness = 30;
+    int scheduleBatteryNightBrightness = 20;
+    int scheduleBatteryRestoreMode = 0;
+    int scheduleBatteryRestoreBrightness = 70;
+    int scheduleBatteryRestoreDayBrightness = 80;
+    int scheduleBatteryRestoreNightBrightness = 30;
     bool scheduleEnergySaverEnabled = false;
     bool scheduleEnergySaverShowOsd = true;
     int scheduleEnergySaverBrightness = 30;
+    int scheduleEnergySaverNightBrightness = 20;
     int scheduleEnergySaverRestoreMode = 0;
     int scheduleEnergySaverRestoreBrightness = 70;
+    int scheduleEnergySaverRestoreDayBrightness = 80;
+    int scheduleEnergySaverRestoreNightBrightness = 30;
 
     // OSD & Tray Menu Theme (0 = Follow Windows (system), 1 = Dark, 2 = Light)
     int overlayTheme = 0;
