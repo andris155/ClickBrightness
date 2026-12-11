@@ -1203,19 +1203,25 @@ namespace winrt::ClickBrightness::implementation
                      (m_targetMonitorId.empty() && !targetMonitorId.empty() && _wcsicmp(targetMonitorId.c_str(), g_Settings.mainMonitorId.c_str()) == 0);
         if (!match)
         {
-            if (m_isVisible)
+            for (const auto& entry : m_syncEntries)
             {
-                for (const auto& entry : m_syncEntries)
+                if (entry.isSeparate && !targetMonitorId.empty() && _wcsicmp(targetMonitorId.c_str(), entry.monitorId.c_str()) == 0)
                 {
-                    if (entry.isSeparate && !targetMonitorId.empty() && _wcsicmp(targetMonitorId.c_str(), entry.monitorId.c_str()) == 0)
+                    int clamped = (std::clamp)(brightness, 0, 100);
+                    m_isUpdatingSlider = true;
+                    entry.slider.Value(clamped);
+                    m_isUpdatingSlider = false;
+                    if (g_MonitorManager.IsMonitorPoweredOff(entry.monitorId))
                     {
-                        int clamped = (std::clamp)(brightness, 0, 100);
-                        m_isUpdatingSlider = true;
-                        entry.slider.Value(clamped);
-                        m_isUpdatingSlider = false;
-                        entry.header.Text(entry.displayName + L"\n" + std::to_wstring(clamped) + L"%");
-                        return;
+                        entry.header.Text(entry.displayName + L"\n" + std::to_wstring(clamped) + L"% (" + g_Loc.Get(L"Common_Off", L"Off") + L")");
+                        entry.header.Opacity(0.55);
                     }
+                    else
+                    {
+                        entry.header.Text(entry.displayName + L"\n" + std::to_wstring(clamped) + L"%");
+                        entry.header.Opacity(1.0);
+                    }
+                    return;
                 }
             }
             return;
