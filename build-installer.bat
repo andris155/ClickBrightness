@@ -14,14 +14,6 @@ set "NO_PAUSE=0"
 set "VERSION="
 set "BUILD_ERR=0"
 
-:: Read version (major.minor.patch) from installer\Package.wxs
-for /f "usebackq tokens=2 delims==" %%v in (`findstr /r /c:"Version=\"[0-9]" "%~dp0installer\Package.wxs"`) do (
-    if "!VERSION!"=="" (
-        for /f "tokens=1-3 delims=." %%a in ("%%~v") do set "VERSION=%%a.%%b.%%c"
-    )
-)
-if "%VERSION%"=="" set "VERSION=2.0.1"
-
 :parse_args
 if "%~1"=="" goto done_args
 if /i "%~1"=="arm64" (
@@ -32,14 +24,36 @@ if /i "%~1"=="arm64" (
     set "ARCH=all"
 ) else if /i "%~1"=="--no-pause" (
     set "NO_PAUSE=1"
+) else if /i "%~1"=="-h" (
+    goto show_help
+) else if /i "%~1"=="--help" (
+    goto show_help
 ) else (
     echo [ERROR] Unknown argument: %~1
+    echo Run "build-installer.bat --help" for usage.
     if "%NO_PAUSE%"=="0" pause
     exit /b 1
 )
 shift
 goto parse_args
+
+:show_help
+echo Usage: build-installer.bat [x64^|arm64^|all] [Options]
+echo.
+echo Options:
+echo   --no-pause      Do not pause at script completion
+echo   -h, --help      Display this help message
+exit /b 0
+
 :done_args
+
+:: Read version (major.minor.patch) from installer\Package.wxs
+for /f "usebackq tokens=2 delims==" %%v in (`findstr "Version=" "%~dp0installer\Package.wxs"`) do (
+    if "!VERSION!"=="" (
+        for /f "tokens=1-3 delims=." %%a in ("%%~v") do set "VERSION=%%a.%%b.%%c"
+    )
+)
+if "%VERSION%"=="" set "VERSION=2.0.1"
 
 :: Check if WiX is installed
 where wix >nul 2>&1

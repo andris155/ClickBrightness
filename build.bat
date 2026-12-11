@@ -119,6 +119,28 @@ if %ERRORLEVEL% equ 0 (
     )
 )
 
+:: Auto-restore NuGet packages on a fresh clone if packages\ is missing
+if not exist "%~dp0packages\" (
+    echo [INFO] packages\ folder not found. Attempting NuGet restore...
+    where nuget >nul 2>&1
+    if !ERRORLEVEL! equ 0 (
+        nuget restore "%~dp0ClickBrightness.sln"
+    ) else if exist "%~dp0nuget.exe" (
+        "%~dp0nuget.exe" restore "%~dp0ClickBrightness.sln"
+    ) else (
+        echo [ERROR] NuGet packages are not restored and nuget.exe was not found.
+        echo Restore packages in Visual Studio or run: winget install Microsoft.NuGet ^&^& nuget restore ClickBrightness.sln
+        if "%NO_PAUSE%"=="0" pause
+        exit /b 1
+    )
+    if !ERRORLEVEL! neq 0 (
+        echo [ERROR] NuGet restore failed.
+        if "%NO_PAUSE%"=="0" pause
+        exit /b !ERRORLEVEL!
+    )
+    echo.
+)
+
 :: Build project
 echo Starting build (%TARGET%)...
 "%MSBUILD%" "%~dp0ClickBrightness.vcxproj" /p:Configuration=%CONFIG% /p:Platform=%PLATFORM% /t:%TARGET% /m
@@ -146,7 +168,7 @@ echo "%OUTPUT_EXE%"
 echo ===================================================
 
 :: Check if launched from Explorer (interactive double-click)
-echo %cmdcmdline% | findstr /i /c:"/c" >nul
+echo "!cmdcmdline!" | findstr /i /c:"/c" >nul
 if %ERRORLEVEL% equ 0 if "%NO_PAUSE%"=="0" (
     echo.
     pause

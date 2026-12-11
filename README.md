@@ -239,22 +239,48 @@ ClickBrightness.exe --flyout --monitor 2
 
 ### Building
 
-#### Method 1: Visual Studio (Recommended)
-1. Open `ClickBrightness.sln` in Visual Studio 2022.
-2. Select your desired Configuration (`Release`) and Platform (`x64` or `ARM64`).
-3. Press `Ctrl + Shift + B` (or **Build** → **Build Solution**).
-
-#### Method 2: Batch Scripts (Quick & Self-Contained)
-You can directly run or double-click the included batch scripts in Explorer or terminal:
+#### Method 1: Batch Scripts (Recommended — Quick & Self-Contained)
+You can directly run or double-click the included batch scripts in Explorer or a terminal:
 
 | Target | Architecture | Binary Build | Installer (MSI) | Portable ZIP |
 | :--- | :--- | :--- | :--- | :--- |
 | **x64** | Intel / AMD 64-bit | `build.bat` | `build-installer.bat` | `build-portable.bat` |
 | **ARM64** | Snapdragon X, Surface ARM | `build-arm64.bat` | `build-installer-arm64.bat` | `build-portable-arm64.bat` |
 
+> **First-time build:** `nuget.exe` and `packages/` are not included in the repository. If `packages/` is missing, `build.bat` will automatically run `nuget restore ClickBrightness.sln` when NuGet CLI is installed (e.g. `winget install Microsoft.NuGet`), or you can restore packages by building once in Visual Studio.
+
+*Common Commands:*
+```cmd
+:: Build x64 Release binary (self-contained with MSVC CRT DLLs)
+build.bat
+
+:: Build ARM64 Release binary
+build-arm64.bat
+
+:: Clean rebuild or Debug build
+build.bat --clean
+build.bat Debug x64 --no-pause
+
+:: Build MSI installer (runs incremental build automatically; supports x64, arm64, all)
+build-installer.bat
+build-installer.bat all --no-pause
+
+:: Create Portable ZIP (run build.bat / build-arm64.bat first; supports x64, arm64, all)
+build-portable.bat
+build-portable-arm64.bat
+```
+
 *Options:*
-- Pass `-c` or `--clean` to `build.bat` / `build-arm64.bat` for a clean rebuild.
-- Pass `--no-pause` to avoid the confirmation pause when running from scripts/CI.
+- `build.bat [Release|Debug] [x64|ARM64] [-c|--clean] [--no-pause] [-h|--help]`
+- `build-installer.bat [x64|arm64|all] [--no-pause] [-h|--help]` (auto-installs WiX v5.0.2 & extensions if missing)
+- `build-portable.bat [x64|arm64|all] [--no-pause] [-h|--help]` (defaults to `x64`; `build-portable-arm64.bat` targets `ARM64`)
+
+Outputs are placed in `bin\<Platform>\Release\` (binaries) and `bin\` (`.msi` installers and `-portable.zip` archives).
+
+#### Method 2: Visual Studio
+1. Open `ClickBrightness.sln` in Visual Studio 2022.
+2. Select your desired Configuration (`Release`) and Platform (`x64` or `ARM64`).
+3. Press `Ctrl + Shift + B` (or **Build** → **Build Solution**).
 
 #### Method 3: MSBuild Command Line
 Open a Developer Command Prompt or PowerShell in the repository root:
