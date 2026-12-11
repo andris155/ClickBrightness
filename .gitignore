@@ -62,7 +62,6 @@ scratch/
 *.bak
 *.tmp
 *.temp
-*.bat
 
 # Windows system files
 Thumbs.db

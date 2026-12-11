@@ -1,0 +1,100 @@
+@echo off
+setlocal enabledelayedexpansion
+
+echo ===================================================
+echo Building ClickBrightness Portable ZIP Packages
+echo ===================================================
+echo.
+
+cd /d "%~dp0"
+set "VERSION="
+set "ARCH=all"
+set "NO_PAUSE=0"
+
+:: Read version (major.minor.patch) from installer\Package.wxs
+for /f "usebackq tokens=2 delims==" %%v in (`findstr /r /c:"Version=\"[0-9]" "%~dp0installer\Package.wxs"`) do (
+    if "!VERSION!"=="" (
+        for /f "tokens=1-3 delims=." %%a in ("%%~v") do set "VERSION=%%a.%%b.%%c"
+    )
+)
+if "%VERSION%"=="" set "VERSION=2.0.1"
+
+:parse_args
+if "%~1"=="" goto done_args
+if /i "%~1"=="arm64" (
+    set "ARCH=ARM64"
+) else if /i "%~1"=="x64" (
+    set "ARCH=x64"
+) else if /i "%~1"=="all" (
+    set "ARCH=all"
+) else if /i "%~1"=="--no-pause" (
+    set "NO_PAUSE=1"
+) else (
+    echo [ERROR] Unknown argument: %~1
+    if "%NO_PAUSE%"=="0" pause
+    exit /b 1
+)
+shift
+goto parse_args
+:done_args
+
+set "CB_VERSION=%VERSION%"
+set "CB_ROOT=%~dp0"
+set "CB_ARCH=%ARCH%"
+
+powershell -NoProfile -ExecutionPolicy Bypass -Command ^
+    "$version = $env:CB_VERSION;" ^
+    "$root = $env:CB_ROOT.TrimEnd('\');" ^
+    "$bin = Join-Path $root 'bin';" ^
+    "$targetArch = $env:CB_ARCH;" ^
+    "if ($targetArch -eq 'all') { $archs = @('x64', 'ARM64') } else { $archs = @($targetArch) };" ^
+    "$builtCount = 0;" ^
+    "foreach ($arch in $archs) {" ^
+    "    $src = Join-Path $bin ($arch + '\Release');" ^
+    "    if (-not (Test-Path (Join-Path $src 'ClickBrightness.exe'))) {" ^
+    "        Write-Host ('[WARNING] Executable not found in: ' + $src + '. Skipping ' + $arch + '.');" ^
+    "        continue;" ^
+    "    };" ^
+    "    $lowerArch = $arch.ToLowerInvariant();" ^
+    "    $zipPath = Join-Path $bin ('ClickBrightness-' + $version + '-' + $lowerArch + '-portable.zip');" ^
+    "    $staging = Join-Path $bin ('staging-' + $lowerArch);" ^
+    "    if (Test-Path $staging) { Remove-Item $staging -Recurse -Force };" ^
+    "    New-Item -ItemType Directory -Path $staging | Out-Null;" ^
+    "    $excludeExt = @('.pdb', '.lib', '.exp', '.iobj', '.ipdb', '.ilk', '.obj', '.res', '.tlog', '.lastbuildstate', '.zip', '.msi', '.ini', '.log', '.tmp', '.bak');" ^
+    "    Get-ChildItem $src -Recurse | Where-Object {" ^
+    "        -not $_.PSIsContainer -and" ^
+    "        $_.Extension.ToLowerInvariant() -notin $excludeExt -and" ^
+    "        $_.FullName -notlike (Join-Path $src 'lang\*')" ^
+    "    } | ForEach-Object {" ^
+    "        $rel = $_.FullName.Substring($src.Length).TrimStart('\');" ^
+    "        $dest = Join-Path $staging $rel;" ^
+    "        $destDir = Split-Path $dest -Parent;" ^
+    "        if (-not (Test-Path $destDir)) { New-Item -ItemType Directory -Path $destDir -Force | Out-Null };" ^
+    "        Copy-Item $_.FullName -Destination $dest -Force;" ^
+    "    };" ^
+    "    Set-Content -Path (Join-Path $staging 'portable.txt') -Value 'ClickBrightness Portable Mode';" ^
+    "    if (Test-Path (Join-Path $root 'LICENSE')) { Copy-Item (Join-Path $root 'LICENSE') -Destination $staging -Force };" ^
+    "    if (Test-Path (Join-Path $root 'README.md')) { Copy-Item (Join-Path $root 'README.md') -Destination $staging -Force };" ^
+    "    $stagingLang = Join-Path $staging 'lang';" ^
+    "    if (-not (Test-Path $stagingLang)) { New-Item -ItemType Directory -Path $stagingLang | Out-Null };" ^
+    "    Copy-Item (Join-Path $root 'lang\*') -Destination $stagingLang -Force;" ^
+    "    if (Test-Path $zipPath) { Remove-Item $zipPath -Force };" ^
+    "    Write-Host ('Compressing ' + $arch + ' portable zip...');" ^
+    "    Compress-Archive -Path ($staging + '\*') -DestinationPath $zipPath -CompressionLevel Optimal;" ^
+    "    Remove-Item $staging -Recurse -Force;" ^
+    "    $builtCount++;" ^
+    "    Write-Host ('[SUCCESS] Generated: ' + $zipPath);" ^
+    "};" ^
+    "if ($builtCount -eq 0) { Write-Error 'No portable packages were created.'; exit 1 }"
+
+set "ZIP_ERR=%ERRORLEVEL%"
+echo.
+echo ===================================================
+if %ZIP_ERR% equ 0 (
+    echo Portable ZIP creation completed!
+) else (
+    echo [ERROR] Portable ZIP creation failed with exit code %ZIP_ERR%.
+)
+echo ===================================================
+if "%NO_PAUSE%"=="0" pause
+endlocal & exit /b %ZIP_ERR%
