@@ -8,7 +8,7 @@ echo.
 
 cd /d "%~dp0"
 set "VERSION="
-set "ARCH=all"
+set "ARCH=x64"
 set "NO_PAUSE=0"
 
 :: Read version (major.minor.patch) from installer\Package.wxs
