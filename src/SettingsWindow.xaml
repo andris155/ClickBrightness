@@ -50,8 +50,6 @@
                         Grid.Row="1"
                         PaneDisplayMode="Auto"
                         IsPaneToggleButtonVisible="False"
-                        CompactModeThresholdWidth="640"
-                        ExpandedModeThresholdWidth="760"
                         IsBackButtonVisible="Collapsed"
                         IsSettingsVisible="False"
                         OpenPaneLength="210"
@@ -86,9 +84,9 @@
             </NavigationView.FooterMenuItems>
 
             <NavigationView.Content>
-                <ScrollViewer x:Name="SettingsScrollViewer" Padding="24,4,24,16" VerticalScrollBarVisibility="Visible">
+                <ScrollViewer x:Name="SettingsScrollViewer" Padding="24,4,24,0" VerticalScrollBarVisibility="Visible">
                     <Grid HorizontalAlignment="Stretch">
-                    <Grid x:Name="SubmenuContainer" MaxWidth="1000" HorizontalAlignment="Stretch">
+                    <Grid x:Name="SubmenuContainer" MaxWidth="1000" HorizontalAlignment="Stretch" Margin="0,0,0,16">
                         <Grid.ChildrenTransitions>
                             <TransitionCollection>
                                 <EntranceThemeTransition FromVerticalOffset="28"/>
