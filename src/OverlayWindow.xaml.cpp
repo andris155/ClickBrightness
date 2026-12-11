@@ -350,6 +350,20 @@ namespace winrt::ClickBrightness::implementation
             UpdateContent(brightness);
             return;
         }
+        UpdateMultiContentEntries(entries);
+    }
+
+    void OverlayWindow::UpdateMultiContentEntries(const std::vector<BrightnessChangeEntry>& entries)
+    {
+        if (entries.empty())
+        {
+            SingleRowGrid().Visibility(winrt::Microsoft::UI::Xaml::Visibility::Visible);
+            MultiRowsPanel().Visibility(winrt::Microsoft::UI::Xaml::Visibility::Collapsed);
+            m_osdWidthDip = 194;
+            m_osdHeightDip = 47;
+            UpdateContent(m_displayedBrightness);
+            return;
+        }
 
         // Count enabled monitors total
         int enabledTotal = 0;
@@ -740,6 +754,51 @@ namespace winrt::ClickBrightness::implementation
 
         g_TrayIcon.UpdateBrightnessForTarget(targetMonitorId, target);
         g_FlyoutWindow.SetBrightnessForTarget(targetMonitorId, target, false);
+    }
+
+    void OverlayWindow::ShowBatchOsd(const std::vector<std::pair<std::wstring, int>>& targets)
+    {
+        if (targets.empty()) { return; }
+        bool dndSuppressed = (g_Settings.osdSuppressOnDnd && ThemeHelper::IsDoNotDisturbActive());
+        if (dndSuppressed) { return; }
+
+        std::vector<BrightnessChangeEntry> combined;
+        for (const auto& tgt : targets)
+        {
+            auto part = g_MonitorManager.GetChangedMonitorsForTarget(tgt.first, tgt.second);
+            for (auto& entry : part)
+            {
+                bool found = false;
+                for (auto& existing : combined)
+                {
+                    if (_wcsicmp(existing.monitorId.c_str(), entry.monitorId.c_str()) == 0)
+                    {
+                        existing = std::move(entry);
+                        found = true;
+                        break;
+                    }
+                }
+                if (!found)
+                {
+                    combined.push_back(std::move(entry));
+                }
+            }
+        }
+        if (combined.empty()) { return; }
+
+        m_displayedBrightness = combined[0].brightness;
+        UpdateMultiContentEntries(combined);
+        PositionWindow();
+
+        int timeout = g_Settings.overlayTimeoutMs;
+        if (timeout < 200) timeout = 500;
+        m_hideAfterTick = GetTickCount64() + timeout;
+
+        if (m_hwnd)
+        {
+            KillTimer(m_hwnd, IDT_OVERLAY_HIDE);
+            SetTimer(m_hwnd, IDT_OVERLAY_HIDE, timeout, NULL);
+        }
     }
 
     void OverlayWindow::ApplyPendingBrightness()

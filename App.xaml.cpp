@@ -242,9 +242,11 @@ static LRESULT CALLBACK MainWndProc(HWND hwnd, UINT uMsg, WPARAM wParam, LPARAM 
         {
             return 0;
         }
-        g_TrayIcon.UpdateBrightness((int)wParam);
+        ScheduleManager::OnMonitorsReady();
+        int curB = g_MonitorManager.GetCachedBrightness();
+        g_TrayIcon.UpdateBrightness(curB);
         g_TrayIcon.SyncExtraTrayIcons();
-        g_FlyoutWindow.SetBrightness((int)wParam, false);
+        g_FlyoutWindow.SetBrightness(curB, false);
         return 0;
     }
 

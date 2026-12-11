@@ -114,12 +114,20 @@ private:
     std::atomic<int> m_consecutiveFailures;
     ULONGLONG m_lastEnumTick;
 
+    struct PendingTargetWrite {
+        std::wstring targetId; // empty = Main/Sync group
+        int brightness;
+    };
+    bool HasPendingWriteForTargetLocked(const std::wstring& targetId) const;
+    int FindPendingWriteForMonitorLocked(const std::wstring& monitorId, int& outSyncVal) const;
+
     // Async worker thread state
     std::thread m_workerThread;
     std::mutex m_workerMutex;
     std::condition_variable m_workerCv;
-    int m_pendingTargetBrightness;
-    std::wstring m_pendingTargetMonitorId; // empty = Main/Sync group
+    std::vector<PendingTargetWrite> m_pendingWrites;
+    std::wstring m_activeWriteTargetId;
+    int m_activeWriteBrightness{ -9999 };
     bool m_pendingReinit;
     bool m_pendingPowerCheck{ false };
     bool m_stopWorker;

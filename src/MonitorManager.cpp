@@ -663,7 +663,7 @@ static constexpr int kNoPendingBrightness = -9999;
 
 MonitorManager::MonitorManager()
     : m_cachedBrightness(45), m_syncBaseBrightness(45), m_driverAvailable(false), m_displayPoweredOn(true), m_consecutiveFailures(0), m_lastEnumTick(0),
-      m_pendingTargetBrightness(kNoPendingBrightness), m_pendingReinit(false), m_stopWorker(false) {
+      m_pendingReinit(false), m_stopWorker(false) {
 }
 
 MonitorManager::~MonitorManager() {
@@ -681,7 +681,7 @@ void MonitorManager::StopWorkerThread() {
     {
         std::lock_guard<std::mutex> lock(m_workerMutex);
         m_stopWorker = true;
-        m_pendingTargetBrightness = kNoPendingBrightness;
+        m_pendingWrites.clear();
         m_pendingReinit = false;
     }
     m_workerCv.notify_all();
@@ -1019,6 +1019,42 @@ bool MonitorManager::SetBrightness(int brightness, bool async) {
     return SetMonitorBrightnessTarget(L"", brightness, async);
 }
 
+bool MonitorManager::HasPendingWriteForTargetLocked(const std::wstring& targetId) const {
+    for (const auto& pw : m_pendingWrites) {
+        if (_wcsicmp(pw.targetId.c_str(), targetId.c_str()) == 0) {
+            return true;
+        }
+    }
+    return false;
+}
+
+int MonitorManager::FindPendingWriteForMonitorLocked(const std::wstring& monitorId, int& outSyncVal) const {
+    outSyncVal = kNoPendingBrightness;
+    for (auto it = m_pendingWrites.rbegin(); it != m_pendingWrites.rend(); ++it) {
+        if (_wcsicmp(it->targetId.c_str(), monitorId.c_str()) == 0) {
+            return (std::clamp)(it->brightness, 0, 100);
+        }
+        if (it->targetId.empty() && outSyncVal == kNoPendingBrightness) {
+            const auto* cfg = g_Settings.FindMonitorConfig(monitorId);
+            if (!cfg || cfg->controlMode == 0) {
+                outSyncVal = it->brightness;
+            }
+        }
+    }
+    if (m_activeWriteBrightness != kNoPendingBrightness) {
+        if (_wcsicmp(m_activeWriteTargetId.c_str(), monitorId.c_str()) == 0) {
+            return (std::clamp)(m_activeWriteBrightness, 0, 100);
+        }
+        if (m_activeWriteTargetId.empty() && outSyncVal == kNoPendingBrightness) {
+            const auto* cfg = g_Settings.FindMonitorConfig(monitorId);
+            if (!cfg || cfg->controlMode == 0) {
+                outSyncVal = m_activeWriteBrightness;
+            }
+        }
+    }
+    return kNoPendingBrightness;
+}
+
 int MonitorManager::GetMonitorBrightnessById(const std::wstring& monitorId) {
     if (monitorId.empty() || _wcsicmp(monitorId.c_str(), g_Settings.mainMonitorId.c_str()) == 0) {
         return GetCurrentBrightness();
@@ -1026,16 +1062,9 @@ int MonitorManager::GetMonitorBrightnessById(const std::wstring& monitorId) {
     int pendingSyncVal = kNoPendingBrightness;
     {
         std::lock_guard<std::mutex> wlock(m_workerMutex);
-        if (m_pendingTargetBrightness != kNoPendingBrightness) {
-            if (_wcsicmp(m_pendingTargetMonitorId.c_str(), monitorId.c_str()) == 0) {
-                return (std::clamp)(m_pendingTargetBrightness, 0, 100);
-            }
-            if (m_pendingTargetMonitorId.empty()) {
-                const auto* cfg = g_Settings.FindMonitorConfig(monitorId);
-                if (!cfg || cfg->controlMode == 0) {
-                    pendingSyncVal = m_pendingTargetBrightness;
-                }
-            }
+        int directPending = FindPendingWriteForMonitorLocked(monitorId, pendingSyncVal);
+        if (directPending != kNoPendingBrightness) {
+            return directPending;
         }
     }
     if (pendingSyncVal != kNoPendingBrightness) {
@@ -1079,16 +1108,9 @@ int MonitorManager::GetCachedMonitorBrightnessById(const std::wstring& monitorId
     int pendingSyncVal = kNoPendingBrightness;
     {
         std::lock_guard<std::mutex> wlock(m_workerMutex);
-        if (m_pendingTargetBrightness != kNoPendingBrightness) {
-            if (_wcsicmp(m_pendingTargetMonitorId.c_str(), monitorId.c_str()) == 0) {
-                return (std::clamp)(m_pendingTargetBrightness, 0, 100);
-            }
-            if (m_pendingTargetMonitorId.empty()) {
-                const auto* cfg = g_Settings.FindMonitorConfig(monitorId);
-                if (!cfg || cfg->controlMode == 0) {
-                    pendingSyncVal = m_pendingTargetBrightness;
-                }
-            }
+        int directPending = FindPendingWriteForMonitorLocked(monitorId, pendingSyncVal);
+        if (directPending != kNoPendingBrightness) {
+            return directPending;
         }
     }
     if (pendingSyncVal != kNoPendingBrightness) {
@@ -1321,8 +1343,18 @@ bool MonitorManager::SetMonitorBrightnessTarget(const std::wstring& targetMonito
         m_hasPendingWrite = true;
         {
             std::lock_guard<std::mutex> lock(m_workerMutex);
-            m_pendingTargetBrightness = brightness;
-            m_pendingTargetMonitorId = isSyncTarget ? L"" : targetMonitorId;
+            std::wstring normId = isSyncTarget ? L"" : targetMonitorId;
+            bool updated = false;
+            for (auto& pw : m_pendingWrites) {
+                if (_wcsicmp(pw.targetId.c_str(), normId.c_str()) == 0) {
+                    pw.brightness = brightness;
+                    updated = true;
+                    break;
+                }
+            }
+            if (!updated) {
+                m_pendingWrites.push_back({ normId, brightness });
+            }
         }
         m_workerCv.notify_one();
         return true;
@@ -1399,7 +1431,7 @@ void MonitorManager::WorkerLoop() {
         {
             std::unique_lock<std::mutex> lock(m_workerMutex);
             m_workerCv.wait(lock, [this]() {
-                return m_stopWorker || m_pendingTargetBrightness != kNoPendingBrightness || m_pendingReinit || m_pendingPowerCheck;
+                return m_stopWorker || !m_pendingWrites.empty() || m_pendingReinit || m_pendingPowerCheck;
             });
 
             if (m_stopWorker) {
@@ -1416,11 +1448,12 @@ void MonitorManager::WorkerLoop() {
                 doPowerCheck = true;
             }
 
-            if (m_pendingTargetBrightness != kNoPendingBrightness) {
-                targetBrightness = m_pendingTargetBrightness;
-                targetMonitorId = m_pendingTargetMonitorId;
-                m_pendingTargetBrightness = kNoPendingBrightness;
-                m_pendingTargetMonitorId.clear();
+            if (!m_pendingWrites.empty()) {
+                targetBrightness = m_pendingWrites.front().brightness;
+                targetMonitorId = m_pendingWrites.front().targetId;
+                m_pendingWrites.erase(m_pendingWrites.begin());
+                m_activeWriteBrightness = targetBrightness;
+                m_activeWriteTargetId = targetMonitorId;
             }
         }
 
@@ -1549,7 +1582,7 @@ void MonitorManager::WorkerLoop() {
                 // Check if a newer target brightness arrived while writing or worker is stopping
                 {
                     std::lock_guard<std::mutex> lock(m_workerMutex);
-                    if (m_stopWorker || m_pendingTargetBrightness != kNoPendingBrightness || m_pendingReinit) {
+                    if (m_stopWorker || HasPendingWriteForTargetLocked(targetMonitorId) || m_pendingReinit) {
                         // Coalesce: abort remaining old writes to immediately handle new target
                         break;
                     }
@@ -1607,7 +1640,7 @@ void MonitorManager::WorkerLoop() {
                                     Sleep(delayMs);
                                     {
                                         std::lock_guard<std::mutex> lock(m_workerMutex);
-                                        if (m_stopWorker || m_pendingTargetBrightness != kNoPendingBrightness || m_pendingReinit) {
+                                        if (m_stopWorker || HasPendingWriteForTargetLocked(targetMonitorId) || m_pendingReinit) {
                                             break;
                                         }
                                     }
@@ -1701,7 +1734,9 @@ void MonitorManager::WorkerLoop() {
             }
             {
                 std::lock_guard<std::mutex> lock(m_workerMutex);
-                if (m_pendingTargetBrightness == kNoPendingBrightness) {
+                m_activeWriteBrightness = kNoPendingBrightness;
+                m_activeWriteTargetId.clear();
+                if (m_pendingWrites.empty()) {
                     m_hasPendingWrite = false;
                 }
             }
@@ -1750,7 +1785,7 @@ void MonitorManager::OnDisplayChanged() {
 void MonitorManager::OnPowerSuspend() {
     {
         std::lock_guard<std::mutex> lock(m_workerMutex);
-        m_pendingTargetBrightness = kNoPendingBrightness;
+        m_pendingWrites.clear();
         m_pendingReinit = false;
     }
     std::lock_guard<std::mutex> lock(m_mutex);
@@ -1774,7 +1809,7 @@ void MonitorManager::OnPowerResume() {
 void MonitorManager::OnDisplayPowerOff() {
     m_displayPoweredOn = false;
     std::lock_guard<std::mutex> lock(m_workerMutex);
-    m_pendingTargetBrightness = kNoPendingBrightness;
+    m_pendingWrites.clear();
 }
 
 void MonitorManager::OnDisplayPowerOn() {

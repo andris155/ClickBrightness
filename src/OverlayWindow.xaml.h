@@ -3,6 +3,8 @@
 #include "OverlayWindow.g.h"
 #include "OverlayWindow.xaml.g.h"
 #include "MonitorManager.h"
+#include <utility>
+#include <vector>
 #include <winrt/Microsoft.UI.Windowing.h>
 #include <winrt/Microsoft.UI.Composition.SystemBackdrops.h>
 
@@ -19,10 +21,12 @@ namespace winrt::ClickBrightness::implementation
         void TriggerBrightnessDeltaForTarget(const std::wstring& targetMonitorId, int delta, bool showOsd = true);
         void TriggerTrayWheelForTarget(const std::wstring& targetMonitorId, int delta);
         void TriggerBrightnessSetForTarget(const std::wstring& targetMonitorId, int target, bool showOsd = true);
+        void ShowBatchOsd(const std::vector<std::pair<std::wstring, int>>& targets);
         void ApplyPendingBrightness();
         bool HasPendingChange() const { return m_hasPendingChange; }
         void UpdateContent(int brightness);
         void UpdateMultiContent(const std::wstring& targetMonitorId, int brightness);
+        void UpdateMultiContentEntries(const std::vector<BrightnessChangeEntry>& entries);
         void UpdateTheme();
         void ResetGraphics();
         void RefreshOnDisplayChange();

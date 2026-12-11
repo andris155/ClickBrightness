@@ -77,6 +77,16 @@ void OverlayWindow::TriggerBrightnessSetForTarget(const std::wstring& targetMoni
     }
 }
 
+void OverlayWindow::ShowBatchOsd(const std::vector<std::pair<std::wstring, int>>& targets)
+{
+    if (targets.empty()) return;
+    auto p = GetImpl();
+    if (p)
+    {
+        p->ShowBatchOsd(targets);
+    }
+}
+
 void OverlayWindow::ApplyPendingBrightness()
 {
     if (s_overlayWindow)

@@ -1,6 +1,8 @@
 #pragma once
 #include <windows.h>
 #include <string>
+#include <utility>
+#include <vector>
 
 class OverlayWindow
 {
@@ -15,6 +17,7 @@ public:
     void TriggerBrightnessDeltaForTarget(const std::wstring& targetMonitorId, int delta, bool showOsd = true);
     void TriggerTrayWheelForTarget(const std::wstring& targetMonitorId, int delta);
     void TriggerBrightnessSetForTarget(const std::wstring& targetMonitorId, int target, bool showOsd = true);
+    void ShowBatchOsd(const std::vector<std::pair<std::wstring, int>>& targets);
     void ApplyPendingBrightness();
     bool HasPendingChange() const;
     void OnThemeChanged();

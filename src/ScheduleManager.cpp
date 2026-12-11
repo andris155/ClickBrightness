@@ -8,6 +8,8 @@
 #include "TrayIcon.h"
 #include "resource.h"
 #include <map>
+#include <utility>
+#include <vector>
 #include <algorithm>
 
 namespace ScheduleManager {
@@ -45,6 +47,7 @@ static bool s_hasAcDcOverride = false;
 static bool s_acDcOverride = false;
 static bool s_hasEnergySaverOverride = false;
 static bool s_energySaverOverride = false;
+static bool s_initialMonitorsEvaluated = false;
 
 static bool IsOnBatteryOnly() {
     if (s_hasAcDcOverride) return s_acDcOverride;
@@ -70,28 +73,36 @@ static bool IsEnergySaverEnabled() {
     return false;
 }
 
-static void ApplyTargetBrightness(const std::wstring& targetId, int targetB, bool showOsdFlag, bool isMainTarget) {
+static void ApplyTargetBrightness(const std::wstring& targetId, int targetB, bool showOsdFlag, bool isMainTarget,
+                                  std::vector<std::pair<std::wstring, int>>* outOsdTargets = nullptr) {
     int minB = 0, maxB = 100;
     g_MonitorManager.GetTargetBounds(targetId, minB, maxB);
     targetB = (std::clamp)(targetB, minB, maxB);
 
     int currentB = g_MonitorManager.GetTargetControlBrightness(targetId);
     bool showOsd = showOsdFlag && (currentB != targetB);
-    if (showOsd) {
-        g_OverlayWindow.TriggerBrightnessSetForTarget(targetId, targetB, true);
+
+    g_MonitorManager.SetMonitorBrightnessTarget(targetId, targetB, true);
+    if (isMainTarget) {
+        g_TrayIcon.UpdateBrightness(targetB);
+        g_FlyoutWindow.SetBrightness(targetB, false);
     } else {
-        g_MonitorManager.SetMonitorBrightnessTarget(targetId, targetB, true);
-        if (isMainTarget) {
-            g_TrayIcon.UpdateBrightness(targetB);
-            g_FlyoutWindow.SetBrightness(targetB, false);
+        g_TrayIcon.UpdateBrightnessForTarget(targetId, targetB);
+        g_FlyoutWindow.SetBrightnessForTarget(targetId, targetB, false);
+    }
+
+    if (showOsd) {
+        if (outOsdTargets) {
+            outOsdTargets->emplace_back(targetId, targetB);
         } else {
-            g_TrayIcon.UpdateBrightnessForTarget(targetId, targetB);
+            g_OverlayWindow.ShowBatchOsd({ { targetId, targetB } });
         }
     }
 }
 
 void Init(HWND hWnd) {
     s_hWnd = hWnd;
+    s_initialMonitorsEvaluated = false;
     if (s_hWnd) {
         SetTimer(s_hWnd, IDT_SCHEDULE_TICK, 15000, NULL);
     }
@@ -106,8 +117,20 @@ void Uninit() {
         KillTimer(s_hWnd, IDT_SCHEDULE_EXACT);
         s_hWnd = NULL;
     }
+    s_initialMonitorsEvaluated = false;
     s_lastEvaluatedStates.clear();
     s_powerStates.clear();
+}
+
+void OnMonitorsReady() {
+    if (s_initialMonitorsEvaluated) return;
+    if (!g_MonitorManager.IsDriverAvailable() || !g_MonitorManager.IsDisplayPoweredOn() ||
+        g_MonitorManager.IsSessionLocked() || g_MonitorManager.IsRemoteSession()) {
+        return;
+    }
+    s_initialMonitorsEvaluated = true;
+    Refresh();
+    CheckPowerRules(false, true);
 }
 
 TodaySunInfo GetTodaySunInfo(double lat, double lon, int sunriseOffset, int sunsetOffset) {
@@ -330,11 +353,13 @@ void Tick() {
         g_MonitorManager.IsSessionLocked() || g_MonitorManager.IsRemoteSession()) {
         return;
     }
+    s_initialMonitorsEvaluated = true;
 
     ProcessGradualTransitions();
 
     SYSTEMTIME st;
     GetLocalTime(&st);
+    std::vector<std::pair<std::wstring, int>> osdTargets;
 
     // 1. Main Display / Sync Group
     if (!g_Settings.mainMonitorId.empty()) {
@@ -372,13 +397,7 @@ void Tick() {
                     } else {
                         s_gradualTransitions.erase(L"__SYNC__");
                         bool showOsd = mainCfg.scheduleShowOsd && (currentB != targetB);
-                        if (showOsd) {
-                            g_OverlayWindow.TriggerBrightnessSetForTarget(L"", targetB, true);
-                        } else {
-                            g_MonitorManager.SetMonitorBrightnessTarget(L"", targetB, true);
-                            g_TrayIcon.UpdateBrightness(targetB);
-                            g_FlyoutWindow.SetBrightness(targetB, false);
-                        }
+                        ApplyTargetBrightness(L"", targetB, showOsd, true, &osdTargets);
                     }
                 }
                 s_lastEvaluatedStates[L"__SYNC__"] = desired;
@@ -396,7 +415,7 @@ void Tick() {
                         ? (solarState == 1 ? mainCfg.scheduleEnergySaverBrightness : mainCfg.scheduleEnergySaverNightBrightness)
                         : (solarState == 1 ? mainCfg.scheduleBatteryBrightness : mainCfg.scheduleBatteryNightBrightness);
                     bool showOsd = govEnergy ? mainCfg.scheduleEnergySaverShowOsd : mainCfg.scheduleBatteryShowOsd;
-                    ApplyTargetBrightness(L"", targetB, showOsd, true);
+                    ApplyTargetBrightness(L"", targetB, showOsd, true, &osdTargets);
                 }
             }
         }
@@ -445,12 +464,7 @@ void Tick() {
                     } else {
                         s_gradualTransitions.erase(mon.id);
                         bool showOsd = cfg->scheduleShowOsd && (currentB != targetB);
-                        if (showOsd) {
-                            g_OverlayWindow.TriggerBrightnessSetForTarget(mon.id, targetB, true);
-                        } else {
-                            g_MonitorManager.SetMonitorBrightnessTarget(mon.id, targetB, true);
-                            g_TrayIcon.UpdateBrightnessForTarget(mon.id, targetB);
-                        }
+                        ApplyTargetBrightness(mon.id, targetB, showOsd, false, &osdTargets);
                     }
                 }
                 s_lastEvaluatedStates[mon.id] = desired;
@@ -468,10 +482,14 @@ void Tick() {
                         ? (solarState == 1 ? cfg->scheduleEnergySaverBrightness : cfg->scheduleEnergySaverNightBrightness)
                         : (solarState == 1 ? cfg->scheduleBatteryBrightness : cfg->scheduleBatteryNightBrightness);
                     bool showOsd = govEnergy ? cfg->scheduleEnergySaverShowOsd : cfg->scheduleBatteryShowOsd;
-                    ApplyTargetBrightness(mon.id, targetB, showOsd, false);
+                    ApplyTargetBrightness(mon.id, targetB, showOsd, false, &osdTargets);
                 }
             }
         }
+    }
+
+    if (!osdTargets.empty()) {
+        g_OverlayWindow.ShowBatchOsd(osdTargets);
     }
 }
 
@@ -540,7 +558,8 @@ static int ResolveRestoreBrightness(const MonitorControlConfig& cfg, int restore
 }
 
 static void CheckPowerRulesForTarget(const std::wstring& targetId, const std::wstring& stateKey, const MonitorControlConfig& cfg,
-                                     bool onBattery, bool energySaver, bool triggeredByToggleChange, bool allowOsd, bool isMainTarget) {
+                                     bool onBattery, bool energySaver, bool triggeredByToggleChange, bool allowOsd, bool isMainTarget,
+                                     std::vector<std::pair<std::wstring, int>>& osdTargets) {
     PowerRuleState& st = s_powerStates[stateKey];
 
     bool batteryActive = cfg.scheduleBatteryEnabled && onBattery;
@@ -587,12 +606,12 @@ static void CheckPowerRulesForTarget(const std::wstring& targetId, const std::ws
     }
 
     if (energyJustActivated) {
-        ApplyTargetBrightness(targetId, energyTargetB, showEnergyOsd, isMainTarget);
+        ApplyTargetBrightness(targetId, energyTargetB, showEnergyOsd, isMainTarget, &osdTargets);
         return;
     }
     if (batteryJustActivated) {
         if (!energyActive) {
-            ApplyTargetBrightness(targetId, batteryTargetB, showBatteryOsd, isMainTarget);
+            ApplyTargetBrightness(targetId, batteryTargetB, showBatteryOsd, isMainTarget, &osdTargets);
         }
         return;
     }
@@ -601,7 +620,7 @@ static void CheckPowerRulesForTarget(const std::wstring& targetId, const std::ws
     if (triggeredByToggleChange && (energyActive || batteryActive)) {
         int targetB = energyActive ? energyTargetB : batteryTargetB;
         bool useOsd = energyActive ? showEnergyOsd : showBatteryOsd;
-        ApplyTargetBrightness(targetId, targetB, useOsd, isMainTarget);
+        ApplyTargetBrightness(targetId, targetB, useOsd, isMainTarget, &osdTargets);
         return;
     }
 
@@ -620,11 +639,11 @@ static void CheckPowerRulesForTarget(const std::wstring& targetId, const std::ws
         if (batteryActive) {
             // Battery rule is still active: keep battery brightness (unless battery was also released)
             if (!batteryReleased) {
-                ApplyTargetBrightness(targetId, batteryTargetB, showEnergyOsd, isMainTarget);
+                ApplyTargetBrightness(targetId, batteryTargetB, showEnergyOsd, isMainTarget, &osdTargets);
                 return;
             }
         } else {
-            ApplyTargetBrightness(targetId, restoredB, showEnergyOsd, isMainTarget);
+            ApplyTargetBrightness(targetId, restoredB, showEnergyOsd, isMainTarget, &osdTargets);
         }
     }
 
@@ -641,7 +660,7 @@ static void CheckPowerRulesForTarget(const std::wstring& targetId, const std::ws
         st.preBatteryBrightness = -1;
 
         if (!energyActive) {
-            ApplyTargetBrightness(targetId, restoredB, showBatteryOsd, isMainTarget);
+            ApplyTargetBrightness(targetId, restoredB, showBatteryOsd, isMainTarget, &osdTargets);
         }
     }
 }
@@ -654,10 +673,11 @@ void CheckPowerRules(bool triggeredByToggleChange, bool allowOsd) {
 
     bool onBattery = IsOnBatteryOnly();
     bool energySaver = IsEnergySaverEnabled();
+    std::vector<std::pair<std::wstring, int>> osdTargets;
 
     if (!g_Settings.mainMonitorId.empty()) {
         const auto mainCfg = g_Settings.GetEffectiveMonitorConfig(g_Settings.mainMonitorId);
-        CheckPowerRulesForTarget(L"", L"__SYNC__", mainCfg, onBattery, energySaver, triggeredByToggleChange, allowOsd, true);
+        CheckPowerRulesForTarget(L"", L"__SYNC__", mainCfg, onBattery, energySaver, triggeredByToggleChange, allowOsd, true, osdTargets);
     }
 
     for (const auto& mon : g_MonitorManager.GetMonitors()) {
@@ -669,7 +689,11 @@ void CheckPowerRules(bool triggeredByToggleChange, bool allowOsd) {
             s_powerStates.erase(mon.id);
             continue;
         }
-        CheckPowerRulesForTarget(mon.id, mon.id, *cfg, onBattery, energySaver, triggeredByToggleChange, allowOsd, false);
+        CheckPowerRulesForTarget(mon.id, mon.id, *cfg, onBattery, energySaver, triggeredByToggleChange, allowOsd, false, osdTargets);
+    }
+
+    if (!osdTargets.empty()) {
+        g_OverlayWindow.ShowBatchOsd(osdTargets);
     }
 }
 

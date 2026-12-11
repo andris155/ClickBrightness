@@ -893,6 +893,14 @@ bool TrayIcon::UpdateBrightnessForTarget(const std::wstring& targetMonitorId, in
             return UpdateExtraSlotIcon(slot, brightness);
         }
     }
+    // If slot hasn't been created yet (e.g., schedule ran before initial SyncExtraTrayIcons),
+    // sync extra tray icons now and retry.
+    SyncExtraTrayIcons();
+    for (auto& slot : m_extraSlots) {
+        if (_wcsicmp(slot.monitorId.c_str(), targetMonitorId.c_str()) == 0 && slot.created) {
+            return UpdateExtraSlotIcon(slot, brightness);
+        }
+    }
     return false;
 }
 

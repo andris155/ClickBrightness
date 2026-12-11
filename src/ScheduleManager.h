@@ -9,6 +9,7 @@ namespace ScheduleManager {
 
 void Init(HWND hWnd);
 void Uninit();
+void OnMonitorsReady();
 void Tick();
 void Refresh();
 void CheckPowerRules(bool triggeredByToggleChange = false, bool allowOsd = true);
