@@ -168,7 +168,8 @@ echo "%OUTPUT_EXE%"
 echo ===================================================
 
 :: Check if launched from Explorer (interactive double-click)
-echo "!cmdcmdline!" | findstr /i /c:"/c" >nul
+set "CMDLINE_SAFE=!cmdcmdline:"=!"
+echo "!CMDLINE_SAFE!" | findstr /i /c:"/c" >nul
 if %ERRORLEVEL% equ 0 if "%NO_PAUSE%"=="0" (
     echo.
     pause
