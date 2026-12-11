@@ -199,6 +199,14 @@ struct AppSettings {
     // Display Language ("default" = Windows display language, or "en-US", etc.)
     std::wstring language = L"default";
 
+    // Settings Window Placement
+    bool settingsWindowHasPlacement = false;
+    int settingsWindowX = 0;
+    int settingsWindowY = 0;
+    int settingsWindowWidth = 0;
+    int settingsWindowHeight = 0;
+    bool settingsWindowMaximized = false;
+
     // Multi-Monitor Sync & Separate Configuration
     std::wstring mainMonitorId;
     bool syncExternalWithLaptopFnKeys = false; // Default: OFF

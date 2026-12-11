@@ -17,58 +17,40 @@
             <RowDefinition Height="*"/>
         </Grid.RowDefinitions>
 
-        <!-- Custom Title Bar -->
-        <Grid x:Name="AppTitleBar" Grid.Row="0" Height="48" Background="Transparent">
-            <Grid.ColumnDefinitions>
-                <ColumnDefinition Width="Auto"/>
-                <ColumnDefinition Width="*"/>
-                <ColumnDefinition Width="144"/>
-            </Grid.ColumnDefinitions>
-
-            <!-- Left Back Button + Nav Toggle + App Title & Icon -->
-            <StackPanel x:Name="TitleBarLeftPanel" Grid.Column="0" Orientation="Horizontal" VerticalAlignment="Center" Spacing="4" Padding="6,0,12,0">
-                <Button x:Name="TitleBarBackButton"
-                        Style="{StaticResource TitleBarBackButtonStyle}"
-                        Width="40" Height="38"
-                        Margin="0"
-                        IsEnabled="False"
-                        Visibility="Collapsed"
-                        VerticalAlignment="Center"
-                        ToolTipService.ToolTip="Back"/>
-                <Button x:Name="TitleBarNavToggleButton"
-                        Style="{StaticResource TitleBarPaneToggleButtonStyle}"
-                        Width="40" Height="38"
-                        Margin="0"
-                        VerticalAlignment="Center"
-                        ToolTipService.ToolTip="Toggle navigation"/>
-                <StackPanel Orientation="Horizontal" VerticalAlignment="Center" Spacing="14.5" Margin="0.5,-1,0,1" IsHitTestVisible="False">
-                    <Image x:Name="AppTitleBarIcon" Width="16" Height="16" VerticalAlignment="Center"/>
-                    <TextBlock x:Name="AppTitleBarText" Text="ClickBrightness" FontSize="12" FontWeight="Normal" VerticalAlignment="Center" Margin="0,-1.5,0,0"/>
-                </StackPanel>
-            </StackPanel>
-
-            <!-- Search Box -->
-            <AutoSuggestBox x:Name="SettingsSearchBox"
-                            Grid.Column="1"
-                            MinWidth="120"
-                            MaxWidth="320"
-                            HorizontalAlignment="Stretch"
-                            VerticalAlignment="Center"
-                            Margin="0,0,12,0"
-                            PlaceholderText="Search settings"
-                            QueryIcon="Find">
-                <AutoSuggestBox.KeyboardAccelerators>
-                    <KeyboardAccelerator x:Name="SettingsSearchCtrlFAccelerator" Key="F" Modifiers="Control"/>
-                </AutoSuggestBox.KeyboardAccelerators>
-            </AutoSuggestBox>
-        </Grid>
+        <!-- WinUI 3 TitleBar -->
+        <TitleBar x:Name="AppTitleBar"
+                  Grid.Row="0"
+                  Title="ClickBrightness"
+                  IsBackButtonVisible="False"
+                  IsBackButtonEnabled="False"
+                  IsPaneToggleButtonVisible="True">
+            <TitleBar.Resources>
+                <HorizontalAlignment x:Key="TitleBarContentHorizontalAlignment">Stretch</HorizontalAlignment>
+            </TitleBar.Resources>
+            <TitleBar.IconSource>
+                <ImageIconSource x:Name="AppTitleBarIconSource"/>
+            </TitleBar.IconSource>
+            <TitleBar.Content>
+                <AutoSuggestBox x:Name="SettingsSearchBox"
+                                MaxWidth="540"
+								MinWidth="230"
+                                HorizontalAlignment="Stretch"
+                                VerticalAlignment="Center"
+                                PlaceholderText="Search..."
+                                QueryIcon="Find">
+                    <AutoSuggestBox.KeyboardAccelerators>
+                        <KeyboardAccelerator x:Name="SettingsSearchCtrlFAccelerator" Key="F" Modifiers="Control"/>
+                    </AutoSuggestBox.KeyboardAccelerators>
+                </AutoSuggestBox>
+            </TitleBar.Content>
+        </TitleBar>
 
         <!-- Modern Fluent Navigation with Submenus -->
         <NavigationView x:Name="NavView"
                         Grid.Row="1"
                         PaneDisplayMode="Auto"
                         IsPaneToggleButtonVisible="False"
-                        CompactModeThresholdWidth="560"
+                        CompactModeThresholdWidth="640"
                         ExpandedModeThresholdWidth="760"
                         IsBackButtonVisible="Collapsed"
                         IsSettingsVisible="False"
@@ -105,7 +87,8 @@
 
             <NavigationView.Content>
                 <ScrollViewer x:Name="SettingsScrollViewer" Padding="24,4,24,16" VerticalScrollBarVisibility="Visible">
-                    <Grid x:Name="SubmenuContainer" HorizontalAlignment="Stretch">
+                    <Grid HorizontalAlignment="Stretch">
+                    <Grid x:Name="SubmenuContainer" MaxWidth="1000" HorizontalAlignment="Stretch">
                         <Grid.ChildrenTransitions>
                             <TransitionCollection>
                                 <EntranceThemeTransition FromVerticalOffset="28"/>
@@ -3124,6 +3107,7 @@
 
                         </StackPanel>
 
+                    </Grid>
                     </Grid>
                 </ScrollViewer>
             </NavigationView.Content>

@@ -261,7 +261,6 @@ std::vector<LocalizationManager::LanguageItem> LocalizationManager::GetAvailable
 void LocalizationManager::LoadBuiltInDefaults() {
     m_fallbackStrings = {
         { L"AppTitle", L"ClickBrightness" },
-        { L"Tip_ToggleNavigation", L"Toggle navigation" },
         { L"Nav_General", L"General" },
         { L"Nav_Monitors", L"Monitors" },
         { L"Nav_Timings", L"Timings & Global" },

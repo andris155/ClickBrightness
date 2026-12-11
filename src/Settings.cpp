@@ -317,6 +317,12 @@ void AppSettings::Load() {
     if (flyoutButtonDelayMs < 100 || flyoutButtonDelayMs > 3000) flyoutButtonDelayMs = 500;
 
     cachedBrightness = (std::clamp)(iniFile.GetInt(L"State", L"Brightness", 45), 0, 100);
+    settingsWindowHasPlacement = (iniFile.GetInt(L"State", L"SettingsWindowHasPlacement", 0) != 0);
+    settingsWindowX = iniFile.GetInt(L"State", L"SettingsWindowX", 0);
+    settingsWindowY = iniFile.GetInt(L"State", L"SettingsWindowY", 0);
+    settingsWindowWidth = iniFile.GetInt(L"State", L"SettingsWindowWidth", 0);
+    settingsWindowHeight = iniFile.GetInt(L"State", L"SettingsWindowHeight", 0);
+    settingsWindowMaximized = (iniFile.GetInt(L"State", L"SettingsWindowMaximized", 0) != 0);
 
     simulateMonitorsCount = (std::clamp)(iniFile.GetInt(L"Debug", L"SimulateMonitors", 0), 0, 16);
     static int s_iniForcedSimCount = 0;
@@ -609,6 +615,12 @@ void AppSettings::Save() const {
 
     addSec(L"State");
     addLine(L"Brightness", std::to_wstring(cachedBrightness));
+    addLine(L"SettingsWindowHasPlacement", settingsWindowHasPlacement ? L"1" : L"0");
+    addLine(L"SettingsWindowX", std::to_wstring(settingsWindowX));
+    addLine(L"SettingsWindowY", std::to_wstring(settingsWindowY));
+    addLine(L"SettingsWindowWidth", std::to_wstring(settingsWindowWidth));
+    addLine(L"SettingsWindowHeight", std::to_wstring(settingsWindowHeight));
+    addLine(L"SettingsWindowMaximized", settingsWindowMaximized ? L"1" : L"0");
 
     for (const auto& kv : monitorConfigs) {
         const std::wstring sec = L"Monitor_" + kv.first;
