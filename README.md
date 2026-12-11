@@ -26,7 +26,7 @@
 
 ## Overview
 
-**ClickBrightness** is a native Windows 11 utility designed to effortlessly control the hardware brightness of external monitors using the VESA **DDC/CI** (Display Data Channel / Command Interface) protocol and built-in laptop/tablet displays via **WMI** (Windows Management Instrumentation).
+**ClickBrightness** is a native Windows 11 utility designed to effortlessly control the hardware brightness of external monitors using the VESA **DDC/CI** (Display Data Channel / Command Interface) protocol.
 
 Unlike traditional software dimmers that merely draw a semi-transparent dark overlay on your screen, ClickBrightness communicates directly with your monitor's internal hardware controller over I2C, adjusting the actual backlight level for genuine power savings, reduced eye strain, and preserved color accuracy and contrast.
 
@@ -61,15 +61,11 @@ Built with **C++/WinRT** and **WinUI 3** (Windows App SDK), ClickBrightness feat
 
 ## Features
 
-### 🖥️ Real Hardware Brightness Control (DDC/CI & WMI)
-- **External & Internal Displays**: Communicates directly with external monitors via VESA DDC/CI (including a low-level VCP `0x10` fallback/force mode) and built-in laptop/tablet panels via WMI (with automatic WMI/DDC deduplication and optional laptop Fn-key sync).
-- **Flexible Multi-Monitor Support**: Control monitors together in **Sync** mode (with optional Sync Overscroll) or independently in **Separate** mode, with **Main Display** selection and per-monitor **Min / Max brightness clamping**.
-- **Smart State & Session Awareness**: Detects switched-off/sleeping monitors with optional control suppression, automatically disables controls and schedules during **Remote Desktop (RDP)** sessions and session locks, and recovers cleanly from GPU driver resets and display hotplug events.
-- **Responsive Caching**: High-performance asynchronous background communication with debouncing and hardware-stable monitor IDs ensures smooth slider movement even on slow-to-respond displays.
-
-### ⏰ Per-Monitor Schedules & Power Rules
-- **Brightness Scheduling**: Configure per-monitor brightness schedules using fixed times or automatic **Sunrise / Sunset** mode (with polar day/night handling) and optional Schedule OSD notifications.
-- **Battery & Energy Saver Rules**: Automatically adjust per-monitor brightness when switching between **AC power**, **DC/battery**, and **Windows Energy Saver**, including **Sunrise / Sunset** mode with separate day/night target brightness levels.
+### 🖥️ Real Hardware DDC/CI Backlight Control
+- Communicates directly with external monitors via VESA DDC/CI.
+- Supports **multi-monitor setups**: control all displays simultaneously or pick individual monitors.
+- High-performance asynchronous background communication with debouncing to prevent monitor controller overload.
+- Brightness caching ensures responsive slider movement even on slow-to-respond displays.
 
 ### 🔔 Modern Windows 11 Fluent UI
 - **WinUI 3 Interface**: Native Windows 11 controls, typography, and layout.
@@ -78,19 +74,21 @@ Built with **C++/WinRT** and **WinUI 3** (Windows App SDK), ClickBrightness feat
 - **Accent Color Customization**: Use your Windows system accent color or define custom accent colors with the built-in color picker.
 
 ### 📌 Smart System Tray Integration
-- **Dynamic Brightness Indicator & Custom Icons**: Shows current brightness percentage directly on the tray icon in real time, with custom tray icon presets, a Windows icon picker, and customizable icon percentage colors.
+- **Dynamic Brightness Indicator**: Shows current brightness percentage directly on the tray icon in real time.
 - **Customizable Font & Placement**: Adjust font family, font size (1-2 digits and 100%), and vertical pixel offset (DPI-scaled).
-- **Quick Controls & Submenu**: Scroll your mouse wheel over the tray icon, middle-click to jump to a predefined brightness level (e.g. 50%), or use the **Brightness** tray submenu (with `"Brightness: <percentage>%"` tooltip on single-monitor setups).
+- **Mouse Wheel Adjustment**: Scroll your mouse wheel directly over the tray icon to increase or decrease brightness with custom step increments.
+- **Middle-Click Quick Action**: Middle-click the tray icon to instantly jump to a predefined brightness level (e.g. 50%).
 
 ### 🎚️ Quick Flyout Slider
-- Left-click the tray icon to open a sleek single-monitor or multi-monitor quick flyout.
-- High-precision slider(s) with step buttons and quick preset buttons (0%, 25%, 50%, 75%, 100%).
-- Full mouse wheel support over the flyout card and optional keyboard navigation (disabled by default).
+- Left-click the tray icon to open a sleek quick flyout.
+- High-precision slider with step buttons and quick preset buttons (0%, 25%, 50%, 75%, 100%).
+- Full mouse wheel support over the flyout card.
 
 ### 🌟 Windows 11 On-Screen Display (OSD)
-- Beautiful floating OSD banner with smooth show/disappear animations (can be toggled via **Show OSD Animation**).
-- Displays the current brightness level with a dynamic sun glyph and configurable timeout.
-- Can be toggled on or off independently for hotkeys, mouse wheel scrolling, middle-click actions, and schedules, with an option to suppress OSD during **Windows Do Not Disturb / Focus Assist**.
+- Beautiful floating OSD banner with smooth fade-in / fade-out animations.
+- Displays the current brightness level with a dynamic sun glyph.
+- Configurable display timeout.
+- Can be toggled on or off independently for hotkeys, mouse wheel scrolling, and middle-click actions.
 
 ### ⌨️ Global Hotkeys & Presets
 - **Brightness Stepping**: Increase / decrease brightness from anywhere (defaults: `F14` / `F13`).
@@ -177,8 +175,6 @@ ClickBrightness features a fast, low-overhead CLI with single-instance Inter-Pro
 | `--monitors` | `-m` | List all detected DDC/CI physical displays, friendly names, and ranges. |
 | `--flyout` | `-f` | Open the Windows 11 brightness slider flyout popup near the tray. |
 | `--settings` | `-s` | Open or bring the Settings window to the front. |
-| `--sim-ac` | — | Simulate AC power mode (for battery brightness testing). |
-| `--sim-dc` | `--sim-battery` | Simulate DC/battery mode (for battery brightness testing). |
 | `--exit` | `-e` | Cleanly terminate the running background application. |
 | `--help` | `-h`, `/?` | Display command-line usage and examples. |
 
@@ -186,8 +182,6 @@ ClickBrightness features a fast, low-overhead CLI with single-instance Inter-Pro
 
 | Option | Description |
 | :--- | :--- |
-| `--monitor <target>` | Target a specific display by index (`1..N`), ID, name, or `sync`. |
-| `--all`, `-a` | Apply adjustment to Main/Sync and all Separate displays. |
 | `--osd` | Display the on-screen brightness banner during adjustment (default). |
 | `--no-osd` | Suppress the on-screen display banner (silent hardware adjustment). |
 
@@ -197,26 +191,23 @@ ClickBrightness features a fast, low-overhead CLI with single-instance Inter-Pro
 :: Set brightness to 75%
 ClickBrightness.exe --set 75
 
-:: Silent brightness change on monitor 2 without showing the OSD overlay
-ClickBrightness.exe --monitor 2 --set 40 --no-osd
+:: Silent brightness change without showing the OSD overlay
+ClickBrightness.exe --set 30 --no-osd
 
-:: Increase brightness by 10% on a monitor matching "ASUS"
-ClickBrightness.exe --monitor "ASUS" --up 10
-
-:: Set all Main/Sync and Separate displays to 50%
-ClickBrightness.exe --all --set 50
+:: Increase brightness by 10%
+ClickBrightness.exe --up 10
 
 :: Toggle between configured day/night presets
 ClickBrightness.exe --toggle
 
-:: Query current brightness on monitor 2
-ClickBrightness.exe --get --monitor 2
+:: Query current brightness
+ClickBrightness.exe --get
 
-:: List all connected displays
+:: List all connected DDC/CI displays
 ClickBrightness.exe --monitors
 
-:: Open flyout slider for monitor 2
-ClickBrightness.exe --flyout --monitor 2
+:: Open flyout slider
+ClickBrightness.exe --flyout
 ```
 
 ---
