@@ -452,6 +452,14 @@ void AppSettings::Load() {
         cfg.scheduleSunriseOffset = (std::clamp)(iniFile.GetInt(sec, L"ScheduleSunriseOffset", 0), -180, 180);
         cfg.scheduleSunsetOffset = (std::clamp)(iniFile.GetInt(sec, L"ScheduleSunsetOffset", 0), -180, 180);
         cfg.scheduleShowOsd = (iniFile.GetInt(sec, L"ScheduleShowOsd", 1) != 0);
+        cfg.scheduleMoreEnabled = (iniFile.GetInt(sec, L"ScheduleMoreEnabled", 0) != 0);
+        cfg.scheduleMoreCount = (std::clamp)(iniFile.GetInt(sec, L"ScheduleMoreCount", 1), 1, 10);
+        for (int i = 0; i < 10; ++i) {
+            std::wstring prefix = L"ScheduleExtra" + std::to_wstring(i + 1);
+            cfg.scheduleExtraSlots[i].hour = (std::clamp)(iniFile.GetInt(sec, (prefix + L"Hour").c_str(), 12), 0, 23);
+            cfg.scheduleExtraSlots[i].minute = (std::clamp)(iniFile.GetInt(sec, (prefix + L"Minute").c_str(), 0), 0, 59);
+            cfg.scheduleExtraSlots[i].brightness = (std::clamp)(iniFile.GetInt(sec, (prefix + L"Brightness").c_str(), 50), 0, 100);
+        }
         cfg.scheduleBatteryEnabled = (iniFile.GetInt(sec, L"ScheduleBatteryEnabled", 0) != 0);
         cfg.scheduleBatteryShowOsd = (iniFile.GetInt(sec, L"ScheduleBatteryShowOsd", 1) != 0);
         cfg.scheduleBatteryBrightness = (std::clamp)(iniFile.GetInt(sec, L"ScheduleBatteryBrightness", 30), 0, 100);
@@ -696,6 +704,14 @@ void AppSettings::Save() const {
         addLine(L"ScheduleSunriseOffset", std::to_wstring(cfg.scheduleSunriseOffset));
         addLine(L"ScheduleSunsetOffset", std::to_wstring(cfg.scheduleSunsetOffset));
         addLine(L"ScheduleShowOsd", cfg.scheduleShowOsd ? L"1" : L"0");
+        addLine(L"ScheduleMoreEnabled", cfg.scheduleMoreEnabled ? L"1" : L"0");
+        addLine(L"ScheduleMoreCount", std::to_wstring((std::clamp)(cfg.scheduleMoreCount, 1, 10)));
+        for (int i = 0; i < 10; ++i) {
+            std::wstring prefix = L"ScheduleExtra" + std::to_wstring(i + 1);
+            addLine((prefix + L"Hour").c_str(), std::to_wstring(cfg.scheduleExtraSlots[i].hour));
+            addLine((prefix + L"Minute").c_str(), std::to_wstring(cfg.scheduleExtraSlots[i].minute));
+            addLine((prefix + L"Brightness").c_str(), std::to_wstring(cfg.scheduleExtraSlots[i].brightness));
+        }
         addLine(L"ScheduleBatteryEnabled", cfg.scheduleBatteryEnabled ? L"1" : L"0");
         addLine(L"ScheduleBatteryShowOsd", cfg.scheduleBatteryShowOsd ? L"1" : L"0");
         addLine(L"ScheduleBatteryBrightness", std::to_wstring(cfg.scheduleBatteryBrightness));
@@ -1059,6 +1075,9 @@ MonitorControlConfig AppSettings::GetEffectiveMonitorConfig(const std::wstring& 
         result.scheduleSunriseOffset = own.scheduleSunriseOffset;
         result.scheduleSunsetOffset = own.scheduleSunsetOffset;
         result.scheduleShowOsd = own.scheduleShowOsd;
+        result.scheduleMoreEnabled = own.scheduleMoreEnabled;
+        result.scheduleMoreCount = own.scheduleMoreCount;
+        result.scheduleExtraSlots = own.scheduleExtraSlots;
         result.scheduleBatteryEnabled = own.scheduleBatteryEnabled;
         result.scheduleBatteryShowOsd = own.scheduleBatteryShowOsd;
         result.scheduleBatteryBrightness = own.scheduleBatteryBrightness;
@@ -1150,6 +1169,9 @@ void AppSettings::CopyCustomizationToMonitor(MonitorControlConfig& dst) const {
     dst.scheduleSunriseOffset = scheduleSunriseOffset;
     dst.scheduleSunsetOffset = scheduleSunsetOffset;
     dst.scheduleShowOsd = scheduleShowOsd;
+    dst.scheduleMoreEnabled = scheduleMoreEnabled;
+    dst.scheduleMoreCount = scheduleMoreCount;
+    dst.scheduleExtraSlots = scheduleExtraSlots;
     dst.scheduleBatteryEnabled = scheduleBatteryEnabled;
     dst.scheduleBatteryShowOsd = scheduleBatteryShowOsd;
     dst.scheduleBatteryBrightness = scheduleBatteryBrightness;
@@ -1236,6 +1258,9 @@ void AppSettings::ApplyMonitorCustomizationToLegacy(const MonitorControlConfig& 
     scheduleSunriseOffset = src.scheduleSunriseOffset;
     scheduleSunsetOffset = src.scheduleSunsetOffset;
     scheduleShowOsd = src.scheduleShowOsd;
+    scheduleMoreEnabled = src.scheduleMoreEnabled;
+    scheduleMoreCount = src.scheduleMoreCount;
+    scheduleExtraSlots = src.scheduleExtraSlots;
     scheduleBatteryEnabled = src.scheduleBatteryEnabled;
     scheduleBatteryShowOsd = src.scheduleBatteryShowOsd;
     scheduleBatteryBrightness = src.scheduleBatteryBrightness;

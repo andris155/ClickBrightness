@@ -143,44 +143,128 @@ static bool GetTransitionMinutesForConfig(const MonitorControlConfig& cfg, const
     return false;
 }
 
-int GetDesiredStateForConfig(const MonitorControlConfig& cfg) {
+static bool GetDesiredStateAndBrightnessForConfig(const MonitorControlConfig& cfg, int& outStateId, int& outBrightness) {
     if (cfg.scheduleMode == 0) {
-        return -1;
+        return false;
     }
     SYSTEMTIME st;
     GetLocalTime(&st);
     int nowM = st.wHour * 60 + st.wMinute;
 
-    if (cfg.scheduleMode == 2) {
+    struct TransitionPoint {
+        int minuteOfDay;
+        int priority;
+        int stateId;
+        int brightness;
+    };
+    std::vector<TransitionPoint> points;
+    points.reserve(12);
+
+    if (cfg.scheduleMode == 1) {
+        int dayM = cfg.scheduleDayHour * 60 + cfg.scheduleDayMinute;
+        int nightM = cfg.scheduleNightHour * 60 + cfg.scheduleNightMinute;
+        if (!cfg.scheduleMoreEnabled && dayM == nightM) {
+            return false;
+        }
+        points.push_back({ dayM, 0, 1, cfg.scheduleDayBrightness });
+        points.push_back({ nightM, 1, 0, cfg.scheduleNightBrightness });
+    } else if (cfg.scheduleMode == 2) {
         auto times = SolarCalculator::Calculate(cfg.scheduleLatitude, cfg.scheduleLongitude, st);
         if (!times.hasSunrise || !times.hasSunset) {
-            if (times.isPolarNight) return 0;
-            if (times.isPolarDay) return 1;
-            return -1;
+            if (!times.isPolarNight && !times.isPolarDay) {
+                return false;
+            }
+            int baseState = times.isPolarNight ? 0 : 1;
+            int baseB = times.isPolarNight ? cfg.scheduleNightBrightness : cfg.scheduleDayBrightness;
+            if (!cfg.scheduleMoreEnabled) {
+                outStateId = baseState;
+                outBrightness = baseB;
+                return true;
+            }
+            points.push_back({ 0, 0, baseState, baseB });
+        } else {
+            int dayM = 0, nightM = 0;
+            if (!GetTransitionMinutesForConfig(cfg, st, dayM, nightM)) {
+                return false;
+            }
+            if (!cfg.scheduleMoreEnabled && dayM == nightM) {
+                return false;
+            }
+            points.push_back({ dayM, 0, 1, cfg.scheduleDayBrightness });
+            points.push_back({ nightM, 1, 0, cfg.scheduleNightBrightness });
+        }
+    } else {
+        return false;
+    }
+
+    if (cfg.scheduleMoreEnabled) {
+        int extraCount = (std::clamp)(cfg.scheduleMoreCount, 1, 10);
+        for (int i = 0; i < extraCount; ++i) {
+            const auto& slot = cfg.scheduleExtraSlots[i];
+            int m = (std::clamp)(slot.hour, 0, 23) * 60 + (std::clamp)(slot.minute, 0, 59);
+            points.push_back({ m, 2 + i, 2 + i, slot.brightness });
         }
     }
 
-    int dayM = 0, nightM = 0;
-    if (!GetTransitionMinutesForConfig(cfg, st, dayM, nightM)) {
-        return -1;
+    if (points.empty()) {
+        return false;
     }
 
-    if (dayM < nightM) {
-        return (nowM >= dayM && nowM < nightM) ? 1 : 0;
-    } else if (nightM < dayM) {
-        return (nowM >= nightM && nowM < dayM) ? 0 : 1;
+    const TransitionPoint* bestToday = nullptr;
+    const TransitionPoint* bestOverall = &points[0];
+    for (const auto& p : points) {
+        if (p.minuteOfDay > bestOverall->minuteOfDay ||
+            (p.minuteOfDay == bestOverall->minuteOfDay && p.priority > bestOverall->priority)) {
+            bestOverall = &p;
+        }
+        if (p.minuteOfDay <= nowM) {
+            if (!bestToday ||
+                p.minuteOfDay > bestToday->minuteOfDay ||
+                (p.minuteOfDay == bestToday->minuteOfDay && p.priority > bestToday->priority)) {
+                bestToday = &p;
+            }
+        }
     }
-    return -1;
+
+    const TransitionPoint* active = bestToday ? bestToday : bestOverall;
+    outStateId = active->stateId;
+    outBrightness = active->brightness;
+    return true;
+}
+
+int GetDesiredStateForConfig(const MonitorControlConfig& cfg) {
+    int stateId = -1;
+    int brightness = 0;
+    if (!GetDesiredStateAndBrightnessForConfig(cfg, stateId, brightness)) {
+        return -1;
+    }
+    return stateId;
 }
 
 static void ScheduleExactNextSecondIfImminent(const MonitorControlConfig& cfg, const SYSTEMTIME& st) {
     if (!s_hWnd || cfg.scheduleMode == 0) return;
-    int dayM = 0, nightM = 0;
-    if (!GetTransitionMinutesForConfig(cfg, st, dayM, nightM)) return;
-
     int nowM = st.wHour * 60 + st.wMinute;
     int nextM = (nowM + 1) % 1440;
-    if (nextM == dayM || nextM == nightM) {
+    bool hit = false;
+
+    int dayM = 0, nightM = 0;
+    if (GetTransitionMinutesForConfig(cfg, st, dayM, nightM)) {
+        if (nextM == dayM || nextM == nightM) {
+            hit = true;
+        }
+    }
+    if (!hit && cfg.scheduleMoreEnabled) {
+        int extraCount = (std::clamp)(cfg.scheduleMoreCount, 1, 10);
+        for (int i = 0; i < extraCount; ++i) {
+            int m = (std::clamp)(cfg.scheduleExtraSlots[i].hour, 0, 23) * 60 +
+                    (std::clamp)(cfg.scheduleExtraSlots[i].minute, 0, 59);
+            if (nextM == m) {
+                hit = true;
+                break;
+            }
+        }
+    }
+    if (hit) {
         UINT ms = (UINT)((std::max)(1, 60 - (int)st.wSecond)) * 1000u + 50u;
         SetTimer(s_hWnd, IDT_SCHEDULE_EXACT, ms, NULL);
     }
@@ -200,8 +284,9 @@ void Tick() {
     // 1. Main Display / Sync Group
     if (!g_Settings.mainMonitorId.empty()) {
         const auto mainCfg = g_Settings.GetEffectiveMonitorConfig(g_Settings.mainMonitorId);
-        int desired = GetDesiredStateForConfig(mainCfg);
-        if (desired == -1) {
+        int desired = -1;
+        int rawTargetB = 0;
+        if (!GetDesiredStateAndBrightnessForConfig(mainCfg, desired, rawTargetB)) {
             s_lastEvaluatedStates.erase(L"__SYNC__");
         } else {
             ScheduleExactNextSecondIfImminent(mainCfg, st);
@@ -209,7 +294,7 @@ void Tick() {
             if (it == s_lastEvaluatedStates.end() || it->second != desired) {
                 int minB = 0, maxB = 100;
                 g_MonitorManager.GetTargetBounds(L"", minB, maxB);
-                int targetB = (std::clamp)(desired == 1 ? mainCfg.scheduleDayBrightness : mainCfg.scheduleNightBrightness, minB, maxB);
+                int targetB = (std::clamp)(rawTargetB, minB, maxB);
                 auto pit = s_powerStates.find(L"__SYNC__");
                 if (pit != s_powerStates.end() && (pit->second.activeByBattery || pit->second.activeByEnergySaver)) {
                     if (pit->second.activeByBattery) pit->second.preBatteryBrightness = targetB;
@@ -256,8 +341,9 @@ void Tick() {
             s_lastEvaluatedStates.erase(mon.id);
             continue;
         }
-        int desired = GetDesiredStateForConfig(*cfg);
-        if (desired == -1) {
+        int desired = -1;
+        int rawTargetB = 0;
+        if (!GetDesiredStateAndBrightnessForConfig(*cfg, desired, rawTargetB)) {
             s_lastEvaluatedStates.erase(mon.id);
         } else {
             ScheduleExactNextSecondIfImminent(*cfg, st);
@@ -265,7 +351,7 @@ void Tick() {
             if (it == s_lastEvaluatedStates.end() || it->second != desired) {
                 int minB = 0, maxB = 100;
                 g_MonitorManager.GetTargetBounds(mon.id, minB, maxB);
-                int targetB = (std::clamp)(desired == 1 ? cfg->scheduleDayBrightness : cfg->scheduleNightBrightness, minB, maxB);
+                int targetB = (std::clamp)(rawTargetB, minB, maxB);
                 auto pit = s_powerStates.find(mon.id);
                 if (pit != s_powerStates.end() && (pit->second.activeByBattery || pit->second.activeByEnergySaver)) {
                     if (pit->second.activeByBattery) pit->second.preBatteryBrightness = targetB;

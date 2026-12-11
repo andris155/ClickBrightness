@@ -1,9 +1,16 @@
 #pragma once
 
 #include <windows.h>
+#include <array>
 #include <string>
 #include <vector>
 #include <map>
+
+struct ScheduleSlot {
+    int hour = 12;
+    int minute = 0;
+    int brightness = 50;
+};
 
 enum class MonitorControlMode {
     Sync = 0,
@@ -97,6 +104,9 @@ struct MonitorControlConfig {
     int scheduleSunriseOffset = 0;      // -180 to +180 min
     int scheduleSunsetOffset = 0;       // -180 to +180 min
     bool scheduleShowOsd = true;
+    bool scheduleMoreEnabled = false;
+    int scheduleMoreCount = 1;          // 1 to 10
+    std::array<ScheduleSlot, 10> scheduleExtraSlots{};
     bool scheduleBatteryEnabled = false;
     bool scheduleBatteryShowOsd = true;
     int scheduleBatteryBrightness = 30;
@@ -228,6 +238,9 @@ struct AppSettings {
     int scheduleSunriseOffset = 0;
     int scheduleSunsetOffset = 0;
     bool scheduleShowOsd = true;
+    bool scheduleMoreEnabled = false;
+    int scheduleMoreCount = 1;          // 1 to 10
+    std::array<ScheduleSlot, 10> scheduleExtraSlots{};
     bool scheduleBatteryEnabled = false;
     bool scheduleBatteryShowOsd = true;
     int scheduleBatteryBrightness = 30;

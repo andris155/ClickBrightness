@@ -44,6 +44,7 @@ namespace winrt::ClickBrightness::implementation
         void OpenTimingsSubpage(const std::wstring& subpageTag);
         void UpdateScheduleVisibility();
         void UpdateScheduleSunPreview();
+        void UpdateScheduleTimeline();
         winrt::fire_and_forget DetectScheduleLocationAsync();
         void SetBackButtonUsable(bool usable);
 
@@ -82,6 +83,17 @@ namespace winrt::ClickBrightness::implementation
         std::wstring m_pendingMainMonitorId;
         std::wstring m_currentMonitorsSubpage;
         std::wstring m_currentTimingsSubpage;
+
+        struct ExtraScheduleSlotUI
+        {
+            winrt::Microsoft::UI::Xaml::Controls::Border card{ nullptr };
+            winrt::Microsoft::UI::Xaml::Controls::TextBlock titleText{ nullptr };
+            winrt::Microsoft::UI::Xaml::Controls::TextBlock descText{ nullptr };
+            winrt::Microsoft::UI::Xaml::Controls::TimePicker timePicker{ nullptr };
+            winrt::Microsoft::UI::Xaml::Controls::Slider slider{ nullptr };
+            winrt::Microsoft::UI::Xaml::Controls::NumberBox numberBox{ nullptr };
+        };
+        std::vector<ExtraScheduleSlotUI> m_scheduleExtraSlotsUI;
 
         winrt::Microsoft::UI::Xaml::Controls::StackPanel m_generalPanel{ nullptr };
         winrt::Microsoft::UI::Xaml::Controls::StackPanel m_monitorsPanel{ nullptr };

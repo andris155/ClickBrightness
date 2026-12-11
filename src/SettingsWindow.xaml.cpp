@@ -27,6 +27,7 @@
 #include <winrt/Microsoft.UI.Interop.h>
 #include <winrt/Microsoft.UI.Xaml.Input.h>
 #include <winrt/Microsoft.UI.Xaml.Media.Imaging.h>
+#include <winrt/Microsoft.UI.Xaml.Shapes.h>
 #include <winrt/Windows.Devices.Geolocation.h>
 #include <winrt/Windows.Storage.Streams.h>
 #include <robuffer.h>
@@ -555,6 +556,7 @@ namespace winrt::ClickBrightness::implementation
         }
 
         UpdateTitleBarButtons(isDark);
+        UpdateScheduleTimeline();
     }
 
     void SettingsWindow::ApplyAndSave()
@@ -830,6 +832,8 @@ namespace winrt::ClickBrightness::implementation
 
                 // Schedule (under Monitors)
                 { g_Loc.Get(L"Opt_ScheduleMode", L"Automatic Schedule").c_str(), catMon, L"schedule automatic day night custom time sunrise sunset", L"Monitors_Schedule_Time", ScheduleModeComboBox() },
+                { g_Loc.Get(L"Opt_ScheduleMore", L"Enable More Schedules").c_str(), catMon, L"schedule more extra multiple times brightness", L"Monitors_Schedule_Time", ScheduleMoreToggle() },
+                { g_Loc.Get(L"Opt_ScheduleMoreCount", L"Extra Schedules Count").c_str(), catMon, L"schedule more extra count 1 10", L"Monitors_Schedule_Time", ScheduleMoreCountComboBox() },
                 { g_Loc.Get(L"Opt_ScheduleDayBrightness", L"Daytime Brightness (%)").c_str(), catMon, L"schedule day brightness level", L"Monitors_Schedule_Time", ScheduleDayBrightnessSlider() },
                 { g_Loc.Get(L"Opt_ScheduleNightBrightness", L"Nighttime Brightness (%)").c_str(), catMon, L"schedule night brightness level", L"Monitors_Schedule_Time", ScheduleNightBrightnessSlider() },
                 { g_Loc.Get(L"Opt_ScheduleBattery", L"Change brightness on battery").c_str(), catMon, L"schedule battery dc power ac restore", L"Monitors_Schedule_Battery", ScheduleBatteryToggle() },
@@ -1278,7 +1282,18 @@ namespace winrt::ClickBrightness::implementation
             ScheduleDayBrightnessNumberBox().Value(curDay);
             ScheduleNightBrightnessSlider().Value(curNight);
             ScheduleNightBrightnessNumberBox().Value(curNight);
+            for (auto& slotUI : m_scheduleExtraSlotsUI)
+            {
+                slotUI.slider.Minimum(minB);
+                slotUI.slider.Maximum(maxB);
+                slotUI.numberBox.Minimum(minB);
+                slotUI.numberBox.Maximum(maxB);
+                int curSlot = (std::clamp)(static_cast<int>(std::round(slotUI.slider.Value())), minB, maxB);
+                slotUI.slider.Value(curSlot);
+                slotUI.numberBox.Value(curSlot);
+            }
             m_isUpdatingUI = prev;
+            UpdateScheduleTimeline();
         };
 
         auto applyMinBrightness = [this, syncScheduleBounds](int val) {
@@ -2338,6 +2353,29 @@ namespace winrt::ClickBrightness::implementation
             ApplyAndSave();
         });
 
+        // Enable More Schedules Toggle
+        ScheduleMoreToggle().Toggled([this](auto&&, auto&&)
+        {
+            bool on = ScheduleMoreToggle().IsOn();
+            ScheduleMoreStatusText().Text(on ? g_Loc.Get(L"Common_On", L"On") : g_Loc.Get(L"Common_Off", L"Off"));
+            if (m_isUpdatingUI) return;
+            g_Settings.scheduleMoreEnabled = on;
+            UpdateScheduleVisibility();
+            ApplyAndSave();
+            ScheduleManager::Refresh();
+        });
+
+        // Extra Schedules Count ComboBox (1-10)
+        ScheduleMoreCountComboBox().SelectionChanged([this](auto&&, auto&&)
+        {
+            if (m_isUpdatingUI) return;
+            int idx = ScheduleMoreCountComboBox().SelectedIndex();
+            g_Settings.scheduleMoreCount = (std::clamp)(idx + 1, 1, 10);
+            UpdateScheduleVisibility();
+            ApplyAndSave();
+            ScheduleManager::Refresh();
+        });
+
         auto getScheduleBounds = [this](int& minB, int& maxB)
         {
             minB = 0;
@@ -2358,6 +2396,12 @@ namespace winrt::ClickBrightness::implementation
                 dayVal != g_Settings.scheduleDayBrightness || nightVal != g_Settings.scheduleNightBrightness);
         };
 
+        // Schedule Timeline Canvas resize
+        ScheduleTimelineCanvas().SizeChanged([this](auto&&, auto&&)
+        {
+            UpdateScheduleTimeline();
+        });
+
         // Schedule Daytime Brightness Slider & NumberBox
         ScheduleDayBrightnessSlider().ValueChanged([this, getScheduleBounds, updateScheduleApplyState](auto&&, auto&&)
         {
@@ -2369,6 +2413,7 @@ namespace winrt::ClickBrightness::implementation
             ScheduleDayBrightnessNumberBox().Value(val);
             m_isUpdatingUI = false;
             updateScheduleApplyState();
+            UpdateScheduleTimeline();
         });
         ScheduleDayBrightnessNumberBox().ValueChanged([this, getScheduleBounds, updateScheduleApplyState](auto&&, auto&&)
         {
@@ -2395,6 +2440,7 @@ namespace winrt::ClickBrightness::implementation
             ScheduleNightBrightnessNumberBox().Value(val);
             m_isUpdatingUI = false;
             updateScheduleApplyState();
+            UpdateScheduleTimeline();
         });
         ScheduleNightBrightnessNumberBox().ValueChanged([this, getScheduleBounds, updateScheduleApplyState](auto&&, auto&&)
         {
@@ -2419,6 +2465,176 @@ namespace winrt::ClickBrightness::implementation
             g_Settings.scheduleDayBrightness = dayVal;
             g_Settings.scheduleNightBrightness = nightVal;
             ApplyScheduleBrightnessButton().IsEnabled(false);
+            ApplyAndSave();
+            ScheduleManager::Refresh();
+        });
+
+        auto updateScheduleMoreApplyState = [this, getScheduleBounds]()
+        {
+            int minB = 0, maxB = 100;
+            getScheduleBounds(minB, maxB);
+            bool dirty = false;
+            int count = (std::clamp)(g_Settings.scheduleMoreCount, 1, 10);
+            for (int i = 0; i < count && i < static_cast<int>(m_scheduleExtraSlotsUI.size()); ++i)
+            {
+                int val = (std::clamp)(static_cast<int>(std::round(m_scheduleExtraSlotsUI[i].slider.Value())), minB, maxB);
+                int saved = (std::clamp)(g_Settings.scheduleExtraSlots[i].brightness, minB, maxB);
+                if (val != saved)
+                {
+                    dirty = true;
+                    break;
+                }
+            }
+            ApplyScheduleMoreBrightnessButton().IsEnabled(dirty);
+        };
+
+        // Build 1..10 Extra Schedule slot cards
+        {
+            auto appRes = winrt::Microsoft::UI::Xaml::Application::Current().Resources();
+            auto cardBg = appRes.Lookup(winrt::box_value(L"CardBackgroundFillColorDefaultBrush")).try_as<winrt::Microsoft::UI::Xaml::Media::Brush>();
+            auto cardBorder = appRes.Lookup(winrt::box_value(L"CardStrokeColorDefaultBrush")).try_as<winrt::Microsoft::UI::Xaml::Media::Brush>();
+            auto secFg = appRes.Lookup(winrt::box_value(L"TextFillColorSecondaryBrush")).try_as<winrt::Microsoft::UI::Xaml::Media::Brush>();
+
+            m_scheduleExtraSlotsUI.clear();
+            ScheduleMoreSlotsPanel().Children().Clear();
+
+            for (int i = 0; i < 10; ++i)
+            {
+                winrt::Microsoft::UI::Xaml::Controls::Border card;
+                if (cardBg) card.Background(cardBg);
+                if (cardBorder) card.BorderBrush(cardBorder);
+                card.BorderThickness({ 1, 1, 1, 1 });
+                card.CornerRadius({ 4, 4, 4, 4 });
+                card.Padding({ 16, 12, 16, 12 });
+                card.Margin({ 0, 0, 0, 4 });
+                card.Visibility(i == 0 ? winrt::Microsoft::UI::Xaml::Visibility::Visible : winrt::Microsoft::UI::Xaml::Visibility::Collapsed);
+
+                winrt::Microsoft::UI::Xaml::Controls::Grid rowGrid;
+                winrt::Microsoft::UI::Xaml::Controls::ColumnDefinition c0, c1, c2;
+                c0.Width(winrt::Microsoft::UI::Xaml::GridLengthHelper::Auto());
+                c1.Width(winrt::Microsoft::UI::Xaml::GridLengthHelper::FromValueAndType(1, winrt::Microsoft::UI::Xaml::GridUnitType::Star));
+                c2.Width(winrt::Microsoft::UI::Xaml::GridLengthHelper::Auto());
+                rowGrid.ColumnDefinitions().Append(c0);
+                rowGrid.ColumnDefinitions().Append(c1);
+                rowGrid.ColumnDefinitions().Append(c2);
+
+                winrt::Microsoft::UI::Xaml::Controls::FontIcon icon;
+                icon.Glyph(L"\xE823");
+                icon.FontSize(16);
+                icon.Width(20);
+                icon.Height(20);
+                icon.Margin({ 0, 0, 16, 0 });
+                icon.VerticalAlignment(winrt::Microsoft::UI::Xaml::VerticalAlignment::Center);
+                if (secFg) icon.Foreground(secFg);
+                winrt::Microsoft::UI::Xaml::Controls::Grid::SetColumn(icon, 0);
+
+                winrt::Microsoft::UI::Xaml::Controls::StackPanel textStack;
+                textStack.VerticalAlignment(winrt::Microsoft::UI::Xaml::VerticalAlignment::Center);
+                textStack.Margin({ 0, 0, 16, 0 });
+
+                winrt::Microsoft::UI::Xaml::Controls::TextBlock titleTxt;
+                wchar_t tbuf[64];
+                swprintf_s(tbuf, L"Schedule #%d", i + 1);
+                titleTxt.Text(tbuf);
+                titleTxt.FontSize(14);
+
+                winrt::Microsoft::UI::Xaml::Controls::TextBlock descTxt;
+                descTxt.Text(L"Scheduled time and target brightness");
+                descTxt.FontSize(12);
+                descTxt.TextWrapping(winrt::Microsoft::UI::Xaml::TextWrapping::Wrap);
+                if (secFg) descTxt.Foreground(secFg);
+
+                textStack.Children().Append(titleTxt);
+                textStack.Children().Append(descTxt);
+                winrt::Microsoft::UI::Xaml::Controls::Grid::SetColumn(textStack, 1);
+
+                winrt::Microsoft::UI::Xaml::Controls::StackPanel ctrlStack;
+                ctrlStack.Orientation(winrt::Microsoft::UI::Xaml::Controls::Orientation::Horizontal);
+                ctrlStack.Spacing(10);
+                ctrlStack.VerticalAlignment(winrt::Microsoft::UI::Xaml::VerticalAlignment::Center);
+
+                winrt::Microsoft::UI::Xaml::Controls::TimePicker tp;
+                tp.ClockIdentifier(L"24HourClock");
+                tp.VerticalAlignment(winrt::Microsoft::UI::Xaml::VerticalAlignment::Center);
+
+                winrt::Microsoft::UI::Xaml::Controls::Slider sl;
+                sl.Width(120);
+                sl.Minimum(0);
+                sl.Maximum(100);
+                sl.StepFrequency(1);
+                sl.VerticalAlignment(winrt::Microsoft::UI::Xaml::VerticalAlignment::Center);
+
+                winrt::Microsoft::UI::Xaml::Controls::NumberBox nb;
+                nb.Width(90);
+                nb.Minimum(0);
+                nb.Maximum(100);
+                nb.SpinButtonPlacementMode(winrt::Microsoft::UI::Xaml::Controls::NumberBoxSpinButtonPlacementMode::Hidden);
+                nb.VerticalAlignment(winrt::Microsoft::UI::Xaml::VerticalAlignment::Center);
+
+                ctrlStack.Children().Append(tp);
+                ctrlStack.Children().Append(sl);
+                ctrlStack.Children().Append(nb);
+                winrt::Microsoft::UI::Xaml::Controls::Grid::SetColumn(ctrlStack, 2);
+
+                rowGrid.Children().Append(icon);
+                rowGrid.Children().Append(textStack);
+                rowGrid.Children().Append(ctrlStack);
+                card.Child(rowGrid);
+                ScheduleMoreSlotsPanel().Children().Append(card);
+
+                tp.TimeChanged([this, i](auto&&, winrt::Microsoft::UI::Xaml::Controls::TimePickerValueChangedEventArgs const& e)
+                {
+                    if (m_isUpdatingUI) return;
+                    auto totalMins = std::chrono::duration_cast<std::chrono::minutes>(e.NewTime()).count();
+                    if (totalMins < 0) return;
+                    g_Settings.scheduleExtraSlots[i].hour = static_cast<int>((totalMins / 60) % 24);
+                    g_Settings.scheduleExtraSlots[i].minute = static_cast<int>(totalMins % 60);
+                    ApplyAndSave();
+                    ScheduleManager::Refresh();
+                    UpdateScheduleTimeline();
+                });
+
+                sl.ValueChanged([this, sl, nb, getScheduleBounds, updateScheduleMoreApplyState](auto&&, auto&&)
+                {
+                    if (m_isUpdatingUI) return;
+                    int minB = 0, maxB = 100;
+                    getScheduleBounds(minB, maxB);
+                    int val = (std::clamp)(static_cast<int>(std::round(sl.Value())), minB, maxB);
+                    m_isUpdatingUI = true;
+                    nb.Value(val);
+                    m_isUpdatingUI = false;
+                    updateScheduleMoreApplyState();
+                    UpdateScheduleTimeline();
+                });
+
+                nb.ValueChanged([this, sl, nb, getScheduleBounds, updateScheduleMoreApplyState](auto&&, auto&&)
+                {
+                    if (m_isUpdatingUI) return;
+                    double raw = nb.Value();
+                    if (std::isnan(raw)) return;
+                    int minB = 0, maxB = 100;
+                    getScheduleBounds(minB, maxB);
+                    int val = (std::clamp)(static_cast<int>(std::round(raw)), minB, maxB);
+                    m_isUpdatingUI = true;
+                    sl.Value(val);
+                    m_isUpdatingUI = false;
+                    updateScheduleMoreApplyState();
+                });
+
+                m_scheduleExtraSlotsUI.push_back({ card, titleTxt, descTxt, tp, sl, nb });
+            }
+        }
+
+        ApplyScheduleMoreBrightnessButton().Click([this, getScheduleBounds](auto&&, auto&&)
+        {
+            int minB = 0, maxB = 100;
+            getScheduleBounds(minB, maxB);
+            for (int i = 0; i < static_cast<int>(m_scheduleExtraSlotsUI.size()) && i < 10; ++i)
+            {
+                int val = (std::clamp)(static_cast<int>(std::round(m_scheduleExtraSlotsUI[i].slider.Value())), minB, maxB);
+                g_Settings.scheduleExtraSlots[i].brightness = val;
+            }
+            ApplyScheduleMoreBrightnessButton().IsEnabled(false);
             ApplyAndSave();
             ScheduleManager::Refresh();
         });
@@ -2536,6 +2752,7 @@ namespace winrt::ClickBrightness::implementation
             g_Settings.scheduleDayMinute = totalMins % 60;
             ApplyAndSave();
             ScheduleManager::Refresh();
+            UpdateScheduleTimeline();
         });
         ScheduleNightTimePicker().TimeChanged([this](auto&&, winrt::Microsoft::UI::Xaml::Controls::TimePickerValueChangedEventArgs const& e)
         {
@@ -2546,6 +2763,7 @@ namespace winrt::ClickBrightness::implementation
             g_Settings.scheduleNightMinute = totalMins % 60;
             ApplyAndSave();
             ScheduleManager::Refresh();
+            UpdateScheduleTimeline();
         });
 
         // Schedule Sun Source & Coordinates
@@ -3550,6 +3768,25 @@ namespace winrt::ClickBrightness::implementation
         ScheduleModeSunItem().Content(box_value(g_Loc.Get(L"ScheduleMode_Sun", L"Sunrise / Sunset Sync")));
         ScheduleShowOsdTitleText().Text(g_Loc.Get(L"Opt_ScheduleShowOsd", L"Show OSD On Scheduled Switch"));
         ScheduleShowOsdDescText().Text(g_Loc.Get(L"Desc_ScheduleShowOsd", L"Display the on-screen brightness banner when an automatic transition occurs"));
+        ScheduleMoreTitleText().Text(g_Loc.Get(L"Opt_ScheduleMore", L"Enable More Schedules"));
+        ScheduleMoreDescText().Text(g_Loc.Get(L"Desc_ScheduleMore", L"Add extra scheduled time and brightness levels (1-10)"));
+        ScheduleMoreStatusText().Text(g_Settings.scheduleMoreEnabled ? g_Loc.Get(L"Common_On", L"On") : g_Loc.Get(L"Common_Off", L"Off"));
+        ScheduleTimelineTitleText().Text(g_Loc.Get(L"Opt_ScheduleTimeline", L"24-Hour Schedule Preview"));
+        ScheduleMoreSectionTitle().Text(g_Loc.Get(L"Sec_ScheduleMore", L"Extra Schedules"));
+        ApplyScheduleMoreBrightnessButton().Content(box_value(g_Loc.Get(L"Btn_Apply", L"Apply")));
+        ScheduleMoreCountTitleText().Text(g_Loc.Get(L"Opt_ScheduleMoreCount", L"Extra Schedules Count"));
+        ScheduleMoreCountDescText().Text(g_Loc.Get(L"Desc_ScheduleMoreCount", L"Number of additional scheduled brightness transitions (1-10)"));
+        {
+            std::wstring slotFmt = g_Loc.Get(L"Opt_ScheduleExtraSlot", L"Schedule #%d");
+            std::wstring slotDesc = g_Loc.Get(L"Desc_ScheduleExtraSlot", L"Scheduled time and target brightness");
+            for (int i = 0; i < static_cast<int>(m_scheduleExtraSlotsUI.size()); ++i)
+            {
+                wchar_t sbuf[64];
+                swprintf_s(sbuf, slotFmt.c_str(), i + 1);
+                m_scheduleExtraSlotsUI[i].titleText.Text(sbuf);
+                m_scheduleExtraSlotsUI[i].descText.Text(slotDesc);
+            }
+        }
         ScheduleBrightnessSectionTitle().Text(g_Loc.Get(L"Sec_ScheduleBrightness", L"Brightness Levels"));
         ApplyScheduleBrightnessButton().Content(box_value(g_Loc.Get(L"Btn_Apply", L"Apply")));
         ScheduleDayBrightnessTitleText().Text(g_Loc.Get(L"Opt_ScheduleDayBrightness", L"Daytime Brightness (%)"));
@@ -4058,6 +4295,30 @@ namespace winrt::ClickBrightness::implementation
             pThis->FlushPendingSave();
             return 0;
         }
+        else if (uMsg == WM_TIMER && wParam == 103)
+        {
+            if (IsWindowVisible(hWnd) &&
+                pThis->ScheduleTimelineCard().Visibility() == winrt::Microsoft::UI::Xaml::Visibility::Visible)
+            {
+                pThis->UpdateScheduleTimeline();
+            }
+            return 0;
+        }
+        else if (uMsg == WM_SHOWWINDOW)
+        {
+            if (wParam)
+            {
+                if (pThis->ScheduleTimelineCard().Visibility() == winrt::Microsoft::UI::Xaml::Visibility::Visible)
+                {
+                    pThis->UpdateScheduleTimeline();
+                    SetTimer(hWnd, 103, 15000, NULL);
+                }
+            }
+            else
+            {
+                KillTimer(hWnd, 103);
+            }
+        }
         else if (uMsg == WM_NCDESTROY)
         {
             RemoveWindowSubclass(hWnd, SubclassProc, uIdSubclass);
@@ -4321,6 +4582,22 @@ namespace winrt::ClickBrightness::implementation
         ScheduleNightBrightnessSlider().Value(clampedNight);
         ScheduleNightBrightnessNumberBox().Value(clampedNight);
         ApplyScheduleBrightnessButton().IsEnabled(false);
+        ScheduleMoreToggle().IsOn(g_Settings.scheduleMoreEnabled);
+        ScheduleMoreStatusText().Text(g_Settings.scheduleMoreEnabled ? g_Loc.Get(L"Common_On", L"On") : g_Loc.Get(L"Common_Off", L"Off"));
+        ScheduleMoreCountComboBox().SelectedIndex((std::clamp)(g_Settings.scheduleMoreCount, 1, 10) - 1);
+        for (int i = 0; i < static_cast<int>(m_scheduleExtraSlotsUI.size()) && i < 10; ++i)
+        {
+            const auto& slot = g_Settings.scheduleExtraSlots[i];
+            int clampedSlotB = (std::clamp)(slot.brightness, schedMinB, schedMaxB);
+            m_scheduleExtraSlotsUI[i].slider.Minimum(schedMinB);
+            m_scheduleExtraSlotsUI[i].slider.Maximum(schedMaxB);
+            m_scheduleExtraSlotsUI[i].numberBox.Minimum(schedMinB);
+            m_scheduleExtraSlotsUI[i].numberBox.Maximum(schedMaxB);
+            m_scheduleExtraSlotsUI[i].slider.Value(clampedSlotB);
+            m_scheduleExtraSlotsUI[i].numberBox.Value(clampedSlotB);
+            m_scheduleExtraSlotsUI[i].timePicker.Time(std::chrono::hours(slot.hour) + std::chrono::minutes(slot.minute));
+        }
+        ApplyScheduleMoreBrightnessButton().IsEnabled(false);
         ScheduleDayTimePicker().Time(std::chrono::hours(g_Settings.scheduleDayHour) + std::chrono::minutes(g_Settings.scheduleDayMinute));
         ScheduleNightTimePicker().Time(std::chrono::hours(g_Settings.scheduleNightHour) + std::chrono::minutes(g_Settings.scheduleNightMinute));
         ScheduleSunSourceComboBox().SelectedIndex(g_Settings.scheduleSunSource == 1 ? 1 : 0);
@@ -4456,8 +4733,30 @@ namespace winrt::ClickBrightness::implementation
         bool isLocService = (g_Settings.scheduleSunSource == 0);
 
         ScheduleShowOsdCard().Visibility(enabled ? winrt::Microsoft::UI::Xaml::Visibility::Visible : winrt::Microsoft::UI::Xaml::Visibility::Collapsed);
+        ScheduleMoreCard().Visibility(enabled ? winrt::Microsoft::UI::Xaml::Visibility::Visible : winrt::Microsoft::UI::Xaml::Visibility::Collapsed);
+        ScheduleTimelineCard().Visibility(enabled ? winrt::Microsoft::UI::Xaml::Visibility::Visible : winrt::Microsoft::UI::Xaml::Visibility::Collapsed);
+        if (m_hwnd)
+        {
+            if (enabled && IsWindowVisible(m_hwnd))
+            {
+                SetTimer(m_hwnd, 103, 15000, NULL);
+            }
+            else
+            {
+                KillTimer(m_hwnd, 103);
+            }
+        }
         ScheduleBrightnessSection().Visibility(enabled ? winrt::Microsoft::UI::Xaml::Visibility::Visible : winrt::Microsoft::UI::Xaml::Visibility::Collapsed);
         CustomScheduleSection().Visibility(isCustom ? winrt::Microsoft::UI::Xaml::Visibility::Visible : winrt::Microsoft::UI::Xaml::Visibility::Collapsed);
+        bool showMore = (enabled && g_Settings.scheduleMoreEnabled);
+        ScheduleMoreSection().Visibility(showMore ? winrt::Microsoft::UI::Xaml::Visibility::Visible : winrt::Microsoft::UI::Xaml::Visibility::Collapsed);
+        int extraCount = (std::clamp)(g_Settings.scheduleMoreCount, 1, 10);
+        for (int i = 0; i < static_cast<int>(m_scheduleExtraSlotsUI.size()); ++i)
+        {
+            m_scheduleExtraSlotsUI[i].card.Visibility((i < extraCount)
+                ? winrt::Microsoft::UI::Xaml::Visibility::Visible
+                : winrt::Microsoft::UI::Xaml::Visibility::Collapsed);
+        }
         bool showSunCard = isSun ||
             (g_Settings.scheduleBatteryEnabled && g_Settings.scheduleBatteryRestoreMode == 2) ||
             (g_Settings.scheduleEnergySaverEnabled && g_Settings.scheduleEnergySaverRestoreMode == 2);
@@ -4486,6 +4785,7 @@ namespace winrt::ClickBrightness::implementation
             : g_Loc.Get(L"Desc_ScheduleEnergySaverBrightness", L"Target brightness while Energy Saver is enabled"));
         ScheduleEnergySaverRestoreBrightnessCard().Visibility((g_Settings.scheduleEnergySaverEnabled && g_Settings.scheduleEnergySaverRestoreMode == 1) ? winrt::Microsoft::UI::Xaml::Visibility::Visible : winrt::Microsoft::UI::Xaml::Visibility::Collapsed);
         ScheduleEnergySaverRestoreSunPanel().Visibility((g_Settings.scheduleEnergySaverEnabled && g_Settings.scheduleEnergySaverRestoreMode == 2) ? winrt::Microsoft::UI::Xaml::Visibility::Visible : winrt::Microsoft::UI::Xaml::Visibility::Collapsed);
+        UpdateScheduleTimeline();
     }
 
     void SettingsWindow::UpdateScheduleSunPreview()
@@ -4520,6 +4820,236 @@ namespace winrt::ClickBrightness::implementation
         else
         {
             ScheduleSunTimesText().Text(g_Loc.Get(L"Schedule_SunUnavailable", L"Unable to calculate solar times for these coordinates."));
+        }
+        UpdateScheduleTimeline();
+    }
+
+    void SettingsWindow::UpdateScheduleTimeline()
+    {
+        auto canvas = ScheduleTimelineCanvas();
+        if (!canvas) return;
+        canvas.Children().Clear();
+
+        if (g_Settings.scheduleMode == 0)
+        {
+            ScheduleTimelineNowText().Text(L"");
+            return;
+        }
+
+        double width = canvas.ActualWidth();
+        double height = canvas.ActualHeight();
+        if (width < 20.0 || height < 20.0)
+        {
+            return;
+        }
+
+        int minB = 0, maxB = 100;
+        if (!m_selectedConfigMonitorId.empty())
+        {
+            g_MonitorManager.GetTargetBounds(m_selectedConfigMonitorId, minB, maxB);
+        }
+
+        int dayB = (std::clamp)(static_cast<int>(std::round(ScheduleDayBrightnessSlider().Value())), minB, maxB);
+        int nightB = (std::clamp)(static_cast<int>(std::round(ScheduleNightBrightnessSlider().Value())), minB, maxB);
+
+        struct TimelinePoint
+        {
+            int minute;
+            int priority;
+            int brightness;
+            std::wstring label;
+            int kind; // 0=night, 1=day, 2=extra
+        };
+        std::vector<TimelinePoint> pts;
+        pts.reserve(12);
+
+        if (g_Settings.scheduleMode == 1)
+        {
+            int dayM = g_Settings.scheduleDayHour * 60 + g_Settings.scheduleDayMinute;
+            int nightM = g_Settings.scheduleNightHour * 60 + g_Settings.scheduleNightMinute;
+            pts.push_back({ dayM, 0, dayB, g_Loc.Get(L"Opt_ScheduleDayStart", L"Daytime Start Time"), 1 });
+            pts.push_back({ nightM, 1, nightB, g_Loc.Get(L"Opt_ScheduleNightStart", L"Nighttime Start Time"), 0 });
+        }
+        else if (g_Settings.scheduleMode == 2)
+        {
+            auto info = ScheduleManager::GetTodaySunInfo(
+                g_Settings.scheduleLatitude,
+                g_Settings.scheduleLongitude,
+                g_Settings.scheduleSunriseOffset,
+                g_Settings.scheduleSunsetOffset);
+            if (info.valid)
+            {
+                int riseM = info.effectiveRiseHour * 60 + info.effectiveRiseMin;
+                int setM = info.effectiveSetHour * 60 + info.effectiveSetMin;
+                pts.push_back({ riseM, 0, dayB, g_Loc.Get(L"Opt_ScheduleDayBrightness", L"Daytime Brightness (%)"), 1 });
+                pts.push_back({ setM, 1, nightB, g_Loc.Get(L"Opt_ScheduleNightBrightness", L"Nighttime Brightness (%)"), 0 });
+            }
+            else
+            {
+                int fallbackB = nightB;
+                pts.push_back({ 0, 0, fallbackB, g_Loc.Get(L"Opt_ScheduleMode", L"Automatic Schedule"), 0 });
+            }
+        }
+
+        if (g_Settings.scheduleMoreEnabled)
+        {
+            int count = (std::clamp)(g_Settings.scheduleMoreCount, 1, 10);
+            std::wstring slotFmt = g_Loc.Get(L"Opt_ScheduleExtraSlot", L"Schedule #%d");
+            for (int i = 0; i < count; ++i)
+            {
+                const auto& slot = g_Settings.scheduleExtraSlots[i];
+                int m = (std::clamp)(slot.hour, 0, 23) * 60 + (std::clamp)(slot.minute, 0, 59);
+                int b = (i < static_cast<int>(m_scheduleExtraSlotsUI.size()))
+                    ? (std::clamp)(static_cast<int>(std::round(m_scheduleExtraSlotsUI[i].slider.Value())), minB, maxB)
+                    : (std::clamp)(slot.brightness, minB, maxB);
+                wchar_t lbuf[64];
+                swprintf_s(lbuf, slotFmt.c_str(), i + 1);
+                pts.push_back({ m, 2 + i, b, lbuf, 2 });
+            }
+        }
+
+        if (pts.empty()) return;
+
+        std::sort(pts.begin(), pts.end(), [](const TimelinePoint& a, const TimelinePoint& b)
+        {
+            if (a.minute != b.minute) return a.minute < b.minute;
+            return a.priority < b.priority;
+        });
+
+        // Deduplicate identical minutes (highest priority wins)
+        std::vector<TimelinePoint> uniquePts;
+        uniquePts.reserve(pts.size());
+        for (const auto& p : pts)
+        {
+            if (!uniquePts.empty() && uniquePts.back().minute == p.minute)
+            {
+                uniquePts.back() = p;
+            }
+            else
+            {
+                uniquePts.push_back(p);
+            }
+        }
+
+        auto appRes = winrt::Microsoft::UI::Xaml::Application::Current().Resources();
+        auto textPrimaryBrush = appRes.Lookup(winrt::box_value(L"TextFillColorPrimaryBrush")).try_as<winrt::Microsoft::UI::Xaml::Media::Brush>();
+        auto accentCol = ThemeHelper::GetAccentColors().GetForTheme(!ThemeHelper::IsAppInDarkMode(g_Settings.appTheme));
+        auto fillBrush = winrt::Microsoft::UI::Xaml::Media::SolidColorBrush(
+            winrt::Microsoft::UI::ColorHelper::FromArgb(56, GetRValue(accentCol), GetGValue(accentCol), GetBValue(accentCol)));
+        auto lineBrush = winrt::Microsoft::UI::Xaml::Media::SolidColorBrush(
+            winrt::Microsoft::UI::ColorHelper::FromArgb(255, GetRValue(accentCol), GetGValue(accentCol), GetBValue(accentCol)));
+
+        const double padY = 6.0;
+        const double plotH = (std::max)(10.0, height - padY * 2.0);
+        auto bToY = [padY, plotH](int b) -> double
+        {
+            return padY + plotH * (1.0 - (std::clamp)(b, 0, 100) / 100.0);
+        };
+        auto mToX = [width](int m) -> double
+        {
+            return width * ((std::clamp)(m, 0, 1440) / 1440.0);
+        };
+
+        // Initial brightness at 00:00 wraps from the last transition of the day
+        int curB = uniquePts.back().brightness;
+        int curM = 0;
+
+        for (size_t i = 0; i <= uniquePts.size(); ++i)
+        {
+            int nextM = (i < uniquePts.size()) ? uniquePts[i].minute : 1440;
+            if (nextM > curM)
+            {
+                double x1 = mToX(curM);
+                double x2 = mToX(nextM);
+                double yTop = bToY(curB);
+                double barH = (std::max)(2.0, height - yTop);
+
+                winrt::Microsoft::UI::Xaml::Shapes::Rectangle fillRect;
+                fillRect.Width((std::max)(1.0, x2 - x1));
+                fillRect.Height(barH);
+                fillRect.Fill(fillBrush);
+                winrt::Microsoft::UI::Xaml::Controls::Canvas::SetLeft(fillRect, x1);
+                winrt::Microsoft::UI::Xaml::Controls::Canvas::SetTop(fillRect, yTop);
+                canvas.Children().Append(fillRect);
+
+                winrt::Microsoft::UI::Xaml::Shapes::Rectangle topEdge;
+                topEdge.Width((std::max)(1.0, x2 - x1));
+                topEdge.Height(2.0);
+                topEdge.Fill(lineBrush);
+                winrt::Microsoft::UI::Xaml::Controls::Canvas::SetLeft(topEdge, x1);
+                winrt::Microsoft::UI::Xaml::Controls::Canvas::SetTop(topEdge, yTop);
+                canvas.Children().Append(topEdge);
+            }
+            if (i < uniquePts.size())
+            {
+                int nextB = uniquePts[i].brightness;
+                if (nextB != curB)
+                {
+                    double tx = mToX(uniquePts[i].minute);
+                    double y1 = bToY(curB);
+                    double y2 = bToY(nextB);
+                    double yMin = (std::min)(y1, y2);
+                    double yMax = (std::max)(y1, y2);
+                    winrt::Microsoft::UI::Xaml::Shapes::Rectangle stepEdge;
+                    stepEdge.Width(2.0);
+                    stepEdge.Height((std::max)(2.0, yMax - yMin + 2.0));
+                    stepEdge.Fill(lineBrush);
+                    winrt::Microsoft::UI::Xaml::Controls::Canvas::SetLeft(stepEdge, (std::clamp)(tx - 1.0, 0.0, (std::max)(0.0, width - 2.0)));
+                    winrt::Microsoft::UI::Xaml::Controls::Canvas::SetTop(stepEdge, yMin);
+                    canvas.Children().Append(stepEdge);
+                }
+                curB = nextB;
+                curM = uniquePts[i].minute;
+            }
+        }
+
+        // Current time ("Now") marker
+        SYSTEMTIME st;
+        GetLocalTime(&st);
+        int nowM = st.wHour * 60 + st.wMinute;
+        int nowB = uniquePts.back().brightness;
+        for (const auto& p : uniquePts)
+        {
+            if (p.minute <= nowM) nowB = p.brightness;
+            else break;
+        }
+        wchar_t nowBuf[64];
+        std::wstring nowFmt = g_Loc.Get(L"Label_ScheduleTimelineNow", L"Now: %02d:%02d (%d%%)");
+        swprintf_s(nowBuf, nowFmt.c_str(), (int)st.wHour, (int)st.wMinute, nowB);
+        ScheduleTimelineNowText().Text(nowBuf);
+
+        double nowX = mToX(nowM);
+        winrt::Microsoft::UI::Xaml::Shapes::Rectangle nowLine;
+        nowLine.Width(1.5);
+        nowLine.Height(height);
+        nowLine.Opacity(0.65);
+        if (textPrimaryBrush) nowLine.Fill(textPrimaryBrush);
+        winrt::Microsoft::UI::Xaml::Controls::Canvas::SetLeft(nowLine, nowX - 0.75);
+        winrt::Microsoft::UI::Xaml::Controls::Canvas::SetTop(nowLine, 0);
+        canvas.Children().Append(nowLine);
+
+        // Transition point markers with hover tooltips
+        for (const auto& p : uniquePts)
+        {
+            double px = mToX(p.minute);
+            double py = bToY(p.brightness);
+
+            winrt::Microsoft::UI::Xaml::Shapes::Ellipse dot;
+            dot.Width(8.0);
+            dot.Height(8.0);
+            dot.Fill(lineBrush);
+            if (textPrimaryBrush)
+            {
+                dot.Stroke(textPrimaryBrush);
+                dot.StrokeThickness(1.0);
+            }
+            winrt::Microsoft::UI::Xaml::Controls::Canvas::SetLeft(dot, (std::clamp)(px - 4.0, 0.0, (std::max)(0.0, width - 8.0)));
+            winrt::Microsoft::UI::Xaml::Controls::Canvas::SetTop(dot, (std::clamp)(py - 4.0, 0.0, (std::max)(0.0, height - 8.0)));
+
+            wchar_t tipBuf[128];
+            swprintf_s(tipBuf, L"%s (%02d:%02d) - %d%%", p.label.c_str(), p.minute / 60, p.minute % 60, p.brightness);
+            winrt::Microsoft::UI::Xaml::Controls::ToolTipService::SetToolTip(dot, winrt::box_value(tipBuf));
+            canvas.Children().Append(dot);
         }
     }
 
