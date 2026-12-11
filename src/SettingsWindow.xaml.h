@@ -87,9 +87,11 @@ namespace winrt::ClickBrightness::implementation
 
         struct ExtraScheduleSlotUI
         {
-            winrt::Microsoft::UI::Xaml::Controls::Border card{ nullptr };
-            winrt::Microsoft::UI::Xaml::Controls::TextBlock titleText{ nullptr };
-            winrt::Microsoft::UI::Xaml::Controls::TextBlock descText{ nullptr };
+            winrt::Microsoft::UI::Xaml::Controls::StackPanel container{ nullptr };
+            winrt::Microsoft::UI::Xaml::Controls::TextBlock timeTitleText{ nullptr };
+            winrt::Microsoft::UI::Xaml::Controls::TextBlock timeDescText{ nullptr };
+            winrt::Microsoft::UI::Xaml::Controls::TextBlock brightTitleText{ nullptr };
+            winrt::Microsoft::UI::Xaml::Controls::TextBlock brightDescText{ nullptr };
             winrt::Microsoft::UI::Xaml::Controls::TimePicker timePicker{ nullptr };
             winrt::Microsoft::UI::Xaml::Controls::Slider slider{ nullptr };
             winrt::Microsoft::UI::Xaml::Controls::NumberBox numberBox{ nullptr };

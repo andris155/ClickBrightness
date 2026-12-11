@@ -622,7 +622,14 @@
                             <!-- Per-Monitor Customizations (Subpage Container) -->
                             <StackPanel Spacing="0">
                             <StackPanel x:Name="BrightnessCustomSection" Visibility="Collapsed" Spacing="0">
-                                <TextBlock x:Name="BrightnessSectionTitle" Text="Brightness &amp; Compatibility" FontSize="14" FontWeight="SemiBold" Margin="0,0,0,6"/>
+                                <Grid Margin="0,0,0,6">
+                                    <Grid.ColumnDefinitions>
+                                        <ColumnDefinition Width="*"/>
+                                        <ColumnDefinition Width="Auto"/>
+                                    </Grid.ColumnDefinitions>
+                                    <TextBlock x:Name="BrightnessSectionTitle" Text="Brightness &amp; Compatibility" FontSize="14" FontWeight="SemiBold" VerticalAlignment="Center"/>
+                                    <Button x:Name="ApplyMonitorLimitsButton" Grid.Column="1" Content="Apply" Style="{ThemeResource AccentButtonStyle}" IsEnabled="False" VerticalAlignment="Center"/>
+                                </Grid>
 
                                 <!-- Minimum Brightness (%) (All monitors) -->
                                 <Border
@@ -710,8 +717,9 @@
                                             <TextBlock x:Name="MonitorOffsetDescText" Text="Relative brightness offset applied compared to the Main Display" FontSize="12" Foreground="{ThemeResource TextFillColorSecondaryBrush}" TextWrapping="Wrap"/>
                                         </StackPanel>
                                         <StackPanel Grid.Column="2" Orientation="Horizontal" Spacing="8" VerticalAlignment="Center">
-                                            <Slider x:Name="MonitorOffsetSlider" Minimum="-100" Maximum="100" StepFrequency="1" Width="160" VerticalAlignment="Center"/>
+                                            <Slider x:Name="MonitorOffsetSlider" Minimum="-100" Maximum="100" StepFrequency="1" Width="120" VerticalAlignment="Center"/>
                                             <NumberBox x:Name="MonitorOffsetNumberBox" Minimum="-100" Maximum="100" Width="90" SpinButtonPlacementMode="Hidden" VerticalAlignment="Center"/>
+                                            <Button x:Name="ApplyMonitorOffsetButton" Content="Apply" Style="{ThemeResource AccentButtonStyle}" IsEnabled="False" VerticalAlignment="Center"/>
                                         </StackPanel>
                                     </Grid>
                                 </Border>
@@ -1201,8 +1209,8 @@
                                     </Grid.ColumnDefinitions>
                                     <FontIcon Glyph="&#xE708;" FontSize="16" Width="20" Height="20" Margin="0,0,16,0" VerticalAlignment="Center" Foreground="{ThemeResource TextFillColorSecondaryBrush}"/>
                                     <StackPanel Grid.Column="1" VerticalAlignment="Center" Margin="0,0,16,0">
-                                        <TextBlock Text="Separate Dark &amp; Light Colors" FontSize="14" FontWeight="Normal"/>
-                                        <TextBlock Text="Use a different overlay accent color when OSD is in dark mode" FontSize="12" Foreground="{ThemeResource TextFillColorSecondaryBrush}" TextWrapping="Wrap"/>
+                                        <TextBlock x:Name="OverlayDualColorTitleText" Text="Separate Dark &amp; Light Colors" FontSize="14" FontWeight="Normal"/>
+                                        <TextBlock x:Name="OverlayDualColorDescText" Text="Use a different overlay accent color when OSD is in dark mode" FontSize="12" Foreground="{ThemeResource TextFillColorSecondaryBrush}" TextWrapping="Wrap"/>
                                     </StackPanel>
                                     <StackPanel Grid.Column="2" Orientation="Horizontal" Spacing="8" HorizontalAlignment="Right" VerticalAlignment="Center">
                                         <TextBlock x:Name="OverlayDualColorStatusText" Text="Off" FontSize="14" VerticalAlignment="Center" Foreground="{ThemeResource TextFillColorPrimaryBrush}"/>
@@ -1223,8 +1231,8 @@
                                     </Grid.ColumnDefinitions>
                                     <FontIcon Glyph="&#xE790;" FontSize="16" Width="20" Height="20" Margin="0,0,16,0" VerticalAlignment="Center" Foreground="{ThemeResource TextFillColorSecondaryBrush}"/>
                                     <StackPanel Grid.Column="1" VerticalAlignment="Center" Margin="0,0,16,0">
-                                        <TextBlock Text="Dark Mode Color" FontSize="14" FontWeight="Normal"/>
-                                        <TextBlock Text="Custom accent color for the overlay brightness bar in dark mode" FontSize="12" Foreground="{ThemeResource TextFillColorSecondaryBrush}" TextWrapping="Wrap"/>
+                                        <TextBlock x:Name="OverlayDarkColorTitleText" Text="Dark Mode Color" FontSize="14" FontWeight="Normal"/>
+                                        <TextBlock x:Name="OverlayDarkColorDescText" Text="Custom accent color for the overlay brightness bar in dark mode" FontSize="12" Foreground="{ThemeResource TextFillColorSecondaryBrush}" TextWrapping="Wrap"/>
                                     </StackPanel>
                                     <StackPanel Grid.Column="2" Orientation="Horizontal" Spacing="8" VerticalAlignment="Center">
                                         <Button Padding="0" Width="32" Height="32" CornerRadius="4" ToolTipService.ToolTip="Choose color">
@@ -1792,8 +1800,8 @@
                                     </Grid.ColumnDefinitions>
                                     <FontIcon Glyph="&#xE708;" FontSize="16" Width="20" Height="20" Margin="0,0,16,0" VerticalAlignment="Center" Foreground="{ThemeResource TextFillColorSecondaryBrush}"/>
                                     <StackPanel Grid.Column="1" VerticalAlignment="Center" Margin="0,0,16,0">
-                                        <TextBlock Text="Separate Dark &amp; Light Colors" FontSize="14" FontWeight="Normal"/>
-                                        <TextBlock Text="Use a different flyout accent color when the flyout is in dark mode" FontSize="12" Foreground="{ThemeResource TextFillColorSecondaryBrush}" TextWrapping="Wrap"/>
+                                        <TextBlock x:Name="FlyoutDualColorTitleText" Text="Separate Dark &amp; Light Colors" FontSize="14" FontWeight="Normal"/>
+                                        <TextBlock x:Name="FlyoutDualColorDescText" Text="Use a different flyout accent color when the flyout is in dark mode" FontSize="12" Foreground="{ThemeResource TextFillColorSecondaryBrush}" TextWrapping="Wrap"/>
                                     </StackPanel>
                                     <StackPanel Grid.Column="2" Orientation="Horizontal" Spacing="8" HorizontalAlignment="Right" VerticalAlignment="Center">
                                         <TextBlock x:Name="FlyoutDualColorStatusText" Text="Off" FontSize="14" VerticalAlignment="Center" Foreground="{ThemeResource TextFillColorPrimaryBrush}"/>
@@ -1814,8 +1822,8 @@
                                     </Grid.ColumnDefinitions>
                                     <FontIcon Glyph="&#xE790;" FontSize="16" Width="20" Height="20" Margin="0,0,16,0" VerticalAlignment="Center" Foreground="{ThemeResource TextFillColorSecondaryBrush}"/>
                                     <StackPanel Grid.Column="1" VerticalAlignment="Center" Margin="0,0,16,0">
-                                        <TextBlock Text="Dark Mode Color" FontSize="14" FontWeight="Normal"/>
-                                        <TextBlock Text="Custom accent color for the flyout slider track in dark mode" FontSize="12" Foreground="{ThemeResource TextFillColorSecondaryBrush}" TextWrapping="Wrap"/>
+                                        <TextBlock x:Name="FlyoutDarkColorTitleText" Text="Dark Mode Color" FontSize="14" FontWeight="Normal"/>
+                                        <TextBlock x:Name="FlyoutDarkColorDescText" Text="Custom accent color for the flyout slider track in dark mode" FontSize="12" Foreground="{ThemeResource TextFillColorSecondaryBrush}" TextWrapping="Wrap"/>
                                     </StackPanel>
                                     <StackPanel Grid.Column="2" Orientation="Horizontal" Spacing="8" VerticalAlignment="Center">
                                         <Button Padding="0" Width="32" Height="32" CornerRadius="4" ToolTipService.ToolTip="Choose color">

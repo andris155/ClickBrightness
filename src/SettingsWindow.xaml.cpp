@@ -35,35 +35,55 @@
 
 namespace
 {
+    static std::wstring FormatIntPlaceholder(std::wstring text, int value)
+    {
+        std::wstring rep = std::to_wstring(value);
+        size_t pos = 0;
+        while ((pos = text.find(L"%d", pos)) != std::wstring::npos)
+        {
+            text.replace(pos, 2, rep);
+            pos += rep.size();
+        }
+        return text;
+    }
+
     struct SunIconPreset
     {
         const wchar_t* spec;
+        const wchar_t* locKey;
         const wchar_t* label;
     };
 
     static const SunIconPreset kSunIconPresets[] = {
-        { L"preset:sun",        L"Sun (Default)" },
-        { L"preset:sun-dark",   L"Sun (Dark)" },
-        { L"preset:sun-black",  L"Sun (Black)" },
-        { L"preset:sun-white",  L"Sun (White)" },
-        { L"preset:sun-red",    L"Sun (Red)" },
-        { L"preset:sun-orange", L"Sun (Orange)" },
-        { L"preset:sun-green",  L"Sun (Green)" },
-        { L"preset:sun-teal",   L"Sun (Teal)" },
-        { L"preset:sun-blue",   L"Sun (Blue)" },
-        { L"preset:sun-purple", L"Sun (Purple)" },
-        { L"preset:sun-pink",   L"Sun (Pink)" },
-        { L"preset:sun-gray",   L"Sun (Gray)" },
+        { L"preset:sun",        L"Preset_Sun_Default", L"Sun (Default)" },
+        { L"preset:sun-dark",   L"Preset_Sun_Dark",    L"Sun (Dark)" },
+        { L"preset:sun-black",  L"Preset_Sun_Black",   L"Sun (Black)" },
+        { L"preset:sun-white",  L"Preset_Sun_White",   L"Sun (White)" },
+        { L"preset:sun-red",    L"Preset_Sun_Red",     L"Sun (Red)" },
+        { L"preset:sun-orange", L"Preset_Sun_Orange",  L"Sun (Orange)" },
+        { L"preset:sun-green",  L"Preset_Sun_Green",   L"Sun (Green)" },
+        { L"preset:sun-teal",   L"Preset_Sun_Teal",    L"Sun (Teal)" },
+        { L"preset:sun-blue",   L"Preset_Sun_Blue",    L"Sun (Blue)" },
+        { L"preset:sun-purple", L"Preset_Sun_Purple",  L"Sun (Purple)" },
+        { L"preset:sun-pink",   L"Preset_Sun_Pink",    L"Sun (Pink)" },
+        { L"preset:sun-gray",   L"Preset_Sun_Gray",    L"Sun (Gray)" },
     };
 
-    static void PopulateSunPresetComboBox(winrt::Microsoft::UI::Xaml::Controls::ComboBox const& cb)
+    static void PopulateSunPresetComboBox(winrt::Microsoft::UI::Xaml::Controls::ComboBox const& cb, bool forceRefresh = false)
     {
-        if (!cb || cb.Items().Size() > 0) return;
+        if (!cb) return;
+        if (cb.Items().Size() > 0 && !forceRefresh) return;
+        int prevIdx = cb.SelectedIndex();
+        cb.Items().Clear();
         for (const auto& p : kSunIconPresets)
         {
-            cb.Items().Append(winrt::box_value(winrt::hstring(p.label)));
+            cb.Items().Append(winrt::box_value(winrt::hstring(g_Loc.Get(p.locKey, p.label))));
         }
-        cb.Items().Append(winrt::box_value(winrt::hstring(L"Custom File...")));
+        cb.Items().Append(winrt::box_value(winrt::hstring(g_Loc.Get(L"Preset_CustomFile", L"Custom File..."))));
+        if (prevIdx >= 0 && prevIdx < static_cast<int>(cb.Items().Size()))
+        {
+            cb.SelectedIndex(prevIdx);
+        }
     }
 
     static void SelectSunPresetInComboBox(winrt::Microsoft::UI::Xaml::Controls::ComboBox const& cb, const std::wstring& spec)
@@ -1298,55 +1318,109 @@ namespace winrt::ClickBrightness::implementation
             UpdateScheduleTimeline();
         };
 
-        auto applyMinBrightness = [this, syncScheduleBounds](int val) {
-            val = (std::clamp)(val, 0, 100);
-            auto& cfg = g_Settings.GetOrCreateMonitorConfig(m_selectedConfigMonitorId);
-            cfg.minBrightnessPct = val;
-            if (cfg.maxBrightnessPct < val) cfg.maxBrightnessPct = val;
-            m_isUpdatingUI = true;
-            MonitorMinBrightnessSlider().Value(cfg.minBrightnessPct);
-            MonitorMinBrightnessNumberBox().Value(cfg.minBrightnessPct);
-            MonitorMaxBrightnessSlider().Value(cfg.maxBrightnessPct);
-            MonitorMaxBrightnessNumberBox().Value(cfg.maxBrightnessPct);
-            m_isUpdatingUI = false;
-            syncScheduleBounds();
-            ScheduleSave(false, true);
-        };
-        auto applyMaxBrightness = [this, syncScheduleBounds](int val) {
-            val = (std::clamp)(val, 0, 100);
-            auto& cfg = g_Settings.GetOrCreateMonitorConfig(m_selectedConfigMonitorId);
-            cfg.maxBrightnessPct = val;
-            if (cfg.minBrightnessPct > val) cfg.minBrightnessPct = val;
-            m_isUpdatingUI = true;
-            MonitorMinBrightnessSlider().Value(cfg.minBrightnessPct);
-            MonitorMinBrightnessNumberBox().Value(cfg.minBrightnessPct);
-            MonitorMaxBrightnessSlider().Value(cfg.maxBrightnessPct);
-            MonitorMaxBrightnessNumberBox().Value(cfg.maxBrightnessPct);
-            m_isUpdatingUI = false;
-            syncScheduleBounds();
-            ScheduleSave(false, true);
+        auto updateMonitorLimitsApplyState = [this]() {
+            if (m_selectedConfigMonitorId.empty()) return;
+            const auto* cfg = g_Settings.FindMonitorConfig(m_selectedConfigMonitorId);
+            int savedMin = cfg ? cfg->minBrightnessPct : 0;
+            int savedMax = cfg ? cfg->maxBrightnessPct : 100;
+            int uiMin = (std::clamp)(static_cast<int>(std::round(MonitorMinBrightnessSlider().Value())), 0, 100);
+            int uiMax = (std::clamp)(static_cast<int>(std::round(MonitorMaxBrightnessSlider().Value())), 0, 100);
+            ApplyMonitorLimitsButton().IsEnabled(uiMin != savedMin || uiMax != savedMax);
         };
 
-        MonitorMinBrightnessSlider().ValueChanged([this, applyMinBrightness](auto&&, auto&& e)
+        auto previewMinBrightness = [this, updateMonitorLimitsApplyState](int val) {
+            val = (std::clamp)(val, 0, 100);
+            int curMax = (std::clamp)(static_cast<int>(std::round(MonitorMaxBrightnessSlider().Value())), 0, 100);
+            if (curMax < val) curMax = val;
+            m_isUpdatingUI = true;
+            MonitorMinBrightnessSlider().Value(val);
+            MonitorMinBrightnessNumberBox().Value(val);
+            MonitorMaxBrightnessSlider().Value(curMax);
+            MonitorMaxBrightnessNumberBox().Value(curMax);
+            m_isUpdatingUI = false;
+            updateMonitorLimitsApplyState();
+        };
+        auto previewMaxBrightness = [this, updateMonitorLimitsApplyState](int val) {
+            val = (std::clamp)(val, 0, 100);
+            int curMin = (std::clamp)(static_cast<int>(std::round(MonitorMinBrightnessSlider().Value())), 0, 100);
+            if (curMin > val) curMin = val;
+            m_isUpdatingUI = true;
+            MonitorMinBrightnessSlider().Value(curMin);
+            MonitorMinBrightnessNumberBox().Value(curMin);
+            MonitorMaxBrightnessSlider().Value(val);
+            MonitorMaxBrightnessNumberBox().Value(val);
+            m_isUpdatingUI = false;
+            updateMonitorLimitsApplyState();
+        };
+
+        MonitorMinBrightnessSlider().ValueChanged([this, previewMinBrightness](auto&&, auto&& e)
         {
             if (m_isUpdatingUI || m_selectedConfigMonitorId.empty()) return;
-            applyMinBrightness(static_cast<int>(std::round(e.NewValue())));
+            previewMinBrightness(static_cast<int>(std::round(e.NewValue())));
         });
-        MonitorMinBrightnessNumberBox().ValueChanged([this, applyMinBrightness](auto&&, auto&& e)
+        MonitorMinBrightnessNumberBox().ValueChanged([this, previewMinBrightness](auto&&, auto&& e)
         {
             if (m_isUpdatingUI || m_selectedConfigMonitorId.empty() || std::isnan(e.NewValue())) return;
-            applyMinBrightness(static_cast<int>(std::round(e.NewValue())));
+            previewMinBrightness(static_cast<int>(std::round(e.NewValue())));
         });
 
-        MonitorMaxBrightnessSlider().ValueChanged([this, applyMaxBrightness](auto&&, auto&& e)
+        MonitorMaxBrightnessSlider().ValueChanged([this, previewMaxBrightness](auto&&, auto&& e)
         {
             if (m_isUpdatingUI || m_selectedConfigMonitorId.empty()) return;
-            applyMaxBrightness(static_cast<int>(std::round(e.NewValue())));
+            previewMaxBrightness(static_cast<int>(std::round(e.NewValue())));
         });
-        MonitorMaxBrightnessNumberBox().ValueChanged([this, applyMaxBrightness](auto&&, auto&& e)
+        MonitorMaxBrightnessNumberBox().ValueChanged([this, previewMaxBrightness](auto&&, auto&& e)
         {
             if (m_isUpdatingUI || m_selectedConfigMonitorId.empty() || std::isnan(e.NewValue())) return;
-            applyMaxBrightness(static_cast<int>(std::round(e.NewValue())));
+            previewMaxBrightness(static_cast<int>(std::round(e.NewValue())));
+        });
+
+        ApplyMonitorLimitsButton().Click([this, syncScheduleBounds](auto&&, auto&&)
+        {
+            if (m_selectedConfigMonitorId.empty()) return;
+            int minVal = (std::clamp)(static_cast<int>(std::round(MonitorMinBrightnessSlider().Value())), 0, 100);
+            int maxVal = (std::clamp)(static_cast<int>(std::round(MonitorMaxBrightnessSlider().Value())), 0, 100);
+            if (maxVal < minVal) maxVal = minVal;
+            auto& cfg = g_Settings.GetOrCreateMonitorConfig(m_selectedConfigMonitorId);
+            cfg.minBrightnessPct = minVal;
+            cfg.maxBrightnessPct = maxVal;
+            ApplyMonitorLimitsButton().IsEnabled(false);
+            syncScheduleBounds();
+            ApplyAndSave();
+
+            bool isMain = (_wcsicmp(m_selectedConfigMonitorId.c_str(), g_Settings.mainMonitorId.c_str()) == 0);
+            if (!isMain && cfg.controlMode == 0)
+            {
+                int syncBase = g_MonitorManager.GetTargetControlBrightness(L"");
+                int newEff = g_MonitorManager.GetEffectiveSyncedBrightness(m_selectedConfigMonitorId, syncBase);
+                int curB = g_MonitorManager.GetCachedMonitorBrightnessById(m_selectedConfigMonitorId);
+                if (curB != newEff)
+                {
+                    g_MonitorManager.SetMonitorBrightnessTarget(L"", syncBase, true);
+                    g_TrayIcon.UpdateBrightnessForTarget(m_selectedConfigMonitorId, newEff);
+                    g_FlyoutWindow.SetBrightness(syncBase, false);
+                }
+            }
+            else
+            {
+                int curB = g_MonitorManager.GetCachedMonitorBrightnessById(m_selectedConfigMonitorId);
+                if (curB < minVal || curB > maxVal)
+                {
+                    int clampedB = (std::clamp)(curB, minVal, maxVal);
+                    g_MonitorManager.SetMonitorBrightnessTarget(m_selectedConfigMonitorId, clampedB, true);
+                    if (isMain)
+                    {
+                        g_TrayIcon.UpdateBrightness(clampedB);
+                        g_FlyoutWindow.SetBrightness(clampedB, false);
+                    }
+                    else
+                    {
+                        g_TrayIcon.UpdateBrightnessForTarget(m_selectedConfigMonitorId, clampedB);
+                        g_FlyoutWindow.SetBrightnessForTarget(m_selectedConfigMonitorId, clampedB, false);
+                    }
+                }
+            }
+            g_FlyoutWindow.RefreshOnDisplayChange();
         });
 
         // Per-Monitor Force Low-Level VCP 0x10
@@ -1361,50 +1435,91 @@ namespace winrt::ClickBrightness::implementation
             g_FlyoutWindow.RefreshOnDisplayChange();
         });
 
-        // Per-Monitor Offset Slider & NumberBox
-        MonitorOffsetSlider().ValueChanged([this](auto&&, auto&& e)
+        // Per-Monitor Offset Slider, NumberBox & Apply
+        auto updateMonitorOffsetApplyState = [this]() {
+            if (m_selectedConfigMonitorId.empty()) return;
+            const auto* cfg = g_Settings.FindMonitorConfig(m_selectedConfigMonitorId);
+            int savedOffset = cfg ? cfg->offset : 0;
+            int uiOffset = (std::clamp)(static_cast<int>(std::round(MonitorOffsetSlider().Value())), -100, 100);
+            ApplyMonitorOffsetButton().IsEnabled(uiOffset != savedOffset);
+        };
+
+        MonitorOffsetSlider().ValueChanged([this, updateMonitorOffsetApplyState](auto&&, auto&& e)
         {
             if (m_isUpdatingUI || m_selectedConfigMonitorId.empty()) return;
-            int val = static_cast<int>(std::round(e.NewValue()));
-            val = (std::clamp)(val, -100, 100);
-            g_Settings.GetOrCreateMonitorConfig(m_selectedConfigMonitorId).offset = val;
+            int val = (std::clamp)(static_cast<int>(std::round(e.NewValue())), -100, 100);
             m_isUpdatingUI = true;
             MonitorOffsetNumberBox().Value(val);
             m_isUpdatingUI = false;
-            ScheduleSave(false, true);
+            updateMonitorOffsetApplyState();
         });
 
-        MonitorOffsetNumberBox().ValueChanged([this](auto&&, auto&& e)
+        MonitorOffsetNumberBox().ValueChanged([this, updateMonitorOffsetApplyState](auto&&, auto&& e)
         {
-            if (m_isUpdatingUI || m_selectedConfigMonitorId.empty()) return;
-            if (std::isnan(e.NewValue())) return;
-            int val = static_cast<int>(std::round(e.NewValue()));
-            val = (std::clamp)(val, -100, 100);
-            g_Settings.GetOrCreateMonitorConfig(m_selectedConfigMonitorId).offset = val;
+            if (m_isUpdatingUI || m_selectedConfigMonitorId.empty() || std::isnan(e.NewValue())) return;
+            int val = (std::clamp)(static_cast<int>(std::round(e.NewValue())), -100, 100);
             m_isUpdatingUI = true;
             MonitorOffsetSlider().Value(val);
             m_isUpdatingUI = false;
-            ScheduleSave(false, true);
+            updateMonitorOffsetApplyState();
+        });
+
+        auto syncSelectedMonitorIfNeeded = [this]()
+        {
+            int syncBase = g_MonitorManager.GetTargetControlBrightness(L"");
+            int newEff = g_MonitorManager.GetEffectiveSyncedBrightness(m_selectedConfigMonitorId, syncBase);
+            int curB = g_MonitorManager.GetCachedMonitorBrightnessById(m_selectedConfigMonitorId);
+            if (curB != newEff)
+            {
+                g_MonitorManager.SetMonitorBrightnessTarget(L"", syncBase, true);
+                g_TrayIcon.UpdateBrightnessForTarget(m_selectedConfigMonitorId, newEff);
+                g_FlyoutWindow.SetBrightness(syncBase, false);
+            }
+        };
+
+        ApplyMonitorOffsetButton().Click([this, syncSelectedMonitorIfNeeded](auto&&, auto&&)
+        {
+            if (m_selectedConfigMonitorId.empty()) return;
+            int val = (std::clamp)(static_cast<int>(std::round(MonitorOffsetSlider().Value())), -100, 100);
+            auto& cfg = g_Settings.GetOrCreateMonitorConfig(m_selectedConfigMonitorId);
+            cfg.offset = val;
+            ApplyMonitorOffsetButton().IsEnabled(false);
+            ApplyAndSave();
+
+            if (cfg.controlMode == 0)
+            {
+                syncSelectedMonitorIfNeeded();
+            }
         });
 
         // Sync Overscroll Max (100%)
-        SyncOverscrollMaxToggle().Toggled([this](auto&&, auto&&)
+        SyncOverscrollMaxToggle().Toggled([this, syncSelectedMonitorIfNeeded](auto&&, auto&&)
         {
             if (m_isUpdatingUI || m_selectedConfigMonitorId.empty()) return;
             bool on = SyncOverscrollMaxToggle().IsOn();
-            g_Settings.GetOrCreateMonitorConfig(m_selectedConfigMonitorId).syncOverscrollMax = on;
+            auto& cfg = g_Settings.GetOrCreateMonitorConfig(m_selectedConfigMonitorId);
+            cfg.syncOverscrollMax = on;
             SyncOverscrollMaxStatusText().Text(on ? g_Loc.Get(L"Common_On", L"On") : g_Loc.Get(L"Common_Off", L"Off"));
             ApplyAndSave();
+            if (cfg.controlMode == 0)
+            {
+                syncSelectedMonitorIfNeeded();
+            }
         });
 
         // Sync Overscroll Min (0%)
-        SyncOverscrollMinToggle().Toggled([this](auto&&, auto&&)
+        SyncOverscrollMinToggle().Toggled([this, syncSelectedMonitorIfNeeded](auto&&, auto&&)
         {
             if (m_isUpdatingUI || m_selectedConfigMonitorId.empty()) return;
             bool on = SyncOverscrollMinToggle().IsOn();
-            g_Settings.GetOrCreateMonitorConfig(m_selectedConfigMonitorId).syncOverscrollMin = on;
+            auto& cfg = g_Settings.GetOrCreateMonitorConfig(m_selectedConfigMonitorId);
+            cfg.syncOverscrollMin = on;
             SyncOverscrollMinStatusText().Text(on ? g_Loc.Get(L"Common_On", L"On") : g_Loc.Get(L"Common_Off", L"Off"));
             ApplyAndSave();
+            if (cfg.controlMode == 0)
+            {
+                syncSelectedMonitorIfNeeded();
+            }
         });
 
         // App Theme ComboBox
@@ -2544,58 +2659,68 @@ namespace winrt::ClickBrightness::implementation
 
             for (int i = 0; i < 10; ++i)
             {
-                winrt::Microsoft::UI::Xaml::Controls::Border card;
-                if (cardBg) card.Background(cardBg);
-                if (cardBorder) card.BorderBrush(cardBorder);
-                card.BorderThickness({ 1, 1, 1, 1 });
-                card.CornerRadius({ 4, 4, 4, 4 });
-                card.Padding({ 16, 12, 16, 12 });
-                card.Margin({ 0, 0, 0, 4 });
-                card.Visibility(i == 0 ? winrt::Microsoft::UI::Xaml::Visibility::Visible : winrt::Microsoft::UI::Xaml::Visibility::Collapsed);
+                winrt::Microsoft::UI::Xaml::Controls::StackPanel slotContainer;
+                slotContainer.Spacing(0);
+                slotContainer.Visibility(i == 0 ? winrt::Microsoft::UI::Xaml::Visibility::Visible : winrt::Microsoft::UI::Xaml::Visibility::Collapsed);
 
-                winrt::Microsoft::UI::Xaml::Controls::Grid rowGrid;
-                winrt::Microsoft::UI::Xaml::Controls::ColumnDefinition c0, c1, c2;
-                c0.Width(winrt::Microsoft::UI::Xaml::GridLengthHelper::Auto());
-                c1.Width(winrt::Microsoft::UI::Xaml::GridLengthHelper::FromValueAndType(1, winrt::Microsoft::UI::Xaml::GridUnitType::Star));
-                c2.Width(winrt::Microsoft::UI::Xaml::GridLengthHelper::Auto());
-                rowGrid.ColumnDefinitions().Append(c0);
-                rowGrid.ColumnDefinitions().Append(c1);
-                rowGrid.ColumnDefinitions().Append(c2);
+                auto makeCard = [&](const wchar_t* glyphHex, const std::wstring& title, const std::wstring& desc,
+                                    winrt::Microsoft::UI::Xaml::FrameworkElement const& rightControl,
+                                    winrt::Microsoft::UI::Xaml::Controls::TextBlock& outTitle,
+                                    winrt::Microsoft::UI::Xaml::Controls::TextBlock& outDesc) -> winrt::Microsoft::UI::Xaml::Controls::Border
+                {
+                    winrt::Microsoft::UI::Xaml::Controls::Border card;
+                    if (cardBg) card.Background(cardBg);
+                    if (cardBorder) card.BorderBrush(cardBorder);
+                    card.BorderThickness({ 1, 1, 1, 1 });
+                    card.CornerRadius({ 4, 4, 4, 4 });
+                    card.Padding({ 16, 12, 16, 12 });
+                    card.Margin({ 0, 0, 0, 4 });
 
-                winrt::Microsoft::UI::Xaml::Controls::FontIcon icon;
-                icon.Glyph(L"\xE823");
-                icon.FontSize(16);
-                icon.Width(20);
-                icon.Height(20);
-                icon.Margin({ 0, 0, 16, 0 });
-                icon.VerticalAlignment(winrt::Microsoft::UI::Xaml::VerticalAlignment::Center);
-                if (secFg) icon.Foreground(secFg);
-                winrt::Microsoft::UI::Xaml::Controls::Grid::SetColumn(icon, 0);
+                    winrt::Microsoft::UI::Xaml::Controls::Grid rowGrid;
+                    winrt::Microsoft::UI::Xaml::Controls::ColumnDefinition c0, c1, c2;
+                    c0.Width(winrt::Microsoft::UI::Xaml::GridLengthHelper::Auto());
+                    c1.Width(winrt::Microsoft::UI::Xaml::GridLengthHelper::FromValueAndType(1, winrt::Microsoft::UI::Xaml::GridUnitType::Star));
+                    c2.Width(winrt::Microsoft::UI::Xaml::GridLengthHelper::Auto());
+                    rowGrid.ColumnDefinitions().Append(c0);
+                    rowGrid.ColumnDefinitions().Append(c1);
+                    rowGrid.ColumnDefinitions().Append(c2);
 
-                winrt::Microsoft::UI::Xaml::Controls::StackPanel textStack;
-                textStack.VerticalAlignment(winrt::Microsoft::UI::Xaml::VerticalAlignment::Center);
-                textStack.Margin({ 0, 0, 16, 0 });
+                    winrt::Microsoft::UI::Xaml::Controls::FontIcon icon;
+                    icon.Glyph(glyphHex);
+                    icon.FontSize(16);
+                    icon.Width(20);
+                    icon.Height(20);
+                    icon.Margin({ 0, 0, 16, 0 });
+                    icon.VerticalAlignment(winrt::Microsoft::UI::Xaml::VerticalAlignment::Center);
+                    if (secFg) icon.Foreground(secFg);
+                    winrt::Microsoft::UI::Xaml::Controls::Grid::SetColumn(icon, 0);
 
-                winrt::Microsoft::UI::Xaml::Controls::TextBlock titleTxt;
-                wchar_t tbuf[64];
-                swprintf_s(tbuf, L"Schedule #%d", i + 1);
-                titleTxt.Text(tbuf);
-                titleTxt.FontSize(14);
+                    winrt::Microsoft::UI::Xaml::Controls::StackPanel textStack;
+                    textStack.VerticalAlignment(winrt::Microsoft::UI::Xaml::VerticalAlignment::Center);
+                    textStack.Margin({ 0, 0, 16, 0 });
 
-                winrt::Microsoft::UI::Xaml::Controls::TextBlock descTxt;
-                descTxt.Text(L"Scheduled time and target brightness");
-                descTxt.FontSize(12);
-                descTxt.TextWrapping(winrt::Microsoft::UI::Xaml::TextWrapping::Wrap);
-                if (secFg) descTxt.Foreground(secFg);
+                    outTitle = winrt::Microsoft::UI::Xaml::Controls::TextBlock();
+                    outTitle.Text(title);
+                    outTitle.FontSize(14);
 
-                textStack.Children().Append(titleTxt);
-                textStack.Children().Append(descTxt);
-                winrt::Microsoft::UI::Xaml::Controls::Grid::SetColumn(textStack, 1);
+                    outDesc = winrt::Microsoft::UI::Xaml::Controls::TextBlock();
+                    outDesc.Text(desc);
+                    outDesc.FontSize(12);
+                    outDesc.TextWrapping(winrt::Microsoft::UI::Xaml::TextWrapping::Wrap);
+                    if (secFg) outDesc.Foreground(secFg);
 
-                winrt::Microsoft::UI::Xaml::Controls::StackPanel ctrlStack;
-                ctrlStack.Orientation(winrt::Microsoft::UI::Xaml::Controls::Orientation::Horizontal);
-                ctrlStack.Spacing(10);
-                ctrlStack.VerticalAlignment(winrt::Microsoft::UI::Xaml::VerticalAlignment::Center);
+                    textStack.Children().Append(outTitle);
+                    textStack.Children().Append(outDesc);
+                    winrt::Microsoft::UI::Xaml::Controls::Grid::SetColumn(textStack, 1);
+
+                    winrt::Microsoft::UI::Xaml::Controls::Grid::SetColumn(rightControl, 2);
+
+                    rowGrid.Children().Append(icon);
+                    rowGrid.Children().Append(textStack);
+                    rowGrid.Children().Append(rightControl);
+                    card.Child(rowGrid);
+                    return card;
+                };
 
                 winrt::Microsoft::UI::Xaml::Controls::TimePicker tp;
                 tp.ClockIdentifier(L"24HourClock");
@@ -2615,16 +2740,26 @@ namespace winrt::ClickBrightness::implementation
                 nb.SpinButtonPlacementMode(winrt::Microsoft::UI::Xaml::Controls::NumberBoxSpinButtonPlacementMode::Hidden);
                 nb.VerticalAlignment(winrt::Microsoft::UI::Xaml::VerticalAlignment::Center);
 
-                ctrlStack.Children().Append(tp);
-                ctrlStack.Children().Append(sl);
-                ctrlStack.Children().Append(nb);
-                winrt::Microsoft::UI::Xaml::Controls::Grid::SetColumn(ctrlStack, 2);
+                winrt::Microsoft::UI::Xaml::Controls::StackPanel brightCtrlStack;
+                brightCtrlStack.Orientation(winrt::Microsoft::UI::Xaml::Controls::Orientation::Horizontal);
+                brightCtrlStack.Spacing(10);
+                brightCtrlStack.VerticalAlignment(winrt::Microsoft::UI::Xaml::VerticalAlignment::Center);
+                brightCtrlStack.Children().Append(sl);
+                brightCtrlStack.Children().Append(nb);
 
-                rowGrid.Children().Append(icon);
-                rowGrid.Children().Append(textStack);
-                rowGrid.Children().Append(ctrlStack);
-                card.Child(rowGrid);
-                ScheduleMoreSlotsPanel().Children().Append(card);
+                int slotNum = i + 1;
+                std::wstring tTitle = FormatIntPlaceholder(g_Loc.Get(L"Opt_ScheduleExtraTime", L"Schedule #%d Start Time"), slotNum);
+                std::wstring tDesc = FormatIntPlaceholder(g_Loc.Get(L"Desc_ScheduleExtraTime", L"Time of day when Schedule #%d brightness is applied"), slotNum);
+                std::wstring bTitle = FormatIntPlaceholder(g_Loc.Get(L"Opt_ScheduleExtraBrightness", L"Schedule #%d Brightness (%)"), slotNum);
+                std::wstring bDesc = FormatIntPlaceholder(g_Loc.Get(L"Desc_ScheduleExtraBrightness", L"Target brightness for Schedule #%d"), slotNum);
+
+                winrt::Microsoft::UI::Xaml::Controls::TextBlock timeTitleTxt, timeDescTxt, brightTitleTxt, brightDescTxt;
+                auto timeCard = makeCard(L"\xE823", tTitle, tDesc, tp, timeTitleTxt, timeDescTxt);
+                auto brightCard = makeCard(L"\xE706", bTitle, bDesc, brightCtrlStack, brightTitleTxt, brightDescTxt);
+
+                slotContainer.Children().Append(timeCard);
+                slotContainer.Children().Append(brightCard);
+                ScheduleMoreSlotsPanel().Children().Append(slotContainer);
 
                 tp.TimeChanged([this, i](auto&&, winrt::Microsoft::UI::Xaml::Controls::TimePickerValueChangedEventArgs const& e)
                 {
@@ -2665,7 +2800,7 @@ namespace winrt::ClickBrightness::implementation
                     updateScheduleMoreApplyState();
                 });
 
-                m_scheduleExtraSlotsUI.push_back({ card, titleTxt, descTxt, tp, sl, nb });
+                m_scheduleExtraSlotsUI.push_back({ slotContainer, timeTitleTxt, timeDescTxt, brightTitleTxt, brightDescTxt, tp, sl, nb });
             }
         }
 
@@ -3624,10 +3759,12 @@ namespace winrt::ClickBrightness::implementation
         MonitorMinBrightnessNumberBox().Value(cfg->minBrightnessPct);
         MonitorMaxBrightnessSlider().Value(cfg->maxBrightnessPct);
         MonitorMaxBrightnessNumberBox().Value(cfg->maxBrightnessPct);
+        ApplyMonitorLimitsButton().IsEnabled(false);
         MonitorForceVcp10Toggle().IsOn(cfg->forceLowLevelVcp10);
         MonitorForceVcp10StatusText().Text(cfg->forceLowLevelVcp10 ? g_Loc.Get(L"Common_On", L"On") : g_Loc.Get(L"Common_Off", L"Off"));
         MonitorOffsetSlider().Value(cfg->offset);
         MonitorOffsetNumberBox().Value(cfg->offset);
+        ApplyMonitorOffsetButton().IsEnabled(false);
         SyncOverscrollMaxToggle().IsOn(cfg->syncOverscrollMax);
         SyncOverscrollMaxStatusText().Text(cfg->syncOverscrollMax ? g_Loc.Get(L"Common_On", L"On") : g_Loc.Get(L"Common_Off", L"Off"));
         SyncOverscrollMinToggle().IsOn(cfg->syncOverscrollMin);
@@ -3840,14 +3977,17 @@ namespace winrt::ClickBrightness::implementation
         ScheduleMoreCountTitleText().Text(g_Loc.Get(L"Opt_ScheduleMoreCount", L"Extra Schedules Count"));
         ScheduleMoreCountDescText().Text(g_Loc.Get(L"Desc_ScheduleMoreCount", L"Number of additional scheduled brightness transitions (1-10)"));
         {
-            std::wstring slotFmt = g_Loc.Get(L"Opt_ScheduleExtraSlot", L"Schedule #%d");
-            std::wstring slotDesc = g_Loc.Get(L"Desc_ScheduleExtraSlot", L"Scheduled time and target brightness");
+            std::wstring timeTitleFmt = g_Loc.Get(L"Opt_ScheduleExtraTime", L"Schedule #%d Start Time");
+            std::wstring timeDescFmt = g_Loc.Get(L"Desc_ScheduleExtraTime", L"Time of day when Schedule #%d brightness is applied");
+            std::wstring brightTitleFmt = g_Loc.Get(L"Opt_ScheduleExtraBrightness", L"Schedule #%d Brightness (%)");
+            std::wstring brightDescFmt = g_Loc.Get(L"Desc_ScheduleExtraBrightness", L"Target brightness for Schedule #%d");
             for (int i = 0; i < static_cast<int>(m_scheduleExtraSlotsUI.size()); ++i)
             {
-                wchar_t sbuf[64];
-                swprintf_s(sbuf, slotFmt.c_str(), i + 1);
-                m_scheduleExtraSlotsUI[i].titleText.Text(sbuf);
-                m_scheduleExtraSlotsUI[i].descText.Text(slotDesc);
+                int slotNum = i + 1;
+                m_scheduleExtraSlotsUI[i].timeTitleText.Text(FormatIntPlaceholder(timeTitleFmt, slotNum));
+                m_scheduleExtraSlotsUI[i].timeDescText.Text(FormatIntPlaceholder(timeDescFmt, slotNum));
+                m_scheduleExtraSlotsUI[i].brightTitleText.Text(FormatIntPlaceholder(brightTitleFmt, slotNum));
+                m_scheduleExtraSlotsUI[i].brightDescText.Text(FormatIntPlaceholder(brightDescFmt, slotNum));
             }
         }
         ScheduleBrightnessSectionTitle().Text(g_Loc.Get(L"Sec_ScheduleBrightness", L"Brightness Levels"));
@@ -3899,8 +4039,21 @@ namespace winrt::ClickBrightness::implementation
         MonitorControlModeDescText().Text(g_Loc.Get(L"Desc_MonitorControlMode", L"Sync follows the Main Display with an offset; Separate uses independent controls"));
         MonitorModeItemSync().Content(box_value(g_Loc.Get(L"MonitorMode_Sync", L"Sync")));
         MonitorModeItemSeparate().Content(box_value(g_Loc.Get(L"MonitorMode_Separate", L"Separate")));
+        {
+            int curModeIdx = MonitorControlModeComboBox().SelectedIndex();
+            if (curModeIdx >= 0)
+            {
+                bool prev = m_isUpdatingUI;
+                m_isUpdatingUI = true;
+                MonitorControlModeComboBox().SelectedIndex(-1);
+                MonitorControlModeComboBox().SelectedIndex(curModeIdx);
+                m_isUpdatingUI = prev;
+            }
+        }
         MonitorMinBrightnessTitleText().Text(g_Loc.Get(L"Opt_MonitorMinBrightness", L"Minimum Brightness (%)"));
         MonitorMinBrightnessDescText().Text(g_Loc.Get(L"Desc_MonitorMinBrightness", L"Lowest brightness percentage allowed for this display (0-100%)"));
+        ApplyMonitorLimitsButton().Content(box_value(g_Loc.Get(L"Btn_Apply", L"Apply")));
+        ApplyMonitorOffsetButton().Content(box_value(g_Loc.Get(L"Btn_Apply", L"Apply")));
         MonitorMaxBrightnessTitleText().Text(g_Loc.Get(L"Opt_MonitorMaxBrightness", L"Maximum Brightness (%)"));
         MonitorMaxBrightnessDescText().Text(g_Loc.Get(L"Desc_MonitorMaxBrightness", L"Highest brightness percentage allowed for this display (0-100%)"));
         MonitorForceVcp10TitleText().Text(g_Loc.Get(L"Opt_MonitorForceVcp10", L"Force Low-Level DDC/CI (VCP 0x10)"));
@@ -4009,6 +4162,10 @@ namespace winrt::ClickBrightness::implementation
         OverlayUseWindowsAccentStatusText().Text(OverlayUseWindowsAccentToggle().IsOn() ? g_Loc.Get(L"Common_On", L"On") : g_Loc.Get(L"Common_Off", L"Off"));
         OverlayCustomAccentTitleText().Text(g_Loc.Get(L"Opt_OverlayCustomAccent", L"Custom Accent Color"));
         OverlayCustomAccentDescText().Text(g_Loc.Get(L"Desc_OverlayCustomAccent", L"Fill color for overlay brightness bar (configured when Windows accent is off)"));
+        OverlayDualColorTitleText().Text(g_Loc.Get(L"Opt_OverlayDualColor", L"Separate Dark & Light Colors"));
+        OverlayDualColorDescText().Text(g_Loc.Get(L"Desc_OverlayDualColor", L"Use a different overlay accent color when OSD is in dark mode"));
+        OverlayDarkColorTitleText().Text(g_Loc.Get(L"Opt_OverlayDarkColor", L"Dark Mode Color"));
+        OverlayDarkColorDescText().Text(g_Loc.Get(L"Desc_OverlayDarkColor", L"Custom accent color for the overlay brightness bar in dark mode"));
 
         OverlayTimeoutTitleText().Text(g_Loc.Get(L"Opt_OverlayTimeout", L"Hide Time (ms)"));
         OverlayTimeoutDescText().Text(g_Loc.Get(L"Desc_OverlayTimeout", L"Auto-hide timeout for banner overlay"));
@@ -4036,6 +4193,13 @@ namespace winrt::ClickBrightness::implementation
         TrayIconDualCustomIconStatusText().Text(TrayIconDualCustomIconToggle().IsOn() ? g_Loc.Get(L"Common_On", L"On") : g_Loc.Get(L"Common_Off", L"Off"));
         TrayCustomIconDarkTitleText().Text(g_Loc.Get(L"Opt_TrayCustomIconDark", L"Dark Mode Icon"));
         TrayCustomIconDarkDescText().Text(g_Loc.Get(L"Desc_TrayCustomIconDark", L"Choose a preset sun icon or browse for a custom .ico file in dark mode"));
+        {
+            bool prev = m_isUpdatingUI;
+            m_isUpdatingUI = true;
+            PopulateSunPresetComboBox(TrayCustomIconPresetComboBox(), true);
+            PopulateSunPresetComboBox(TrayCustomIconDarkPresetComboBox(), true);
+            m_isUpdatingUI = prev;
+        }
         TrayCustomIconDarkBrowseButton().Content(box_value(g_Loc.Get(L"Common_Browse", L"Browse...")));
         TrayIconColorTitleText().Text(TrayIconDualColorToggle().IsOn() ? g_Loc.Get(L"Opt_TrayIconColorLight", L"Light Mode Color") : g_Loc.Get(L"Opt_TrayIconColor", L"Icon Color"));
         TrayIconColorDescText().Text(g_Loc.Get(L"Desc_TrayIconColor", L"Custom color for the system tray percentage text"));
@@ -4111,6 +4275,10 @@ namespace winrt::ClickBrightness::implementation
         FlyoutUseWindowsAccentStatusText().Text(FlyoutUseWindowsAccentToggle().IsOn() ? g_Loc.Get(L"Common_On", L"On") : g_Loc.Get(L"Common_Off", L"Off"));
         FlyoutCustomAccentTitleText().Text(g_Loc.Get(L"Opt_FlyoutCustomAccent", L"Custom Accent Color"));
         FlyoutCustomAccentDescText().Text(g_Loc.Get(L"Desc_FlyoutCustomAccent", L"Fill color for flyout slider track (configured when Windows accent is off)"));
+        FlyoutDualColorTitleText().Text(g_Loc.Get(L"Opt_FlyoutDualColor", L"Separate Dark & Light Colors"));
+        FlyoutDualColorDescText().Text(g_Loc.Get(L"Desc_FlyoutDualColor", L"Use a different flyout accent color when the flyout is in dark mode"));
+        FlyoutDarkColorTitleText().Text(g_Loc.Get(L"Opt_FlyoutDarkColor", L"Dark Mode Color"));
+        FlyoutDarkColorDescText().Text(g_Loc.Get(L"Desc_FlyoutDarkColor", L"Custom accent color for the flyout slider track in dark mode"));
 
         // About
         AboutHeaderTitle().Text(g_Loc.Get(L"About_Title", L"About ClickBrightness"));
@@ -4831,7 +4999,7 @@ namespace winrt::ClickBrightness::implementation
         int extraCount = (std::clamp)(g_Settings.scheduleMoreCount, 1, 10);
         for (int i = 0; i < static_cast<int>(m_scheduleExtraSlotsUI.size()); ++i)
         {
-            m_scheduleExtraSlotsUI[i].card.Visibility((i < extraCount)
+            m_scheduleExtraSlotsUI[i].container.Visibility((i < extraCount)
                 ? winrt::Microsoft::UI::Xaml::Visibility::Visible
                 : winrt::Microsoft::UI::Xaml::Visibility::Collapsed);
         }

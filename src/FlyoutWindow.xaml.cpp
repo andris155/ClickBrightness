@@ -27,6 +27,7 @@
 #include <cmath>
 
 #define IDT_FLYOUT_DEBOUNCE 101
+#define IDT_SEP_DEBOUNCE 102
 
 static bool IsHeaderNameTrimmed(const std::wstring& name, double fontSize, double maxWidth)
 {
@@ -711,10 +712,48 @@ namespace winrt::ClickBrightness::implementation
                 sl.Value(effB);
 
                 std::wstring monIdCopy = mon.id;
-                sl.ValueChanged([this, monIdCopy, isSeparate, hdr, monName](auto&&, winrt::Microsoft::UI::Xaml::Controls::Primitives::RangeBaseValueChangedEventArgs const& e)
+                auto isDraggingSep = std::make_shared<bool>(false);
+                if (isSeparate)
+                {
+                    sl.AddHandler(
+                        winrt::Microsoft::UI::Xaml::UIElement::PointerPressedEvent(),
+                        winrt::box_value(winrt::Microsoft::UI::Xaml::Input::PointerEventHandler([this, monIdCopy, isDraggingSep](auto&&, auto&&)
+                        {
+                            *isDraggingSep = true;
+                            m_pendingSeparateBrightness.erase(monIdCopy);
+                        })),
+                        true
+                    );
+                    auto finishSepDrag = [this, monIdCopy, sl, isDraggingSep](auto&&, auto&&)
+                    {
+                        if (!*isDraggingSep) return;
+                        *isDraggingSep = false;
+                        int minB = 0, maxB = 100;
+                        g_MonitorManager.GetTargetBounds(monIdCopy, minB, maxB);
+                        int v = (std::clamp)(static_cast<int>(std::round(sl.Value())), minB, maxB);
+                        m_pendingSeparateBrightness.erase(monIdCopy);
+                        g_MonitorManager.SetMonitorBrightnessTarget(monIdCopy, v, true);
+                        g_TrayIcon.UpdateBrightnessForTarget(monIdCopy, v);
+                        m_hasSeparatePendingSave = true;
+                    };
+                    sl.AddHandler(
+                        winrt::Microsoft::UI::Xaml::UIElement::PointerReleasedEvent(),
+                        winrt::box_value(winrt::Microsoft::UI::Xaml::Input::PointerEventHandler(finishSepDrag)),
+                        true
+                    );
+                    sl.AddHandler(
+                        winrt::Microsoft::UI::Xaml::UIElement::PointerCaptureLostEvent(),
+                        winrt::box_value(winrt::Microsoft::UI::Xaml::Input::PointerEventHandler(finishSepDrag)),
+                        true
+                    );
+                }
+
+                sl.ValueChanged([this, monIdCopy, isSeparate, isDraggingSep, hdr, monName](auto&&, winrt::Microsoft::UI::Xaml::Controls::Primitives::RangeBaseValueChangedEventArgs const& e)
                 {
                     if (m_isUpdatingSlider) return;
-                    int v = (std::clamp)(static_cast<int>(std::round(e.NewValue())), 0, 100);
+                    int minB = 0, maxB = 100;
+                    if (isSeparate) g_MonitorManager.GetTargetBounds(monIdCopy, minB, maxB);
+                    int v = (std::clamp)(static_cast<int>(std::round(e.NewValue())), minB, maxB);
                     if (!isSeparate)
                     {
                         const auto* sCfg = g_Settings.FindMonitorConfig(monIdCopy);
@@ -732,9 +771,24 @@ namespace winrt::ClickBrightness::implementation
                         hdr.Text(monName + L"\n" + std::to_wstring(v) + L"%");
                         hdr.Opacity(1.0);
                     }
-                    g_MonitorManager.SetMonitorBrightnessTarget(monIdCopy, v, true);
                     g_TrayIcon.UpdateBrightnessForTarget(monIdCopy, v);
                     m_hasSeparatePendingSave = true;
+
+                    if (!*isDraggingSep)
+                    {
+                        if (g_Settings.flyoutScrollDelayEnabled && m_hwnd)
+                        {
+                            int delayMs = (g_Settings.flyoutScrollDelayMs < 50) ? 500 : g_Settings.flyoutScrollDelayMs;
+                            m_pendingSeparateBrightness[monIdCopy] = v;
+                            KillTimer(m_hwnd, IDT_SEP_DEBOUNCE);
+                            SetTimer(m_hwnd, IDT_SEP_DEBOUNCE, delayMs, NULL);
+                        }
+                        else
+                        {
+                            m_pendingSeparateBrightness.erase(monIdCopy);
+                            g_MonitorManager.SetMonitorBrightnessTarget(monIdCopy, v, true);
+                        }
+                    }
                 });
 
                 sl.Loaded([this, sl, monIdCopy](auto&&, auto&&)
@@ -756,10 +810,12 @@ namespace winrt::ClickBrightness::implementation
                     colHost.ColumnDefinitions().Append(c0);
                     colHost.ColumnDefinitions().Append(c1);
 
-                    auto applySeparateValue = [this, monIdCopy, hdr, monName, sl](int val, bool saveNow)
+                    auto applySeparateValue = [this, monIdCopy, hdr, monName, sl](int val, bool isScroll, bool saveNow)
                     {
                         if (g_Settings.disableTurnedOffControl && g_MonitorManager.IsMonitorPoweredOff(monIdCopy)) return;
-                        int clamped = (std::clamp)(val, 0, 100);
+                        int minB = 0, maxB = 100;
+                        g_MonitorManager.GetTargetBounds(monIdCopy, minB, maxB);
+                        int clamped = (std::clamp)(val, minB, maxB);
                         m_isUpdatingSlider = true;
                         sl.Value(clamped);
                         m_isUpdatingSlider = false;
@@ -773,8 +829,22 @@ namespace winrt::ClickBrightness::implementation
                             hdr.Text(monName + L"\n" + std::to_wstring(clamped) + L"%");
                             hdr.Opacity(1.0);
                         }
-                        g_MonitorManager.SetMonitorBrightnessTarget(monIdCopy, clamped, true);
                         g_TrayIcon.UpdateBrightnessForTarget(monIdCopy, clamped);
+
+                        bool useDelay = isScroll ? g_Settings.flyoutScrollDelayEnabled : (saveNow && g_Settings.flyoutButtonDelayEnabled);
+                        if (useDelay && m_hwnd)
+                        {
+                            int delayMs = isScroll ? g_Settings.flyoutScrollDelayMs : g_Settings.flyoutButtonDelayMs;
+                            if (delayMs < 50) delayMs = 500;
+                            m_pendingSeparateBrightness[monIdCopy] = clamped;
+                            KillTimer(m_hwnd, IDT_SEP_DEBOUNCE);
+                            SetTimer(m_hwnd, IDT_SEP_DEBOUNCE, delayMs, NULL);
+                            m_hasSeparatePendingSave = true;
+                            return;
+                        }
+
+                        m_pendingSeparateBrightness.erase(monIdCopy);
+                        g_MonitorManager.SetMonitorBrightnessTarget(monIdCopy, clamped, true);
                         if (saveNow)
                         {
                             m_hasSeparatePendingSave = false;
@@ -806,7 +876,7 @@ namespace winrt::ClickBrightness::implementation
                         {
                             int cur = static_cast<int>(std::round(sl.Value()));
                             int step = (delta > 0) ? sepCfg.flyoutScrollStep : -sepCfg.flyoutScrollStep;
-                            applySeparateValue(cur + step, false);
+                            applySeparateValue(cur + step, true, false);
                             e.Handled(true);
                         }
                     };
@@ -818,7 +888,7 @@ namespace winrt::ClickBrightness::implementation
                     sepButtons.VerticalAlignment(winrt::Microsoft::UI::Xaml::VerticalAlignment::Top);
                     PopulatePresetButtons(sepButtons, [applySeparateValue](int val)
                     {
-                        applySeparateValue(val, true);
+                        applySeparateValue(val, false, true);
                     });
                     winrt::Microsoft::UI::Xaml::Controls::Grid::SetColumn(sepButtons, 0);
                     colHost.Children().Append(sepButtons);
@@ -1097,6 +1167,7 @@ namespace winrt::ClickBrightness::implementation
         if (m_hwnd)
         {
             KillTimer(m_hwnd, IDT_FLYOUT_DEBOUNCE);
+            KillTimer(m_hwnd, IDT_SEP_DEBOUNCE);
         }
         if (m_hasPendingBrightness)
         {
@@ -1106,6 +1177,16 @@ namespace winrt::ClickBrightness::implementation
             {
                 g_Settings.cachedBrightness = m_pendingBrightness;
             }
+            g_Settings.Save();
+        }
+        if (!m_pendingSeparateBrightness.empty())
+        {
+            for (const auto& [monId, val] : m_pendingSeparateBrightness)
+            {
+                g_MonitorManager.SetMonitorBrightnessTarget(monId, val, true);
+            }
+            m_pendingSeparateBrightness.clear();
+            m_hasSeparatePendingSave = false;
             g_Settings.Save();
         }
     }
@@ -1641,6 +1722,20 @@ namespace winrt::ClickBrightness::implementation
             if (wParam == IDT_FLYOUT_DEBOUNCE)
             {
                 pThis->ApplyPendingBrightness();
+                return 0;
+            }
+            if (wParam == IDT_SEP_DEBOUNCE)
+            {
+                KillTimer(hWnd, IDT_SEP_DEBOUNCE);
+                if (!pThis->m_pendingSeparateBrightness.empty())
+                {
+                    for (const auto& [monId, val] : pThis->m_pendingSeparateBrightness)
+                    {
+                        g_MonitorManager.SetMonitorBrightnessTarget(monId, val, true);
+                    }
+                    pThis->m_pendingSeparateBrightness.clear();
+                    pThis->m_hasSeparatePendingSave = true;
+                }
                 return 0;
             }
         }

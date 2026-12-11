@@ -88,6 +88,7 @@ namespace winrt::ClickBrightness::implementation
             winrt::Microsoft::UI::Xaml::Controls::StackPanel sepButtons{ nullptr };
         };
         std::vector<SyncSliderEntry> m_syncEntries;
+        std::map<std::wstring, int> m_pendingSeparateBrightness;
     };
 }
 
