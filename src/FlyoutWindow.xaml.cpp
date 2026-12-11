@@ -460,6 +460,7 @@ namespace winrt::ClickBrightness::implementation
 
         if (m_lastTheme == (isDark ? 1 : 0) && m_lastTransparency == curTrans && m_lastAccentCol == accCol)
         {
+            ApplySliderBrushes();
             return;
         }
         bool themeChanged = (m_lastTheme != (isDark ? 1 : 0));
@@ -710,10 +711,17 @@ namespace winrt::ClickBrightness::implementation
                 sl.Value(effB);
 
                 std::wstring monIdCopy = mon.id;
-                sl.ValueChanged([this, monIdCopy, hdr, monName](auto&&, winrt::Microsoft::UI::Xaml::Controls::Primitives::RangeBaseValueChangedEventArgs const& e)
+                sl.ValueChanged([this, monIdCopy, isSeparate, hdr, monName](auto&&, winrt::Microsoft::UI::Xaml::Controls::Primitives::RangeBaseValueChangedEventArgs const& e)
                 {
                     if (m_isUpdatingSlider) return;
                     int v = (std::clamp)(static_cast<int>(std::round(e.NewValue())), 0, 100);
+                    if (!isSeparate)
+                    {
+                        const auto* sCfg = g_Settings.FindMonitorConfig(monIdCopy);
+                        int base = sCfg ? (v - sCfg->offset) : v;
+                        OnScrollAdjust((std::clamp)(base, 0, 100));
+                        return;
+                    }
                     if (g_MonitorManager.IsMonitorPoweredOff(monIdCopy))
                     {
                         hdr.Text(monName + L"\n" + std::to_wstring(v) + L"% (" + g_Loc.Get(L"Common_Off", L"Off") + L")");
@@ -998,7 +1006,10 @@ namespace winrt::ClickBrightness::implementation
                 entry.slider.Visibility(colVis);
                 SetPanelButtonsEnabled(entry.sepButtons, colEnabled);
                 if (entry.sepButtons) entry.sepButtons.Visibility(colVis);
-                entry.slider.Value(effB);
+                if (static_cast<int>(std::round(entry.slider.Value())) != effB)
+                {
+                    entry.slider.Value(effB);
+                }
             }
         }
         m_isUpdatingSlider = false;
