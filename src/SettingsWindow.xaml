@@ -33,10 +33,10 @@
             <TitleBar.Content>
                 <AutoSuggestBox x:Name="SettingsSearchBox"
                                 MaxWidth="540"
-								MinWidth="230"
+                                MinWidth="150"
                                 HorizontalAlignment="Stretch"
                                 VerticalAlignment="Center"
-                                PlaceholderText="Search..."
+                                PlaceholderText="Search settings"
                                 QueryIcon="Find">
                     <AutoSuggestBox.KeyboardAccelerators>
                         <KeyboardAccelerator x:Name="SettingsSearchCtrlFAccelerator" Key="F" Modifiers="Control"/>
