@@ -175,7 +175,6 @@ void AppSettings::ResetToDefaults() {
 
     for (auto& [monId, cfg] : monitorConfigs) {
         MonitorControlConfig fresh;
-        fresh.customName = cfg.customName;
         fresh.cachedBrightness = cfg.cachedBrightness;
         CopyCustomizationToMonitor(fresh);
         if (!mainMonitorId.empty() && _wcsicmp(monId.c_str(), mainMonitorId.c_str()) != 0) {

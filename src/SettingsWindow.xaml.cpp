@@ -522,18 +522,28 @@ namespace winrt::ClickBrightness::implementation
     void SettingsWindow::ApplyTheme()
     {
         bool isDark = ThemeHelper::IsAppInDarkMode(g_Settings.appTheme);
-        RootGrid().RequestedTheme(isDark ? Microsoft::UI::Xaml::ElementTheme::Dark : Microsoft::UI::Xaml::ElementTheme::Light);
+        auto targetTheme = isDark ? Microsoft::UI::Xaml::ElementTheme::Dark : Microsoft::UI::Xaml::ElementTheme::Light;
+        RootGrid().RequestedTheme(targetTheme);
+        auto navRes = NavView().Resources();
         if (g_Settings.transparencyEnabled)
         {
             RootGrid().Background(winrt::Microsoft::UI::Xaml::Media::SolidColorBrush(winrt::Microsoft::UI::Colors::Transparent()));
+            navRes.Remove(winrt::box_value(L"NavigationViewExpandedPaneBackground"));
+            navRes.Remove(winrt::box_value(L"NavigationViewDefaultPaneBackground"));
         }
         else
         {
             winrt::Windows::UI::Color solidBg = isDark
                 ? winrt::Microsoft::UI::ColorHelper::FromArgb(255, 32, 32, 32)
                 : winrt::Microsoft::UI::ColorHelper::FromArgb(255, 243, 243, 243);
-            RootGrid().Background(winrt::Microsoft::UI::Xaml::Media::SolidColorBrush(solidBg));
+            auto solidBrush = winrt::Microsoft::UI::Xaml::Media::SolidColorBrush(solidBg);
+            RootGrid().Background(solidBrush);
+            navRes.Insert(winrt::box_value(L"NavigationViewExpandedPaneBackground"), solidBrush);
+            navRes.Insert(winrt::box_value(L"NavigationViewDefaultPaneBackground"), solidBrush);
         }
+        // Force NavigationView to re-resolve pane background brushes immediately
+        NavView().RequestedTheme(Microsoft::UI::Xaml::ElementTheme::Default);
+        NavView().RequestedTheme(targetTheme);
 
         if (m_hwnd)
         {
@@ -2798,6 +2808,7 @@ namespace winrt::ClickBrightness::implementation
 
             g_OverlayWindow.OnThemeChanged();
             g_FlyoutWindow.OnThemeChanged();
+            g_FlyoutWindow.RefreshOnDisplayChange();
             g_TrayIcon.OnThemeChanged();
             g_TrayIcon.OnLanguageChanged();
         });
