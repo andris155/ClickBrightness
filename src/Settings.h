@@ -104,6 +104,8 @@ struct MonitorControlConfig {
     int scheduleSunriseOffset = 0;      // -180 to +180 min
     int scheduleSunsetOffset = 0;       // -180 to +180 min
     bool scheduleShowOsd = true;
+    bool scheduleGradualEnabled = false;
+    int scheduleGradualDurationMin = 15; // 1 to 60 minutes (rate-limited >= 15s/step)
     bool scheduleMoreEnabled = false;
     int scheduleMoreCount = 1;          // 1 to 10
     std::array<ScheduleSlot, 10> scheduleExtraSlots{};
@@ -238,6 +240,8 @@ struct AppSettings {
     int scheduleSunriseOffset = 0;
     int scheduleSunsetOffset = 0;
     bool scheduleShowOsd = true;
+    bool scheduleGradualEnabled = false;
+    int scheduleGradualDurationMin = 15;
     bool scheduleMoreEnabled = false;
     int scheduleMoreCount = 1;          // 1 to 10
     std::array<ScheduleSlot, 10> scheduleExtraSlots{};

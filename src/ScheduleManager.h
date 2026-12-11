@@ -31,5 +31,7 @@ struct TodaySunInfo {
 
 TodaySunInfo GetTodaySunInfo(double lat, double lon, int sunriseOffset = 0, int sunsetOffset = 0);
 int GetDesiredStateForConfig(const MonitorControlConfig& cfg); // -1 = Disabled, 0 = Night, 1 = Day
+void CancelGradualTransition(const std::wstring& targetId);
+bool IsApplyingGradualStep();
 
 } // namespace ScheduleManager

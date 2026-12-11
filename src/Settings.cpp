@@ -452,6 +452,8 @@ void AppSettings::Load() {
         cfg.scheduleSunriseOffset = (std::clamp)(iniFile.GetInt(sec, L"ScheduleSunriseOffset", 0), -180, 180);
         cfg.scheduleSunsetOffset = (std::clamp)(iniFile.GetInt(sec, L"ScheduleSunsetOffset", 0), -180, 180);
         cfg.scheduleShowOsd = (iniFile.GetInt(sec, L"ScheduleShowOsd", 1) != 0);
+        cfg.scheduleGradualEnabled = (iniFile.GetInt(sec, L"ScheduleGradualEnabled", 0) != 0);
+        cfg.scheduleGradualDurationMin = (std::clamp)(iniFile.GetInt(sec, L"ScheduleGradualDurationMin", 15), 1, 60);
         cfg.scheduleMoreEnabled = (iniFile.GetInt(sec, L"ScheduleMoreEnabled", 0) != 0);
         cfg.scheduleMoreCount = (std::clamp)(iniFile.GetInt(sec, L"ScheduleMoreCount", 1), 1, 10);
         for (int i = 0; i < 10; ++i) {
@@ -704,6 +706,8 @@ void AppSettings::Save() const {
         addLine(L"ScheduleSunriseOffset", std::to_wstring(cfg.scheduleSunriseOffset));
         addLine(L"ScheduleSunsetOffset", std::to_wstring(cfg.scheduleSunsetOffset));
         addLine(L"ScheduleShowOsd", cfg.scheduleShowOsd ? L"1" : L"0");
+        addLine(L"ScheduleGradualEnabled", cfg.scheduleGradualEnabled ? L"1" : L"0");
+        addLine(L"ScheduleGradualDurationMin", std::to_wstring((std::clamp)(cfg.scheduleGradualDurationMin, 1, 60)));
         addLine(L"ScheduleMoreEnabled", cfg.scheduleMoreEnabled ? L"1" : L"0");
         addLine(L"ScheduleMoreCount", std::to_wstring((std::clamp)(cfg.scheduleMoreCount, 1, 10)));
         for (int i = 0; i < 10; ++i) {
@@ -1075,6 +1079,8 @@ MonitorControlConfig AppSettings::GetEffectiveMonitorConfig(const std::wstring& 
         result.scheduleSunriseOffset = own.scheduleSunriseOffset;
         result.scheduleSunsetOffset = own.scheduleSunsetOffset;
         result.scheduleShowOsd = own.scheduleShowOsd;
+        result.scheduleGradualEnabled = own.scheduleGradualEnabled;
+        result.scheduleGradualDurationMin = own.scheduleGradualDurationMin;
         result.scheduleMoreEnabled = own.scheduleMoreEnabled;
         result.scheduleMoreCount = own.scheduleMoreCount;
         result.scheduleExtraSlots = own.scheduleExtraSlots;
@@ -1169,6 +1175,8 @@ void AppSettings::CopyCustomizationToMonitor(MonitorControlConfig& dst) const {
     dst.scheduleSunriseOffset = scheduleSunriseOffset;
     dst.scheduleSunsetOffset = scheduleSunsetOffset;
     dst.scheduleShowOsd = scheduleShowOsd;
+    dst.scheduleGradualEnabled = scheduleGradualEnabled;
+    dst.scheduleGradualDurationMin = scheduleGradualDurationMin;
     dst.scheduleMoreEnabled = scheduleMoreEnabled;
     dst.scheduleMoreCount = scheduleMoreCount;
     dst.scheduleExtraSlots = scheduleExtraSlots;
@@ -1258,6 +1266,8 @@ void AppSettings::ApplyMonitorCustomizationToLegacy(const MonitorControlConfig& 
     scheduleSunriseOffset = src.scheduleSunriseOffset;
     scheduleSunsetOffset = src.scheduleSunsetOffset;
     scheduleShowOsd = src.scheduleShowOsd;
+    scheduleGradualEnabled = src.scheduleGradualEnabled;
+    scheduleGradualDurationMin = src.scheduleGradualDurationMin;
     scheduleMoreEnabled = src.scheduleMoreEnabled;
     scheduleMoreCount = src.scheduleMoreCount;
     scheduleExtraSlots = src.scheduleExtraSlots;

@@ -15,6 +15,20 @@ namespace ScheduleManager {
 static HWND s_hWnd = NULL;
 static std::map<std::wstring, int> s_lastEvaluatedStates;
 
+struct GradualTransition {
+    std::wstring targetId; // L"" for Main/Sync, or monitor ID for Separate
+    bool isMainTarget = true;
+    int startBrightness = 50;
+    int targetBrightness = 50;
+    int lastSentBrightness = 50;
+    ULONGLONG startTick = 0;
+    ULONGLONG durationMs = 900000ULL;
+    ULONGLONG lastSentTick = 0;
+};
+static std::map<std::wstring, GradualTransition> s_gradualTransitions;
+static constexpr ULONGLONG kMinGradualIntervalMs = 15000ULL; // Hard rate limit: >= 15s between DDC/CI writes
+static bool s_applyingGradualStep = false;
+
 struct PowerRuleState {
     bool initialized = false;
     bool lastOnBattery = false;
@@ -87,6 +101,7 @@ void Init(HWND hWnd) {
 
 void Uninit() {
     if (s_hWnd) {
+        s_gradualTransitions.clear();
         KillTimer(s_hWnd, IDT_SCHEDULE_TICK);
         KillTimer(s_hWnd, IDT_SCHEDULE_EXACT);
         s_hWnd = NULL;
@@ -272,11 +287,51 @@ static void ScheduleExactNextSecondIfImminent(const MonitorControlConfig& cfg, c
 
 static int GetSolarDayNightStateForConfig(const MonitorControlConfig& cfg);
 
+static void ProcessGradualTransitions() {
+    if (s_gradualTransitions.empty()) return;
+    ULONGLONG now = GetTickCount64();
+    for (auto it = s_gradualTransitions.begin(); it != s_gradualTransitions.end(); ) {
+        auto& tr = it->second;
+        double progress = (tr.durationMs > 0)
+            ? (std::clamp)(static_cast<double>(now - tr.startTick) / static_cast<double>(tr.durationMs), 0.0, 1.0)
+            : 1.0;
+
+        if (now - tr.lastSentTick >= kMinGradualIntervalMs || progress >= 1.0) {
+            int minB = 0, maxB = 100;
+            g_MonitorManager.GetTargetBounds(tr.targetId, minB, maxB);
+            int nextB = static_cast<int>(std::round(tr.startBrightness + (tr.targetBrightness - tr.startBrightness) * progress));
+            nextB = (std::clamp)(nextB, minB, maxB);
+            if (nextB != tr.lastSentBrightness) {
+                s_applyingGradualStep = true;
+                g_MonitorManager.SetMonitorBrightnessTarget(tr.targetId, nextB, true);
+                s_applyingGradualStep = false;
+                if (tr.isMainTarget) {
+                    g_TrayIcon.UpdateBrightness(nextB);
+                    g_FlyoutWindow.SetBrightness(nextB, false);
+                } else {
+                    g_TrayIcon.UpdateBrightnessForTarget(tr.targetId, nextB);
+                    g_FlyoutWindow.SetBrightnessForTarget(tr.targetId, nextB, false);
+                }
+                tr.lastSentBrightness = nextB;
+            }
+            tr.lastSentTick = now;
+        }
+
+        if (progress >= 1.0) {
+            it = s_gradualTransitions.erase(it);
+        } else {
+            ++it;
+        }
+    }
+}
+
 void Tick() {
     if (!g_MonitorManager.IsDriverAvailable() || !g_MonitorManager.IsDisplayPoweredOn() ||
         g_MonitorManager.IsSessionLocked() || g_MonitorManager.IsRemoteSession()) {
         return;
     }
+
+    ProcessGradualTransitions();
 
     SYSTEMTIME st;
     GetLocalTime(&st);
@@ -297,17 +352,33 @@ void Tick() {
                 int targetB = (std::clamp)(rawTargetB, minB, maxB);
                 auto pit = s_powerStates.find(L"__SYNC__");
                 if (pit != s_powerStates.end() && (pit->second.activeByBattery || pit->second.activeByEnergySaver)) {
+                    s_gradualTransitions.erase(L"__SYNC__");
                     if (pit->second.activeByBattery) pit->second.preBatteryBrightness = targetB;
                     if (pit->second.activeByEnergySaver) pit->second.preEnergySaverBrightness = targetB;
                 } else {
                     int currentB = g_MonitorManager.GetTargetControlBrightness(L"");
-                    bool showOsd = mainCfg.scheduleShowOsd && (currentB != targetB);
-                    if (showOsd) {
-                        g_OverlayWindow.TriggerBrightnessSetForTarget(L"", targetB, true);
+                    bool isLiveTransition = (it != s_lastEvaluatedStates.end());
+                    if (isLiveTransition && mainCfg.scheduleGradualEnabled && currentB != targetB) {
+                        GradualTransition tr;
+                        tr.targetId = L"";
+                        tr.isMainTarget = true;
+                        tr.startBrightness = (std::clamp)(currentB, minB, maxB);
+                        tr.targetBrightness = targetB;
+                        tr.lastSentBrightness = tr.startBrightness;
+                        tr.startTick = GetTickCount64();
+                        tr.durationMs = static_cast<ULONGLONG>((std::clamp)(mainCfg.scheduleGradualDurationMin, 1, 60)) * 60000ULL;
+                        tr.lastSentTick = tr.startTick;
+                        s_gradualTransitions[L"__SYNC__"] = tr;
                     } else {
-                        g_MonitorManager.SetMonitorBrightnessTarget(L"", targetB, true);
-                        g_TrayIcon.UpdateBrightness(targetB);
-                        g_FlyoutWindow.SetBrightness(targetB, false);
+                        s_gradualTransitions.erase(L"__SYNC__");
+                        bool showOsd = mainCfg.scheduleShowOsd && (currentB != targetB);
+                        if (showOsd) {
+                            g_OverlayWindow.TriggerBrightnessSetForTarget(L"", targetB, true);
+                        } else {
+                            g_MonitorManager.SetMonitorBrightnessTarget(L"", targetB, true);
+                            g_TrayIcon.UpdateBrightness(targetB);
+                            g_FlyoutWindow.SetBrightness(targetB, false);
+                        }
                     }
                 }
                 s_lastEvaluatedStates[L"__SYNC__"] = desired;
@@ -354,16 +425,32 @@ void Tick() {
                 int targetB = (std::clamp)(rawTargetB, minB, maxB);
                 auto pit = s_powerStates.find(mon.id);
                 if (pit != s_powerStates.end() && (pit->second.activeByBattery || pit->second.activeByEnergySaver)) {
+                    s_gradualTransitions.erase(mon.id);
                     if (pit->second.activeByBattery) pit->second.preBatteryBrightness = targetB;
                     if (pit->second.activeByEnergySaver) pit->second.preEnergySaverBrightness = targetB;
                 } else {
                     int currentB = g_MonitorManager.GetTargetControlBrightness(mon.id);
-                    bool showOsd = cfg->scheduleShowOsd && (currentB != targetB);
-                    if (showOsd) {
-                        g_OverlayWindow.TriggerBrightnessSetForTarget(mon.id, targetB, true);
+                    bool isLiveTransition = (it != s_lastEvaluatedStates.end());
+                    if (isLiveTransition && cfg->scheduleGradualEnabled && currentB != targetB) {
+                        GradualTransition tr;
+                        tr.targetId = mon.id;
+                        tr.isMainTarget = false;
+                        tr.startBrightness = (std::clamp)(currentB, minB, maxB);
+                        tr.targetBrightness = targetB;
+                        tr.lastSentBrightness = tr.startBrightness;
+                        tr.startTick = GetTickCount64();
+                        tr.durationMs = static_cast<ULONGLONG>((std::clamp)(cfg->scheduleGradualDurationMin, 1, 60)) * 60000ULL;
+                        tr.lastSentTick = tr.startTick;
+                        s_gradualTransitions[mon.id] = tr;
                     } else {
-                        g_MonitorManager.SetMonitorBrightnessTarget(mon.id, targetB, true);
-                        g_TrayIcon.UpdateBrightnessForTarget(mon.id, targetB);
+                        s_gradualTransitions.erase(mon.id);
+                        bool showOsd = cfg->scheduleShowOsd && (currentB != targetB);
+                        if (showOsd) {
+                            g_OverlayWindow.TriggerBrightnessSetForTarget(mon.id, targetB, true);
+                        } else {
+                            g_MonitorManager.SetMonitorBrightnessTarget(mon.id, targetB, true);
+                            g_TrayIcon.UpdateBrightnessForTarget(mon.id, targetB);
+                        }
                     }
                 }
                 s_lastEvaluatedStates[mon.id] = desired;
@@ -390,7 +477,27 @@ void Tick() {
 
 void Refresh() {
     s_lastEvaluatedStates.clear();
+    s_gradualTransitions.clear();
     Tick();
+}
+
+void CancelGradualTransition(const std::wstring& targetId) {
+    if (s_gradualTransitions.empty()) return;
+    if (targetId.empty() || _wcsicmp(targetId.c_str(), L"__SYNC__") == 0 ||
+        (!g_Settings.mainMonitorId.empty() && _wcsicmp(targetId.c_str(), g_Settings.mainMonitorId.c_str()) == 0)) {
+        s_gradualTransitions.erase(L"__SYNC__");
+        return;
+    }
+    for (auto it = s_gradualTransitions.begin(); it != s_gradualTransitions.end(); ++it) {
+        if (_wcsicmp(it->first.c_str(), targetId.c_str()) == 0) {
+            s_gradualTransitions.erase(it);
+            return;
+        }
+    }
+}
+
+bool IsApplyingGradualStep() {
+    return s_applyingGradualStep;
 }
 
 static int GetSolarDayNightStateForConfig(const MonitorControlConfig& cfg) {

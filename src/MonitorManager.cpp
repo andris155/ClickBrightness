@@ -1,5 +1,6 @@
 #include "MonitorManager.h"
 #include "Settings.h"
+#include "ScheduleManager.h"
 #include "ThemeHelper.h"
 #include "resource.h"
 #include <lowlevelmonitorconfigurationapi.h>
@@ -1285,6 +1286,9 @@ std::vector<BrightnessChangeEntry> MonitorManager::GetChangedMonitorsForTarget(c
 }
 
 bool MonitorManager::SetMonitorBrightnessTarget(const std::wstring& targetMonitorId, int brightness, bool async) {
+    if (!ScheduleManager::IsApplyingGradualStep()) {
+        ScheduleManager::CancelGradualTransition(targetMonitorId);
+    }
     int minB = 0, maxB = 100;
     GetTargetBounds(targetMonitorId, minB, maxB);
     brightness = (std::clamp)(brightness, minB, maxB);

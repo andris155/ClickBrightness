@@ -45,6 +45,7 @@ namespace winrt::ClickBrightness::implementation
         void UpdateScheduleVisibility();
         void UpdateScheduleSunPreview();
         void UpdateScheduleTimeline();
+        void ApplyTimelineDrag(double x, double y, bool commit);
         winrt::fire_and_forget DetectScheduleLocationAsync();
         void SetBackButtonUsable(bool usable);
 
@@ -94,6 +95,9 @@ namespace winrt::ClickBrightness::implementation
             winrt::Microsoft::UI::Xaml::Controls::NumberBox numberBox{ nullptr };
         };
         std::vector<ExtraScheduleSlotUI> m_scheduleExtraSlotsUI;
+        bool m_isDraggingTimeline{ false };
+        int m_draggingTimelineKind{ -1 };
+        int m_draggingTimelineSlot{ -1 };
 
         winrt::Microsoft::UI::Xaml::Controls::StackPanel m_generalPanel{ nullptr };
         winrt::Microsoft::UI::Xaml::Controls::StackPanel m_monitorsPanel{ nullptr };

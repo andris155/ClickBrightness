@@ -1972,6 +1972,57 @@
                                     </Grid>
                                 </Border>
 
+                                <!-- Gradual Transitions -->
+                                <Border x:Name="ScheduleGradualCard" Visibility="Collapsed"
+                                        Background="{ThemeResource CardBackgroundFillColorDefaultBrush}"
+                                        BorderBrush="{ThemeResource CardStrokeColorDefaultBrush}"
+                                        BorderThickness="1" CornerRadius="4" Padding="16,12,16,12" Margin="0,0,0,4">
+                                    <Grid>
+                                        <Grid.ColumnDefinitions>
+                                            <ColumnDefinition Width="Auto"/>
+                                            <ColumnDefinition Width="*"/>
+                                            <ColumnDefinition Width="Auto"/>
+                                        </Grid.ColumnDefinitions>
+                                        <FontIcon Glyph="&#xE916;" FontSize="16" Width="20" Height="20" Margin="0,0,16,0" VerticalAlignment="Center" Foreground="{ThemeResource TextFillColorSecondaryBrush}"/>
+                                        <StackPanel Grid.Column="1" VerticalAlignment="Center" Margin="0,0,16,0">
+                                            <TextBlock x:Name="ScheduleGradualTitleText" Text="Gradual Transitions" FontSize="14" FontWeight="Normal"/>
+                                            <TextBlock x:Name="ScheduleGradualDescText" Text="Smoothly ramp brightness over time (rate-limited for DDC/CI safety)" FontSize="12" Foreground="{ThemeResource TextFillColorSecondaryBrush}" TextWrapping="Wrap"/>
+                                        </StackPanel>
+                                        <StackPanel Grid.Column="2" Orientation="Horizontal" Spacing="8" HorizontalAlignment="Right" VerticalAlignment="Center">
+                                            <TextBlock x:Name="ScheduleGradualStatusText" Text="Off" FontSize="14" VerticalAlignment="Center" Foreground="{ThemeResource TextFillColorPrimaryBrush}"/>
+                                            <ToggleSwitch x:Name="ScheduleGradualToggle" MinWidth="0" OnContent="" OffContent="" Margin="0" VerticalAlignment="Center" HorizontalAlignment="Right"/>
+                                        </StackPanel>
+                                    </Grid>
+                                </Border>
+
+                                <!-- Gradual Transition Duration -->
+                                <Border x:Name="ScheduleGradualDurationCard" Visibility="Collapsed"
+                                        Background="{ThemeResource CardBackgroundFillColorDefaultBrush}"
+                                        BorderBrush="{ThemeResource CardStrokeColorDefaultBrush}"
+                                        BorderThickness="1" CornerRadius="4" Padding="16,12,16,12" Margin="0,0,0,4">
+                                    <Grid>
+                                        <Grid.ColumnDefinitions>
+                                            <ColumnDefinition Width="Auto"/>
+                                            <ColumnDefinition Width="*"/>
+                                            <ColumnDefinition Width="Auto"/>
+                                        </Grid.ColumnDefinitions>
+                                        <FontIcon Glyph="&#xE823;" FontSize="16" Width="20" Height="20" Margin="0,0,16,0" VerticalAlignment="Center" Foreground="{ThemeResource TextFillColorSecondaryBrush}"/>
+                                        <StackPanel Grid.Column="1" VerticalAlignment="Center" Margin="0,0,16,0">
+                                            <TextBlock x:Name="ScheduleGradualDurationTitleText" Text="Transition Duration" FontSize="14" FontWeight="Normal"/>
+                                            <TextBlock x:Name="ScheduleGradualDurationDescText" Text="Time to gradually fade to the scheduled brightness" FontSize="12" Foreground="{ThemeResource TextFillColorSecondaryBrush}" TextWrapping="Wrap"/>
+                                        </StackPanel>
+                                        <ComboBox x:Name="ScheduleGradualDurationComboBox" Grid.Column="2" Width="140" SelectedIndex="3" VerticalAlignment="Center">
+                                            <ComboBoxItem Content="1 min"/>
+                                            <ComboBoxItem Content="5 min"/>
+                                            <ComboBoxItem Content="10 min"/>
+                                            <ComboBoxItem Content="15 min"/>
+                                            <ComboBoxItem Content="30 min"/>
+                                            <ComboBoxItem Content="45 min"/>
+                                            <ComboBoxItem Content="60 min"/>
+                                        </ComboBox>
+                                    </Grid>
+                                </Border>
+
                                 <!-- Enable More Schedules -->
                                 <Border x:Name="ScheduleMoreCard" Visibility="Collapsed"
                                         Background="{ThemeResource CardBackgroundFillColorDefaultBrush}"
