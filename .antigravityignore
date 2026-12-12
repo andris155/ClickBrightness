@@ -1,0 +1,49 @@
+# Secrets & Signing Certificates
+*.pfx
+*.cer
+*.p12
+*.snk
+*.key
+*.pem
+.env*
+
+# Visual Studio & User-Specific Files
+.vs/
+*.user
+*.suo
+*.VC.db
+*.VC.VC.opendb
+
+# MSBuild & MSIX Packaging Outputs
+[Dd]ebug/
+[Rr]elease/
+x64/
+x86/
+ARM64/
+bin/
+obj/
+AppPackages/
+BundleArtifacts/
+
+# NuGet Packages & C++/WinRT Generated Files
+packages/
+Generated Files/
+
+# Compiled & Intermediate Artifacts
+*.obj
+*.pch
+*.pdb
+*.ilk
+*.idb
+*.tlog
+*.log
+*.exe
+*.dll
+*.lib
+*.exp
+*.winmd
+*.pri
+*.xbf
+*.msix
+*.msixbundle
+*.msixupload
