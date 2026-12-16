@@ -471,6 +471,7 @@ namespace winrt::ClickBrightness::implementation
                         ? winrt::Microsoft::UI::ColorHelper::FromArgb(255, 32, 32, 32)
                         : winrt::Microsoft::UI::ColorHelper::FromArgb(255, 243, 243, 243);
                     RootGrid().Background(winrt::Microsoft::UI::Xaml::Media::SolidColorBrush(solidBg));
+                    try { SystemBackdrop(nullptr); } catch (...) {}
 
                     s_settingsWindow = nullptr;
                 });
@@ -905,8 +906,11 @@ namespace winrt::ClickBrightness::implementation
 
             if (entry.targetControl)
             {
-                this->DispatcherQueue().TryEnqueue([ctrl = entry.targetControl]()
+                auto weak = get_weak();
+                this->DispatcherQueue().TryEnqueue([weak, ctrl = entry.targetControl]()
                 {
+                    auto strong = weak.get();
+                    if (!strong || strong->m_isClosing) return;
                     try
                     {
                         if (ctrl.Visibility() == winrt::Microsoft::UI::Xaml::Visibility::Visible)
@@ -5496,6 +5500,7 @@ void CloseSettingsWindow()
                 impl->SetExiting(true);
                 impl->StopCapture(false);
                 impl->SetClosing(true);
+                try { impl->SystemBackdrop(nullptr); } catch (...) {}
             }
             s_settingsWindow.Close();
             s_settingsWindow = nullptr;
@@ -5516,9 +5521,24 @@ void OnSettingsThemeChanged()
     if (s_settingsWindow)
     {
         auto impl = winrt::get_self<winrt::ClickBrightness::implementation::SettingsWindow>(s_settingsWindow);
-        if (impl)
+        if (impl && !impl->IsClosing())
         {
-            impl->ApplyTheme();
+            auto dq = impl->DispatcherQueue();
+            if (dq && !dq.HasThreadAccess())
+            {
+                auto weak = impl->get_weak();
+                dq.TryEnqueue([weak]()
+                {
+                    if (auto strong = weak.get(); strong && !strong->IsClosing())
+                    {
+                        strong->ApplyTheme();
+                    }
+                });
+            }
+            else
+            {
+                impl->ApplyTheme();
+            }
         }
     }
 }
