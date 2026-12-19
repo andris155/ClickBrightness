@@ -113,19 +113,24 @@ struct MonitorControlConfig {
     bool scheduleBatteryEnabled = false;
     bool scheduleBatteryShowOsd = true;
     int scheduleBatteryBrightness = 30;
-    int scheduleBatteryNightBrightness = 20;
     int scheduleBatteryRestoreMode = 0;       // 0 = Restore previous brightness, 1 = Custom, 2 = Custom (time)
     int scheduleBatteryRestoreBrightness = 70;
-    int scheduleBatteryRestoreDayBrightness = 80;
-    int scheduleBatteryRestoreNightBrightness = 30;
     bool scheduleEnergySaverEnabled = false;
     bool scheduleEnergySaverShowOsd = true;
     int scheduleEnergySaverBrightness = 30;
-    int scheduleEnergySaverNightBrightness = 20;
     int scheduleEnergySaverRestoreMode = 0;   // 0 = Restore previous brightness, 1 = Custom, 2 = Custom (time)
     int scheduleEnergySaverRestoreBrightness = 70;
-    int scheduleEnergySaverRestoreDayBrightness = 80;
-    int scheduleEnergySaverRestoreNightBrightness = 30;
+    int scheduleEnergyMode = 1;               // 1 = Custom Time Schedule, 2 = Sunrise / Sunset Sync
+    int scheduleEnergyDayBrightness = 30;
+    int scheduleEnergyNightBrightness = 20;
+    int scheduleEnergyDayHour = 7;
+    int scheduleEnergyDayMinute = 0;
+    int scheduleEnergyNightHour = 19;
+    int scheduleEnergyNightMinute = 0;
+    bool scheduleEnergyMoreEnabled = false;
+    int scheduleEnergyMoreCount = 1;          // 1 to 10
+    std::array<ScheduleSlot, 10> scheduleEnergyExtraSlots{};
+    bool scheduleUseEnergyLevelsOnPowerRules = false;
 
     int cachedBrightness = 45;
 };
@@ -251,19 +256,24 @@ struct AppSettings {
     bool scheduleBatteryEnabled = false;
     bool scheduleBatteryShowOsd = true;
     int scheduleBatteryBrightness = 30;
-    int scheduleBatteryNightBrightness = 20;
     int scheduleBatteryRestoreMode = 0;
     int scheduleBatteryRestoreBrightness = 70;
-    int scheduleBatteryRestoreDayBrightness = 80;
-    int scheduleBatteryRestoreNightBrightness = 30;
     bool scheduleEnergySaverEnabled = false;
     bool scheduleEnergySaverShowOsd = true;
     int scheduleEnergySaverBrightness = 30;
-    int scheduleEnergySaverNightBrightness = 20;
     int scheduleEnergySaverRestoreMode = 0;
     int scheduleEnergySaverRestoreBrightness = 70;
-    int scheduleEnergySaverRestoreDayBrightness = 80;
-    int scheduleEnergySaverRestoreNightBrightness = 30;
+    int scheduleEnergyMode = 1;
+    int scheduleEnergyDayBrightness = 30;
+    int scheduleEnergyNightBrightness = 20;
+    int scheduleEnergyDayHour = 7;
+    int scheduleEnergyDayMinute = 0;
+    int scheduleEnergyNightHour = 19;
+    int scheduleEnergyNightMinute = 0;
+    bool scheduleEnergyMoreEnabled = false;
+    int scheduleEnergyMoreCount = 1;
+    std::array<ScheduleSlot, 10> scheduleEnergyExtraSlots{};
+    bool scheduleUseEnergyLevelsOnPowerRules = false;
 
     // OSD & Tray Menu Theme (0 = Follow Windows (system), 1 = Dark, 2 = Light)
     int overlayTheme = 0;

@@ -1880,6 +1880,25 @@
                                         </Grid>
                                     </Button>
 
+                                    <Button x:Name="ScheduleEnergySaverLevelsSubcard" Visibility="Collapsed" HorizontalAlignment="Stretch" HorizontalContentAlignment="Stretch"
+                                            Background="{ThemeResource CardBackgroundFillColorDefaultBrush}"
+                                            BorderBrush="{ThemeResource CardStrokeColorDefaultBrush}"
+                                            BorderThickness="1" CornerRadius="4" Padding="16,12,16,12" Margin="0,0,0,4">
+                                        <Grid>
+                                            <Grid.ColumnDefinitions>
+                                                <ColumnDefinition Width="Auto"/>
+                                                <ColumnDefinition Width="*"/>
+                                                <ColumnDefinition Width="Auto"/>
+                                            </Grid.ColumnDefinitions>
+                                            <FontIcon Glyph="&#xEC4A;" FontSize="16" Width="20" Height="20" Margin="0,0,16,0" VerticalAlignment="Center" Foreground="{ThemeResource TextFillColorSecondaryBrush}"/>
+                                            <StackPanel Grid.Column="1" VerticalAlignment="Center" Margin="0,0,16,0">
+                                                <TextBlock x:Name="ScheduleEnergySaverLevelsSubcardTitleText" Text="Schedule Mode &amp; Levels on Energy Saver" FontSize="14" FontWeight="Normal"/>
+                                                <TextBlock x:Name="ScheduleEnergySaverLevelsSubcardDescText" Text="Custom time or sunrise/sunset brightness levels while on battery or Energy Saver" FontSize="12" Foreground="{ThemeResource TextFillColorSecondaryBrush}" TextWrapping="Wrap"/>
+                                            </StackPanel>
+                                            <FontIcon Grid.Column="2" Glyph="&#xE76C;" FontSize="12" VerticalAlignment="Center" Foreground="{ThemeResource TextFillColorSecondaryBrush}"/>
+                                        </Grid>
+                                    </Button>
+
                                     <Button x:Name="ScheduleBatterySubcard" HorizontalAlignment="Stretch" HorizontalContentAlignment="Stretch"
                                             Background="{ThemeResource CardBackgroundFillColorDefaultBrush}"
                                             BorderBrush="{ThemeResource CardStrokeColorDefaultBrush}"
@@ -2056,6 +2075,29 @@
                                             <ComboBoxItem Content="45 min"/>
                                             <ComboBoxItem Content="60 min"/>
                                         </ComboBox>
+                                    </Grid>
+                                </Border>
+
+                                <!-- Use Energy Saver schedule levels on battery / Energy Saver -->
+                                <Border x:Name="ScheduleUseEnergyLevelsCard" Visibility="Collapsed"
+                                        Background="{ThemeResource CardBackgroundFillColorDefaultBrush}"
+                                        BorderBrush="{ThemeResource CardStrokeColorDefaultBrush}"
+                                        BorderThickness="1" CornerRadius="4" Padding="16,12,16,12" Margin="0,0,0,4">
+                                    <Grid>
+                                        <Grid.ColumnDefinitions>
+                                            <ColumnDefinition Width="Auto"/>
+                                            <ColumnDefinition Width="*"/>
+                                            <ColumnDefinition Width="Auto"/>
+                                        </Grid.ColumnDefinitions>
+                                        <FontIcon Glyph="&#xEC4A;" FontSize="16" Width="20" Height="20" Margin="0,0,16,0" VerticalAlignment="Center" Foreground="{ThemeResource TextFillColorSecondaryBrush}"/>
+                                        <StackPanel Grid.Column="1" VerticalAlignment="Center" Margin="0,0,16,0">
+                                            <TextBlock x:Name="ScheduleUseEnergyLevelsTitleText" Text="Use Energy Saver levels on battery / Energy Saver" FontSize="14" FontWeight="Normal"/>
+                                            <TextBlock x:Name="ScheduleUseEnergyLevelsDescText" Text="When Automatic Schedule runs while on battery or Energy Saver, apply brightness from Schedule Mode &amp; Levels on Energy Saver" FontSize="12" Foreground="{ThemeResource TextFillColorSecondaryBrush}" TextWrapping="Wrap"/>
+                                        </StackPanel>
+                                        <StackPanel Grid.Column="2" Orientation="Horizontal" Spacing="8" HorizontalAlignment="Right" VerticalAlignment="Center">
+                                            <TextBlock x:Name="ScheduleUseEnergyLevelsStatusText" Text="Off" FontSize="14" VerticalAlignment="Center" Foreground="{ThemeResource TextFillColorPrimaryBrush}"/>
+                                            <ToggleSwitch x:Name="ScheduleUseEnergyLevelsToggle" MinWidth="0" OnContent="" OffContent="" Margin="0" VerticalAlignment="Center" HorizontalAlignment="Right"/>
+                                        </StackPanel>
                                     </Grid>
                                 </Border>
                                 </StackPanel>
@@ -2324,6 +2366,270 @@
                                 </StackPanel>
                                 </StackPanel>
 
+                                <!-- Sub-view 2b: Schedule Mode & Levels on Energy Saver -->
+                                <StackPanel x:Name="ScheduleEnergySaverLevelsSection" Visibility="Collapsed" Spacing="0">
+                                <TextBlock x:Name="ScheduleEnergyModeSectionTitle" Text="Schedule Mode" FontSize="14" FontWeight="SemiBold" Margin="0,4,0,6"/>
+
+                                <!-- Schedule Mode (Custom Time / Sunrise & Sunset) -->
+                                <Border Background="{ThemeResource CardBackgroundFillColorDefaultBrush}"
+                                        BorderBrush="{ThemeResource CardStrokeColorDefaultBrush}"
+                                        BorderThickness="1" CornerRadius="4" Padding="16,12,16,12" Margin="0,0,0,4">
+                                    <Grid>
+                                        <Grid.ColumnDefinitions>
+                                            <ColumnDefinition Width="Auto"/>
+                                            <ColumnDefinition Width="*"/>
+                                            <ColumnDefinition Width="Auto"/>
+                                        </Grid.ColumnDefinitions>
+                                        <FontIcon Glyph="&#xE823;" FontSize="16" Width="20" Height="20" Margin="0,0,16,0" VerticalAlignment="Center" Foreground="{ThemeResource TextFillColorSecondaryBrush}"/>
+                                        <StackPanel Grid.Column="1" VerticalAlignment="Center" Margin="0,0,16,0">
+                                            <TextBlock x:Name="ScheduleEnergyModeTitleText" Text="Schedule Mode" FontSize="14" FontWeight="Normal"/>
+                                            <TextBlock x:Name="ScheduleEnergyModeDescText" Text="Choose how daytime and nighttime schedule times are determined" FontSize="12" Foreground="{ThemeResource TextFillColorSecondaryBrush}" TextWrapping="Wrap"/>
+                                        </StackPanel>
+                                        <ComboBox x:Name="ScheduleEnergyModeComboBox" Grid.Column="2" Width="220" VerticalAlignment="Center">
+                                            <ComboBoxItem x:Name="ScheduleEnergyModeCustomItem" Content="Custom Time Schedule"/>
+                                            <ComboBoxItem x:Name="ScheduleEnergyModeSunItem" Content="Sunrise / Sunset Sync"/>
+                                        </ComboBox>
+                                    </Grid>
+                                </Border>
+
+                                <!-- 24-Hour Visual Schedule Preview -->
+                                <Border x:Name="ScheduleEnergyTimelineCard" Visibility="Visible"
+                                        Background="{ThemeResource CardBackgroundFillColorDefaultBrush}"
+                                        BorderBrush="{ThemeResource CardStrokeColorDefaultBrush}"
+                                        BorderThickness="1" CornerRadius="4" Padding="16,12,16,12" Margin="0,0,0,4">
+                                    <StackPanel Spacing="8">
+                                        <Grid>
+                                            <Grid.ColumnDefinitions>
+                                                <ColumnDefinition Width="Auto"/>
+                                                <ColumnDefinition Width="*"/>
+                                                <ColumnDefinition Width="Auto"/>
+                                            </Grid.ColumnDefinitions>
+                                            <FontIcon Glyph="&#xE9D2;" FontSize="16" Width="20" Height="20" Margin="0,0,12,0" VerticalAlignment="Center" Foreground="{ThemeResource TextFillColorSecondaryBrush}"/>
+                                            <TextBlock x:Name="ScheduleEnergyTimelineTitleText" Grid.Column="1" Text="24-Hour Schedule Preview" FontSize="14" FontWeight="Normal" VerticalAlignment="Center"/>
+                                            <TextBlock x:Name="ScheduleEnergyTimelineNowText" Grid.Column="2" Text="" FontSize="12" Foreground="{ThemeResource TextFillColorSecondaryBrush}" VerticalAlignment="Center"/>
+                                        </Grid>
+
+                                        <Grid Height="92" Margin="0,2,0,0">
+                                            <Grid.ColumnDefinitions>
+                                                <ColumnDefinition Width="34"/>
+                                                <ColumnDefinition Width="*"/>
+                                            </Grid.ColumnDefinitions>
+                                            <Grid Grid.Column="0" Margin="0,0,6,0">
+                                                <TextBlock Text="100%" FontSize="10" Foreground="{ThemeResource TextFillColorTertiaryBrush}" HorizontalAlignment="Right" VerticalAlignment="Top"/>
+                                                <TextBlock Text="50%" FontSize="10" Foreground="{ThemeResource TextFillColorTertiaryBrush}" HorizontalAlignment="Right" VerticalAlignment="Center"/>
+                                                <TextBlock Text="0%" FontSize="10" Foreground="{ThemeResource TextFillColorTertiaryBrush}" HorizontalAlignment="Right" VerticalAlignment="Bottom"/>
+                                            </Grid>
+                                            <Border Grid.Column="1" Background="{ThemeResource SubtleFillColorSecondaryBrush}" BorderBrush="{ThemeResource CardStrokeColorDefaultBrush}" BorderThickness="1" CornerRadius="4">
+                                                <Grid>
+                                                    <Border Height="1" Background="{ThemeResource DividerStrokeColorDefaultBrush}" VerticalAlignment="Center" IsHitTestVisible="False"/>
+                                                    <Canvas x:Name="ScheduleEnergyTimelineCanvas"/>
+                                                </Grid>
+                                            </Border>
+                                        </Grid>
+
+                                        <Grid Margin="34,0,0,0">
+                                            <Grid.ColumnDefinitions>
+                                                <ColumnDefinition Width="*"/>
+                                                <ColumnDefinition Width="*"/>
+                                                <ColumnDefinition Width="*"/>
+                                                <ColumnDefinition Width="*"/>
+                                            </Grid.ColumnDefinitions>
+                                            <TextBlock Grid.Column="0" Text="00:00" FontSize="10" Foreground="{ThemeResource TextFillColorTertiaryBrush}" HorizontalAlignment="Left"/>
+                                            <TextBlock Grid.Column="1" Text="06:00" FontSize="10" Foreground="{ThemeResource TextFillColorTertiaryBrush}" HorizontalAlignment="Left" Margin="-12,0,0,0"/>
+                                            <TextBlock Grid.Column="2" Text="12:00" FontSize="10" Foreground="{ThemeResource TextFillColorTertiaryBrush}" HorizontalAlignment="Left" Margin="-12,0,0,0"/>
+                                            <Grid Grid.Column="3">
+                                                <TextBlock Text="18:00" FontSize="10" Foreground="{ThemeResource TextFillColorTertiaryBrush}" HorizontalAlignment="Left" Margin="-12,0,0,0"/>
+                                                <TextBlock Text="24:00" FontSize="10" Foreground="{ThemeResource TextFillColorTertiaryBrush}" HorizontalAlignment="Right"/>
+                                            </Grid>
+                                        </Grid>
+                                    </StackPanel>
+                                </Border>
+
+                                <!-- Shortcut to Solar & Location -->
+                                <Button x:Name="ScheduleEnergyLevelsLocationShortcutCard" Visibility="Collapsed"
+                                        HorizontalAlignment="Stretch" HorizontalContentAlignment="Stretch"
+                                        Background="{ThemeResource CardBackgroundFillColorDefaultBrush}"
+                                        BorderBrush="{ThemeResource CardStrokeColorDefaultBrush}"
+                                        BorderThickness="1" CornerRadius="4" Padding="16,12,16,12" Margin="0,0,0,4">
+                                    <Grid>
+                                        <Grid.ColumnDefinitions>
+                                            <ColumnDefinition Width="Auto"/>
+                                            <ColumnDefinition Width="*"/>
+                                            <ColumnDefinition Width="Auto"/>
+                                        </Grid.ColumnDefinitions>
+                                        <FontIcon Glyph="&#xE707;" FontSize="16" Width="20" Height="20" Margin="0,0,16,0" VerticalAlignment="Center" Foreground="{ThemeResource TextFillColorSecondaryBrush}"/>
+                                        <StackPanel Grid.Column="1" VerticalAlignment="Center" Margin="0,0,16,0">
+                                            <TextBlock x:Name="ScheduleEnergyLevelsLocationShortcutTitleText" Text="Solar &amp; Location" FontSize="14" FontWeight="Normal"/>
+                                            <TextBlock x:Name="ScheduleEnergyLevelsLocationShortcutDescText" Text="Sunrise/sunset times, coordinates, and solar offsets" FontSize="12" Foreground="{ThemeResource TextFillColorSecondaryBrush}" TextWrapping="Wrap"/>
+                                        </StackPanel>
+                                        <FontIcon Grid.Column="2" Glyph="&#xE76C;" FontSize="12" VerticalAlignment="Center" Foreground="{ThemeResource TextFillColorSecondaryBrush}"/>
+                                    </Grid>
+                                </Button>
+
+                                <!-- Enable More Schedules -->
+                                <Border x:Name="ScheduleEnergyMoreCard" Visibility="Visible"
+                                        Background="{ThemeResource CardBackgroundFillColorDefaultBrush}"
+                                        BorderBrush="{ThemeResource CardStrokeColorDefaultBrush}"
+                                        BorderThickness="1" CornerRadius="4" Padding="16,12,16,12" Margin="0,0,0,4">
+                                    <Grid>
+                                        <Grid.ColumnDefinitions>
+                                            <ColumnDefinition Width="Auto"/>
+                                            <ColumnDefinition Width="*"/>
+                                            <ColumnDefinition Width="Auto"/>
+                                        </Grid.ColumnDefinitions>
+                                        <FontIcon Glyph="&#xE710;" FontSize="16" Width="20" Height="20" Margin="0,0,16,0" VerticalAlignment="Center" Foreground="{ThemeResource TextFillColorSecondaryBrush}"/>
+                                        <StackPanel Grid.Column="1" VerticalAlignment="Center" Margin="0,0,16,0">
+                                            <TextBlock x:Name="ScheduleEnergyMoreTitleText" Text="Enable More Schedules" FontSize="14" FontWeight="Normal"/>
+                                            <TextBlock x:Name="ScheduleEnergyMoreDescText" Text="Add extra scheduled time and brightness levels (1-10)" FontSize="12" Foreground="{ThemeResource TextFillColorSecondaryBrush}" TextWrapping="Wrap"/>
+                                        </StackPanel>
+                                        <StackPanel Grid.Column="2" Orientation="Horizontal" Spacing="8" HorizontalAlignment="Right" VerticalAlignment="Center">
+                                            <TextBlock x:Name="ScheduleEnergyMoreStatusText" Text="Off" FontSize="14" VerticalAlignment="Center" Foreground="{ThemeResource TextFillColorPrimaryBrush}"/>
+                                            <ToggleSwitch x:Name="ScheduleEnergyMoreToggle" MinWidth="0" OnContent="" OffContent="" Margin="0" VerticalAlignment="Center" HorizontalAlignment="Right"/>
+                                        </StackPanel>
+                                    </Grid>
+                                </Border>
+
+                                <!-- Brightness Levels -->
+                                <StackPanel x:Name="ScheduleEnergyBrightnessSection" Visibility="Visible" Spacing="0">
+                                    <Grid Margin="0,14,0,6">
+                                        <Grid.ColumnDefinitions>
+                                            <ColumnDefinition Width="*"/>
+                                            <ColumnDefinition Width="Auto"/>
+                                        </Grid.ColumnDefinitions>
+                                        <TextBlock x:Name="ScheduleEnergyBrightnessSectionTitle" Text="Brightness Levels" FontSize="14" FontWeight="SemiBold" VerticalAlignment="Center"/>
+                                        <Button x:Name="ApplyScheduleEnergyBrightnessButton" Grid.Column="1" Content="Apply" Style="{ThemeResource AccentButtonStyle}" IsEnabled="False" VerticalAlignment="Center"/>
+                                    </Grid>
+
+                                    <!-- Daytime Brightness -->
+                                    <Border Background="{ThemeResource CardBackgroundFillColorDefaultBrush}"
+                                            BorderBrush="{ThemeResource CardStrokeColorDefaultBrush}"
+                                            BorderThickness="1" CornerRadius="4" Padding="16,12,16,12" Margin="0,0,0,4">
+                                        <Grid>
+                                            <Grid.ColumnDefinitions>
+                                                <ColumnDefinition Width="Auto"/>
+                                                <ColumnDefinition Width="*"/>
+                                                <ColumnDefinition Width="Auto"/>
+                                            </Grid.ColumnDefinitions>
+                                            <FontIcon Glyph="&#xE706;" FontSize="16" Width="20" Height="20" Margin="0,0,16,0" VerticalAlignment="Center" Foreground="{ThemeResource TextFillColorSecondaryBrush}"/>
+                                            <StackPanel Grid.Column="1" VerticalAlignment="Center" Margin="0,0,16,0">
+                                                <TextBlock x:Name="ScheduleEnergyDayBrightnessTitleText" Text="Daytime Brightness (%)" FontSize="14" FontWeight="Normal"/>
+                                                <TextBlock x:Name="ScheduleEnergyDayBrightnessDescText" Text="Target brightness during daytime or after sunrise" FontSize="12" Foreground="{ThemeResource TextFillColorSecondaryBrush}" TextWrapping="Wrap"/>
+                                            </StackPanel>
+                                            <StackPanel Grid.Column="2" Orientation="Horizontal" Spacing="10" VerticalAlignment="Center">
+                                                <Slider x:Name="ScheduleEnergyDayBrightnessSlider" Width="120" Minimum="0" Maximum="100" StepFrequency="1" VerticalAlignment="Center"/>
+                                                <NumberBox x:Name="ScheduleEnergyDayBrightnessNumberBox" Width="90" Minimum="0" Maximum="100" SpinButtonPlacementMode="Hidden" VerticalAlignment="Center"/>
+                                            </StackPanel>
+                                        </Grid>
+                                    </Border>
+
+                                    <!-- Nighttime Brightness -->
+                                    <Border Background="{ThemeResource CardBackgroundFillColorDefaultBrush}"
+                                            BorderBrush="{ThemeResource CardStrokeColorDefaultBrush}"
+                                            BorderThickness="1" CornerRadius="4" Padding="16,12,16,12" Margin="0,0,0,4">
+                                        <Grid>
+                                            <Grid.ColumnDefinitions>
+                                                <ColumnDefinition Width="Auto"/>
+                                                <ColumnDefinition Width="*"/>
+                                                <ColumnDefinition Width="Auto"/>
+                                            </Grid.ColumnDefinitions>
+                                            <FontIcon Glyph="&#xE708;" FontSize="16" Width="20" Height="20" Margin="0,0,16,0" VerticalAlignment="Center" Foreground="{ThemeResource TextFillColorSecondaryBrush}"/>
+                                            <StackPanel Grid.Column="1" VerticalAlignment="Center" Margin="0,0,16,0">
+                                                <TextBlock x:Name="ScheduleEnergyNightBrightnessTitleText" Text="Nighttime Brightness (%)" FontSize="14" FontWeight="Normal"/>
+                                                <TextBlock x:Name="ScheduleEnergyNightBrightnessDescText" Text="Target brightness during nighttime or after sunset" FontSize="12" Foreground="{ThemeResource TextFillColorSecondaryBrush}" TextWrapping="Wrap"/>
+                                            </StackPanel>
+                                            <StackPanel Grid.Column="2" Orientation="Horizontal" Spacing="10" VerticalAlignment="Center">
+                                                <Slider x:Name="ScheduleEnergyNightBrightnessSlider" Width="120" Minimum="0" Maximum="100" StepFrequency="1" VerticalAlignment="Center"/>
+                                                <NumberBox x:Name="ScheduleEnergyNightBrightnessNumberBox" Width="90" Minimum="0" Maximum="100" SpinButtonPlacementMode="Hidden" VerticalAlignment="Center"/>
+                                            </StackPanel>
+                                        </Grid>
+                                    </Border>
+                                </StackPanel>
+
+                                <!-- Custom Time Schedule -->
+                                <StackPanel x:Name="CustomScheduleEnergySection" Visibility="Collapsed" Spacing="0">
+                                    <TextBlock x:Name="CustomScheduleEnergySectionTitle" Text="Custom Time Schedule" FontSize="14" FontWeight="SemiBold" Margin="0,14,0,6"/>
+
+                                    <Border Background="{ThemeResource CardBackgroundFillColorDefaultBrush}"
+                                            BorderBrush="{ThemeResource CardStrokeColorDefaultBrush}"
+                                            BorderThickness="1" CornerRadius="4" Padding="16,12,16,12" Margin="0,0,0,4">
+                                        <Grid>
+                                            <Grid.ColumnDefinitions>
+                                                <ColumnDefinition Width="Auto"/>
+                                                <ColumnDefinition Width="*"/>
+                                                <ColumnDefinition Width="Auto"/>
+                                            </Grid.ColumnDefinitions>
+                                            <FontIcon Glyph="&#xE706;" FontSize="16" Width="20" Height="20" Margin="0,0,16,0" VerticalAlignment="Center" Foreground="{ThemeResource TextFillColorSecondaryBrush}"/>
+                                            <StackPanel Grid.Column="1" VerticalAlignment="Center" Margin="0,0,16,0">
+                                                <TextBlock x:Name="ScheduleEnergyDayStartTitleText" Text="Daytime Start Time" FontSize="14" FontWeight="Normal"/>
+                                                <TextBlock x:Name="ScheduleEnergyDayStartDescText" Text="Time of day when Daytime Brightness is applied" FontSize="12" Foreground="{ThemeResource TextFillColorSecondaryBrush}" TextWrapping="Wrap"/>
+                                            </StackPanel>
+                                            <TimePicker x:Name="ScheduleEnergyDayTimePicker" Grid.Column="2" ClockIdentifier="24HourClock" VerticalAlignment="Center"/>
+                                        </Grid>
+                                    </Border>
+
+                                    <Border Background="{ThemeResource CardBackgroundFillColorDefaultBrush}"
+                                            BorderBrush="{ThemeResource CardStrokeColorDefaultBrush}"
+                                            BorderThickness="1" CornerRadius="4" Padding="16,12,16,12" Margin="0,0,0,4">
+                                        <Grid>
+                                            <Grid.ColumnDefinitions>
+                                                <ColumnDefinition Width="Auto"/>
+                                                <ColumnDefinition Width="*"/>
+                                                <ColumnDefinition Width="Auto"/>
+                                            </Grid.ColumnDefinitions>
+                                            <FontIcon Glyph="&#xE708;" FontSize="16" Width="20" Height="20" Margin="0,0,16,0" VerticalAlignment="Center" Foreground="{ThemeResource TextFillColorSecondaryBrush}"/>
+                                            <StackPanel Grid.Column="1" VerticalAlignment="Center" Margin="0,0,16,0">
+                                                <TextBlock x:Name="ScheduleEnergyNightStartTitleText" Text="Nighttime Start Time" FontSize="14" FontWeight="Normal"/>
+                                                <TextBlock x:Name="ScheduleEnergyNightStartDescText" Text="Time of day when Nighttime Brightness is applied" FontSize="12" Foreground="{ThemeResource TextFillColorSecondaryBrush}" TextWrapping="Wrap"/>
+                                            </StackPanel>
+                                            <TimePicker x:Name="ScheduleEnergyNightTimePicker" Grid.Column="2" ClockIdentifier="24HourClock" VerticalAlignment="Center"/>
+                                        </Grid>
+                                    </Border>
+                                </StackPanel>
+
+                                <!-- Extra Schedules -->
+                                <StackPanel x:Name="ScheduleEnergyMoreSection" Visibility="Collapsed" Spacing="0">
+                                    <Grid Margin="0,14,0,6">
+                                        <Grid.ColumnDefinitions>
+                                            <ColumnDefinition Width="*"/>
+                                            <ColumnDefinition Width="Auto"/>
+                                        </Grid.ColumnDefinitions>
+                                        <TextBlock x:Name="ScheduleEnergyMoreSectionTitle" Text="Extra Schedules" FontSize="14" FontWeight="SemiBold" VerticalAlignment="Center"/>
+                                        <Button x:Name="ApplyScheduleEnergyMoreBrightnessButton" Grid.Column="1" Content="Apply" Style="{ThemeResource AccentButtonStyle}" IsEnabled="False" VerticalAlignment="Center"/>
+                                    </Grid>
+
+                                    <Border Background="{ThemeResource CardBackgroundFillColorDefaultBrush}"
+                                            BorderBrush="{ThemeResource CardStrokeColorDefaultBrush}"
+                                            BorderThickness="1" CornerRadius="4" Padding="16,12,16,12" Margin="0,0,0,4">
+                                        <Grid>
+                                            <Grid.ColumnDefinitions>
+                                                <ColumnDefinition Width="Auto"/>
+                                                <ColumnDefinition Width="*"/>
+                                                <ColumnDefinition Width="Auto"/>
+                                            </Grid.ColumnDefinitions>
+                                            <FontIcon Glyph="&#xE8FD;" FontSize="16" Width="20" Height="20" Margin="0,0,16,0" VerticalAlignment="Center" Foreground="{ThemeResource TextFillColorSecondaryBrush}"/>
+                                            <StackPanel Grid.Column="1" VerticalAlignment="Center" Margin="0,0,16,0">
+                                                <TextBlock x:Name="ScheduleEnergyMoreCountTitleText" Text="Extra Schedules Count" FontSize="14" FontWeight="Normal"/>
+                                                <TextBlock x:Name="ScheduleEnergyMoreCountDescText" Text="Number of additional scheduled brightness transitions (1-10)" FontSize="12" Foreground="{ThemeResource TextFillColorSecondaryBrush}" TextWrapping="Wrap"/>
+                                            </StackPanel>
+                                            <ComboBox x:Name="ScheduleEnergyMoreCountComboBox" Grid.Column="2" Width="90" SelectedIndex="0" VerticalAlignment="Center">
+                                                <ComboBoxItem Content="1"/>
+                                                <ComboBoxItem Content="2"/>
+                                                <ComboBoxItem Content="3"/>
+                                                <ComboBoxItem Content="4"/>
+                                                <ComboBoxItem Content="5"/>
+                                                <ComboBoxItem Content="6"/>
+                                                <ComboBoxItem Content="7"/>
+                                                <ComboBoxItem Content="8"/>
+                                                <ComboBoxItem Content="9"/>
+                                                <ComboBoxItem Content="10"/>
+                                            </ComboBox>
+                                        </Grid>
+                                    </Border>
+
+                                    <StackPanel x:Name="ScheduleEnergyMoreSlotsPanel" Spacing="0"/>
+                                </StackPanel>
+                                </StackPanel>
+
                                 <!-- Sub-view 4: Sunrise / Sunset & Location -->
                                 <StackPanel x:Name="SunScheduleSection" Visibility="Collapsed" Spacing="0">
                                     <TextBlock x:Name="SunScheduleSectionTitle" Text="Sunrise / Sunset Sync" FontSize="14" FontWeight="SemiBold" Margin="0,14,0,6"/>
@@ -2511,7 +2817,8 @@
                                     </Border>
 
                                     <!-- Battery Brightness (%) -->
-                                    <Border Background="{ThemeResource CardBackgroundFillColorDefaultBrush}"
+                                    <Border x:Name="ScheduleBatteryBrightnessCard"
+                                            Background="{ThemeResource CardBackgroundFillColorDefaultBrush}"
                                             BorderBrush="{ThemeResource CardStrokeColorDefaultBrush}"
                                             BorderThickness="1" CornerRadius="4" Padding="16,12,16,12" Margin="0,0,0,4">
                                         <Grid>
@@ -2528,30 +2835,6 @@
                                             <StackPanel Grid.Column="2" Orientation="Horizontal" Spacing="10" VerticalAlignment="Center">
                                                 <Slider x:Name="ScheduleBatteryBrightnessSlider" Width="120" Minimum="0" Maximum="100" StepFrequency="1" VerticalAlignment="Center"/>
                                                 <NumberBox x:Name="ScheduleBatteryBrightnessNumberBox" Width="90" Minimum="0" Maximum="100" SpinButtonPlacementMode="Hidden" VerticalAlignment="Center"/>
-                                            </StackPanel>
-                                        </Grid>
-                                    </Border>
-
-                                    <!-- Battery Nighttime Brightness (%) -->
-                                    <Border x:Name="ScheduleBatteryNightBrightnessCard"
-                                            Visibility="Collapsed"
-                                            Background="{ThemeResource CardBackgroundFillColorDefaultBrush}"
-                                            BorderBrush="{ThemeResource CardStrokeColorDefaultBrush}"
-                                            BorderThickness="1" CornerRadius="4" Padding="16,12,16,12" Margin="0,0,0,4">
-                                        <Grid>
-                                            <Grid.ColumnDefinitions>
-                                                <ColumnDefinition Width="Auto"/>
-                                                <ColumnDefinition Width="*"/>
-                                                <ColumnDefinition Width="Auto"/>
-                                            </Grid.ColumnDefinitions>
-                                            <FontIcon Glyph="&#xE708;" FontSize="16" Width="20" Height="20" Margin="0,0,16,0" VerticalAlignment="Center" Foreground="{ThemeResource TextFillColorSecondaryBrush}"/>
-                                            <StackPanel Grid.Column="1" VerticalAlignment="Center" Margin="0,0,16,0">
-                                                <TextBlock x:Name="ScheduleBatteryNightBrightnessTitleText" Text="Battery Nighttime Brightness (%)" FontSize="14" FontWeight="Normal"/>
-                                                <TextBlock x:Name="ScheduleBatteryNightBrightnessDescText" Text="Target brightness while on battery power at night" FontSize="12" Foreground="{ThemeResource TextFillColorSecondaryBrush}" TextWrapping="Wrap"/>
-                                            </StackPanel>
-                                            <StackPanel Grid.Column="2" Orientation="Horizontal" Spacing="10" VerticalAlignment="Center">
-                                                <Slider x:Name="ScheduleBatteryNightBrightnessSlider" Width="120" Minimum="0" Maximum="100" StepFrequency="1" VerticalAlignment="Center"/>
-                                                <NumberBox x:Name="ScheduleBatteryNightBrightnessNumberBox" Width="90" Minimum="0" Maximum="100" SpinButtonPlacementMode="Hidden" VerticalAlignment="Center"/>
                                             </StackPanel>
                                         </Grid>
                                     </Border>
@@ -2600,6 +2883,27 @@
                                         </Grid>
                                     </Button>
 
+                                    <!-- Shortcut to Schedule Mode & Levels on Energy Saver -->
+                                    <Button x:Name="ScheduleBatteryEnergySaverLevelsShortcutCard" Visibility="Collapsed"
+                                            HorizontalAlignment="Stretch" HorizontalContentAlignment="Stretch"
+                                            Background="{ThemeResource CardBackgroundFillColorDefaultBrush}"
+                                            BorderBrush="{ThemeResource CardStrokeColorDefaultBrush}"
+                                            BorderThickness="1" CornerRadius="4" Padding="16,12,16,12" Margin="0,0,0,4">
+                                        <Grid>
+                                            <Grid.ColumnDefinitions>
+                                                <ColumnDefinition Width="Auto"/>
+                                                <ColumnDefinition Width="*"/>
+                                                <ColumnDefinition Width="Auto"/>
+                                            </Grid.ColumnDefinitions>
+                                            <FontIcon Glyph="&#xEC4A;" FontSize="16" Width="20" Height="20" Margin="0,0,16,0" VerticalAlignment="Center" Foreground="{ThemeResource TextFillColorSecondaryBrush}"/>
+                                            <StackPanel Grid.Column="1" VerticalAlignment="Center" Margin="0,0,16,0">
+                                                <TextBlock x:Name="ScheduleBatteryEnergySaverLevelsShortcutTitleText" Text="Schedule Mode &amp; Levels on Energy Saver" FontSize="14" FontWeight="Normal"/>
+                                                <TextBlock x:Name="ScheduleBatteryEnergySaverLevelsShortcutDescText" Text="Custom time or sunrise/sunset brightness levels while on battery or Energy Saver" FontSize="12" Foreground="{ThemeResource TextFillColorSecondaryBrush}" TextWrapping="Wrap"/>
+                                            </StackPanel>
+                                            <FontIcon Grid.Column="2" Glyph="&#xE76C;" FontSize="12" VerticalAlignment="Center" Foreground="{ThemeResource TextFillColorSecondaryBrush}"/>
+                                        </Grid>
+                                    </Button>
+
                                     <!-- Custom AC Restore Brightness (%) -->
                                     <Border x:Name="ScheduleBatteryRestoreBrightnessCard" Visibility="Collapsed"
                                             Background="{ThemeResource CardBackgroundFillColorDefaultBrush}"
@@ -2622,50 +2926,6 @@
                                             </StackPanel>
                                         </Grid>
                                     </Border>
-
-                                    <!-- Sunrise / Sunset AC Restore Brightness -->
-                                    <StackPanel x:Name="ScheduleBatteryRestoreSunPanel" Visibility="Collapsed" Spacing="0">
-                                        <Border Background="{ThemeResource CardBackgroundFillColorDefaultBrush}"
-                                                BorderBrush="{ThemeResource CardStrokeColorDefaultBrush}"
-                                                BorderThickness="1" CornerRadius="4" Padding="16,12,16,12" Margin="0,0,0,4">
-                                            <Grid>
-                                                <Grid.ColumnDefinitions>
-                                                    <ColumnDefinition Width="Auto"/>
-                                                    <ColumnDefinition Width="*"/>
-                                                    <ColumnDefinition Width="Auto"/>
-                                                </Grid.ColumnDefinitions>
-                                                <FontIcon Glyph="&#xE706;" FontSize="16" Width="20" Height="20" Margin="0,0,16,0" VerticalAlignment="Center" Foreground="{ThemeResource TextFillColorSecondaryBrush}"/>
-                                                <StackPanel Grid.Column="1" VerticalAlignment="Center" Margin="0,0,16,0">
-                                                    <TextBlock x:Name="ScheduleBatteryRestoreDayTitleText" Text="Daytime Brightness (%)" FontSize="14" FontWeight="Normal"/>
-                                                    <TextBlock x:Name="ScheduleBatteryRestoreDayDescText" Text="Target brightness when switching back to AC during daytime" FontSize="12" Foreground="{ThemeResource TextFillColorSecondaryBrush}" TextWrapping="Wrap"/>
-                                                </StackPanel>
-                                                <StackPanel Grid.Column="2" Orientation="Horizontal" Spacing="10" VerticalAlignment="Center">
-                                                    <Slider x:Name="ScheduleBatteryRestoreDayBrightnessSlider" Width="120" Minimum="0" Maximum="100" StepFrequency="1" VerticalAlignment="Center"/>
-                                                    <NumberBox x:Name="ScheduleBatteryRestoreDayBrightnessNumberBox" Width="90" Minimum="0" Maximum="100" SpinButtonPlacementMode="Hidden" VerticalAlignment="Center"/>
-                                                </StackPanel>
-                                            </Grid>
-                                        </Border>
-                                        <Border Background="{ThemeResource CardBackgroundFillColorDefaultBrush}"
-                                                BorderBrush="{ThemeResource CardStrokeColorDefaultBrush}"
-                                                BorderThickness="1" CornerRadius="4" Padding="16,12,16,12" Margin="0,0,0,4">
-                                            <Grid>
-                                                <Grid.ColumnDefinitions>
-                                                    <ColumnDefinition Width="Auto"/>
-                                                    <ColumnDefinition Width="*"/>
-                                                    <ColumnDefinition Width="Auto"/>
-                                                </Grid.ColumnDefinitions>
-                                                <FontIcon Glyph="&#xE708;" FontSize="16" Width="20" Height="20" Margin="0,0,16,0" VerticalAlignment="Center" Foreground="{ThemeResource TextFillColorSecondaryBrush}"/>
-                                                <StackPanel Grid.Column="1" VerticalAlignment="Center" Margin="0,0,16,0">
-                                                    <TextBlock x:Name="ScheduleBatteryRestoreNightTitleText" Text="Nighttime Brightness (%)" FontSize="14" FontWeight="Normal"/>
-                                                    <TextBlock x:Name="ScheduleBatteryRestoreNightDescText" Text="Target brightness when switching back to AC during nighttime" FontSize="12" Foreground="{ThemeResource TextFillColorSecondaryBrush}" TextWrapping="Wrap"/>
-                                                </StackPanel>
-                                                <StackPanel Grid.Column="2" Orientation="Horizontal" Spacing="10" VerticalAlignment="Center">
-                                                    <Slider x:Name="ScheduleBatteryRestoreNightBrightnessSlider" Width="120" Minimum="0" Maximum="100" StepFrequency="1" VerticalAlignment="Center"/>
-                                                    <NumberBox x:Name="ScheduleBatteryRestoreNightBrightnessNumberBox" Width="90" Minimum="0" Maximum="100" SpinButtonPlacementMode="Hidden" VerticalAlignment="Center"/>
-                                                </StackPanel>
-                                            </Grid>
-                                        </Border>
-                                    </StackPanel>
                                 </StackPanel>
                                 </StackPanel>
 
@@ -2719,7 +2979,8 @@
                                     </Border>
 
                                     <!-- Energy Saver Brightness (%) -->
-                                    <Border Background="{ThemeResource CardBackgroundFillColorDefaultBrush}"
+                                    <Border x:Name="ScheduleEnergySaverBrightnessCard"
+                                            Background="{ThemeResource CardBackgroundFillColorDefaultBrush}"
                                             BorderBrush="{ThemeResource CardStrokeColorDefaultBrush}"
                                             BorderThickness="1" CornerRadius="4" Padding="16,12,16,12" Margin="0,0,0,4">
                                         <Grid>
@@ -2736,30 +2997,6 @@
                                             <StackPanel Grid.Column="2" Orientation="Horizontal" Spacing="10" VerticalAlignment="Center">
                                                 <Slider x:Name="ScheduleEnergySaverBrightnessSlider" Width="120" Minimum="0" Maximum="100" StepFrequency="1" VerticalAlignment="Center"/>
                                                 <NumberBox x:Name="ScheduleEnergySaverBrightnessNumberBox" Width="90" Minimum="0" Maximum="100" SpinButtonPlacementMode="Hidden" VerticalAlignment="Center"/>
-                                            </StackPanel>
-                                        </Grid>
-                                    </Border>
-
-                                    <!-- Energy Saver Nighttime Brightness (%) -->
-                                    <Border x:Name="ScheduleEnergySaverNightBrightnessCard"
-                                            Visibility="Collapsed"
-                                            Background="{ThemeResource CardBackgroundFillColorDefaultBrush}"
-                                            BorderBrush="{ThemeResource CardStrokeColorDefaultBrush}"
-                                            BorderThickness="1" CornerRadius="4" Padding="16,12,16,12" Margin="0,0,0,4">
-                                        <Grid>
-                                            <Grid.ColumnDefinitions>
-                                                <ColumnDefinition Width="Auto"/>
-                                                <ColumnDefinition Width="*"/>
-                                                <ColumnDefinition Width="Auto"/>
-                                            </Grid.ColumnDefinitions>
-                                            <FontIcon Glyph="&#xE708;" FontSize="16" Width="20" Height="20" Margin="0,0,16,0" VerticalAlignment="Center" Foreground="{ThemeResource TextFillColorSecondaryBrush}"/>
-                                            <StackPanel Grid.Column="1" VerticalAlignment="Center" Margin="0,0,16,0">
-                                                <TextBlock x:Name="ScheduleEnergySaverNightBrightnessTitleText" Text="Energy Saver Nighttime Brightness (%)" FontSize="14" FontWeight="Normal"/>
-                                                <TextBlock x:Name="ScheduleEnergySaverNightBrightnessDescText" Text="Target brightness while Energy Saver is enabled at night" FontSize="12" Foreground="{ThemeResource TextFillColorSecondaryBrush}" TextWrapping="Wrap"/>
-                                            </StackPanel>
-                                            <StackPanel Grid.Column="2" Orientation="Horizontal" Spacing="10" VerticalAlignment="Center">
-                                                <Slider x:Name="ScheduleEnergySaverNightBrightnessSlider" Width="120" Minimum="0" Maximum="100" StepFrequency="1" VerticalAlignment="Center"/>
-                                                <NumberBox x:Name="ScheduleEnergySaverNightBrightnessNumberBox" Width="90" Minimum="0" Maximum="100" SpinButtonPlacementMode="Hidden" VerticalAlignment="Center"/>
                                             </StackPanel>
                                         </Grid>
                                     </Border>
@@ -2808,6 +3045,27 @@
                                         </Grid>
                                     </Button>
 
+                                    <!-- Shortcut to Schedule Mode & Levels on Energy Saver -->
+                                    <Button x:Name="ScheduleEnergySaverEnergyLevelsShortcutCard" Visibility="Collapsed"
+                                            HorizontalAlignment="Stretch" HorizontalContentAlignment="Stretch"
+                                            Background="{ThemeResource CardBackgroundFillColorDefaultBrush}"
+                                            BorderBrush="{ThemeResource CardStrokeColorDefaultBrush}"
+                                            BorderThickness="1" CornerRadius="4" Padding="16,12,16,12" Margin="0,0,0,4">
+                                        <Grid>
+                                            <Grid.ColumnDefinitions>
+                                                <ColumnDefinition Width="Auto"/>
+                                                <ColumnDefinition Width="*"/>
+                                                <ColumnDefinition Width="Auto"/>
+                                            </Grid.ColumnDefinitions>
+                                            <FontIcon Glyph="&#xEC4A;" FontSize="16" Width="20" Height="20" Margin="0,0,16,0" VerticalAlignment="Center" Foreground="{ThemeResource TextFillColorSecondaryBrush}"/>
+                                            <StackPanel Grid.Column="1" VerticalAlignment="Center" Margin="0,0,16,0">
+                                                <TextBlock x:Name="ScheduleEnergySaverEnergyLevelsShortcutTitleText" Text="Schedule Mode &amp; Levels on Energy Saver" FontSize="14" FontWeight="Normal"/>
+                                                <TextBlock x:Name="ScheduleEnergySaverEnergyLevelsShortcutDescText" Text="Custom time or sunrise/sunset brightness levels while on battery or Energy Saver" FontSize="12" Foreground="{ThemeResource TextFillColorSecondaryBrush}" TextWrapping="Wrap"/>
+                                            </StackPanel>
+                                            <FontIcon Grid.Column="2" Glyph="&#xE76C;" FontSize="12" VerticalAlignment="Center" Foreground="{ThemeResource TextFillColorSecondaryBrush}"/>
+                                        </Grid>
+                                    </Button>
+
                                     <!-- Custom Restore Brightness (%) -->
                                     <Border x:Name="ScheduleEnergySaverRestoreBrightnessCard" Visibility="Collapsed"
                                             Background="{ThemeResource CardBackgroundFillColorDefaultBrush}"
@@ -2830,50 +3088,6 @@
                                             </StackPanel>
                                         </Grid>
                                     </Border>
-
-                                    <!-- Sunrise / Sunset Energy Saver Restore Brightness -->
-                                    <StackPanel x:Name="ScheduleEnergySaverRestoreSunPanel" Visibility="Collapsed" Spacing="0">
-                                        <Border Background="{ThemeResource CardBackgroundFillColorDefaultBrush}"
-                                                BorderBrush="{ThemeResource CardStrokeColorDefaultBrush}"
-                                                BorderThickness="1" CornerRadius="4" Padding="16,12,16,12" Margin="0,0,0,4">
-                                            <Grid>
-                                                <Grid.ColumnDefinitions>
-                                                    <ColumnDefinition Width="Auto"/>
-                                                    <ColumnDefinition Width="*"/>
-                                                    <ColumnDefinition Width="Auto"/>
-                                                </Grid.ColumnDefinitions>
-                                                <FontIcon Glyph="&#xE706;" FontSize="16" Width="20" Height="20" Margin="0,0,16,0" VerticalAlignment="Center" Foreground="{ThemeResource TextFillColorSecondaryBrush}"/>
-                                                <StackPanel Grid.Column="1" VerticalAlignment="Center" Margin="0,0,16,0">
-                                                    <TextBlock x:Name="ScheduleEnergySaverRestoreDayTitleText" Text="Daytime Brightness (%)" FontSize="14" FontWeight="Normal"/>
-                                                    <TextBlock x:Name="ScheduleEnergySaverRestoreDayDescText" Text="Target brightness when Energy Saver is turned off during daytime" FontSize="12" Foreground="{ThemeResource TextFillColorSecondaryBrush}" TextWrapping="Wrap"/>
-                                                </StackPanel>
-                                                <StackPanel Grid.Column="2" Orientation="Horizontal" Spacing="10" VerticalAlignment="Center">
-                                                    <Slider x:Name="ScheduleEnergySaverRestoreDayBrightnessSlider" Width="120" Minimum="0" Maximum="100" StepFrequency="1" VerticalAlignment="Center"/>
-                                                    <NumberBox x:Name="ScheduleEnergySaverRestoreDayBrightnessNumberBox" Width="90" Minimum="0" Maximum="100" SpinButtonPlacementMode="Hidden" VerticalAlignment="Center"/>
-                                                </StackPanel>
-                                            </Grid>
-                                        </Border>
-                                        <Border Background="{ThemeResource CardBackgroundFillColorDefaultBrush}"
-                                                BorderBrush="{ThemeResource CardStrokeColorDefaultBrush}"
-                                                BorderThickness="1" CornerRadius="4" Padding="16,12,16,12" Margin="0,0,0,4">
-                                            <Grid>
-                                                <Grid.ColumnDefinitions>
-                                                    <ColumnDefinition Width="Auto"/>
-                                                    <ColumnDefinition Width="*"/>
-                                                    <ColumnDefinition Width="Auto"/>
-                                                </Grid.ColumnDefinitions>
-                                                <FontIcon Glyph="&#xE708;" FontSize="16" Width="20" Height="20" Margin="0,0,16,0" VerticalAlignment="Center" Foreground="{ThemeResource TextFillColorSecondaryBrush}"/>
-                                                <StackPanel Grid.Column="1" VerticalAlignment="Center" Margin="0,0,16,0">
-                                                    <TextBlock x:Name="ScheduleEnergySaverRestoreNightTitleText" Text="Nighttime Brightness (%)" FontSize="14" FontWeight="Normal"/>
-                                                    <TextBlock x:Name="ScheduleEnergySaverRestoreNightDescText" Text="Target brightness when Energy Saver is turned off during nighttime" FontSize="12" Foreground="{ThemeResource TextFillColorSecondaryBrush}" TextWrapping="Wrap"/>
-                                                </StackPanel>
-                                                <StackPanel Grid.Column="2" Orientation="Horizontal" Spacing="10" VerticalAlignment="Center">
-                                                    <Slider x:Name="ScheduleEnergySaverRestoreNightBrightnessSlider" Width="120" Minimum="0" Maximum="100" StepFrequency="1" VerticalAlignment="Center"/>
-                                                    <NumberBox x:Name="ScheduleEnergySaverRestoreNightBrightnessNumberBox" Width="90" Minimum="0" Maximum="100" SpinButtonPlacementMode="Hidden" VerticalAlignment="Center"/>
-                                                </StackPanel>
-                                            </Grid>
-                                        </Border>
-                                    </StackPanel>
                                 </StackPanel>
                                 </StackPanel>
                             </Grid>

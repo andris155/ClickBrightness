@@ -47,6 +47,7 @@ namespace winrt::ClickBrightness::implementation
         void UpdateScheduleVisibility();
         void UpdateScheduleSunPreview();
         void UpdateScheduleTimeline();
+        void RenderScheduleTimeline(bool isEnergy);
         void ApplyTimelineDrag(double x, double y, bool commit);
         winrt::fire_and_forget DetectScheduleLocationAsync();
         void SetBackButtonUsable(bool usable);
@@ -95,6 +96,7 @@ namespace winrt::ClickBrightness::implementation
         std::wstring m_currentMonitorsSubpage;
         std::wstring m_scheduleLocationReturnSubpage;
         std::wstring m_scheduleLevelsReturnSubpage;
+        std::wstring m_scheduleEnergyLevelsReturnSubpage;
         std::wstring m_currentTimingsSubpage;
         std::wstring m_lastNavTag{ L"General" };
         std::wstring m_lastSearchQuery;
@@ -112,7 +114,9 @@ namespace winrt::ClickBrightness::implementation
             winrt::Microsoft::UI::Xaml::Controls::NumberBox numberBox{ nullptr };
         };
         std::vector<ExtraScheduleSlotUI> m_scheduleExtraSlotsUI;
+        std::vector<ExtraScheduleSlotUI> m_scheduleEnergyExtraSlotsUI;
         bool m_isDraggingTimeline{ false };
+        bool m_draggingTimelineIsEnergy{ false };
         int m_draggingTimelineKind{ -1 };
         int m_draggingTimelineSlot{ -1 };
 
@@ -123,6 +127,7 @@ namespace winrt::ClickBrightness::implementation
         winrt::Microsoft::UI::Xaml::Controls::StackPanel m_scheduleMenuView{ nullptr };
         winrt::Microsoft::UI::Xaml::Controls::StackPanel m_scheduleTimeView{ nullptr };
         winrt::Microsoft::UI::Xaml::Controls::StackPanel m_scheduleLevelsView{ nullptr };
+        winrt::Microsoft::UI::Xaml::Controls::StackPanel m_scheduleEnergyLevelsView{ nullptr };
         winrt::Microsoft::UI::Xaml::Controls::StackPanel m_scheduleLocationView{ nullptr };
         winrt::Microsoft::UI::Xaml::Controls::StackPanel m_scheduleBatteryView{ nullptr };
         winrt::Microsoft::UI::Xaml::Controls::StackPanel m_scheduleEnergySaverView{ nullptr };
