@@ -742,9 +742,12 @@ static void CheckPowerRulesForTarget(const std::wstring& targetId, const std::ws
         st.preEnergySaverBrightness = -1;
 
         if (batteryActive) {
-            // Battery rule is still active: keep battery brightness (unless battery was also released)
+            // Battery rule is still active: keep battery brightness (unless battery was also released
+            // or the user manually adjusted brightness away from the Energy Saver target)
             if (!batteryReleased) {
-                ApplyTargetBrightness(targetId, batteryTargetB, showEnergyOsd, isMainTarget, &osdTargets);
+                if (curB == energyTargetB) {
+                    ApplyTargetBrightness(targetId, batteryTargetB, showEnergyOsd, isMainTarget, &osdTargets);
+                }
                 return;
             }
         } else {
