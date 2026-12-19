@@ -29,13 +29,17 @@ extern void ExitApp();
 #include <winrt/Microsoft.UI.Dispatching.h>
 #include <winrt/Microsoft.UI.Input.h>
 #include <winrt/Microsoft.UI.Interop.h>
+#include <winrt/Microsoft.UI.Text.h>
 #include <winrt/Microsoft.UI.Xaml.Automation.Peers.h>
+#include <winrt/Microsoft.UI.Xaml.Documents.h>
 #include <winrt/Microsoft.UI.Xaml.Input.h>
 #include <winrt/Microsoft.UI.Xaml.Media.Imaging.h>
 #include <winrt/Microsoft.UI.Xaml.Shapes.h>
 #include <winrt/Microsoft.Windows.Storage.Pickers.h>
 #include <winrt/Windows.Devices.Geolocation.h>
 #include <winrt/Windows.Storage.Streams.h>
+#include <winrt/Windows.System.h>
+#include <winrt/Windows.UI.Text.h>
 #include <robuffer.h>
 
 namespace
@@ -4419,6 +4423,493 @@ namespace winrt::ClickBrightness::implementation
         NavView().SelectedItem(NavItemAbout());
     }
 
+    namespace
+    {
+        winrt::Microsoft::UI::Xaml::Media::Brush TryGetThemeBrush(const wchar_t* key)
+        {
+            try
+            {
+                auto res = winrt::Microsoft::UI::Xaml::Application::Current().Resources();
+                auto obj = res.TryLookup(winrt::box_value(key));
+                if (obj)
+                {
+                    if (auto brush = obj.try_as<winrt::Microsoft::UI::Xaml::Media::Brush>())
+                    {
+                        return brush;
+                    }
+                }
+            }
+            catch (...) {}
+            return nullptr;
+        }
+
+        bool IsSafeWebUrl(const std::wstring& url)
+        {
+            return (url.rfind(L"https://", 0) == 0 || url.rfind(L"http://", 0) == 0);
+        }
+
+        void AppendPlainRun(
+            winrt::Microsoft::UI::Xaml::Documents::InlineCollection const& inlines,
+            const std::wstring& text,
+            bool bold,
+            bool italic,
+            bool strikethrough)
+        {
+            if (text.empty()) return;
+            winrt::Microsoft::UI::Xaml::Documents::Run run;
+            run.Text(text);
+            if (bold) run.FontWeight(winrt::Microsoft::UI::Text::FontWeights::SemiBold());
+            if (italic) run.FontStyle(winrt::Windows::UI::Text::FontStyle::Italic);
+            if (strikethrough) run.TextDecorations(winrt::Windows::UI::Text::TextDecorations::Strikethrough);
+            inlines.Append(run);
+        }
+
+        void AppendCodeRun(
+            winrt::Microsoft::UI::Xaml::Documents::InlineCollection const& inlines,
+            const std::wstring& code)
+        {
+            if (code.empty()) return;
+            winrt::Microsoft::UI::Xaml::Documents::Run run;
+            run.Text(code);
+            run.FontFamily(winrt::Microsoft::UI::Xaml::Media::FontFamily(L"Consolas"));
+            if (auto accent = TryGetThemeBrush(L"TextFillColorPrimaryBrush"))
+            {
+                run.Foreground(accent);
+            }
+            inlines.Append(run);
+        }
+
+        void AppendHyperlink(
+            winrt::Microsoft::UI::Xaml::Documents::InlineCollection const& inlines,
+            const std::wstring& label,
+            const std::wstring& url,
+            bool bold,
+            bool italic)
+        {
+            if (!IsSafeWebUrl(url))
+            {
+                AppendPlainRun(inlines, label, bold, italic, false);
+                return;
+            }
+            try
+            {
+                winrt::Microsoft::UI::Xaml::Documents::Hyperlink link;
+                link.NavigateUri(winrt::Windows::Foundation::Uri(url));
+                winrt::Microsoft::UI::Xaml::Documents::Run run;
+                run.Text(label.empty() ? url : label);
+                if (bold) run.FontWeight(winrt::Microsoft::UI::Text::FontWeights::SemiBold());
+                if (italic) run.FontStyle(winrt::Windows::UI::Text::FontStyle::Italic);
+                link.Inlines().Append(run);
+                inlines.Append(link);
+            }
+            catch (...)
+            {
+                AppendPlainRun(inlines, label.empty() ? url : label, bold, italic, false);
+            }
+        }
+
+        void PopulateMarkdownInlines(
+            winrt::Microsoft::UI::Xaml::Documents::InlineCollection const& inlines,
+            const std::wstring& text,
+            bool bold = false,
+            bool italic = false,
+            bool strikethrough = false)
+        {
+            std::wstring buffer;
+            auto flush = [&]()
+            {
+                if (!buffer.empty())
+                {
+                    AppendPlainRun(inlines, buffer, bold, italic, strikethrough);
+                    buffer.clear();
+                }
+            };
+
+            size_t i = 0;
+            const size_t n = text.size();
+            while (i < n)
+            {
+                // Backslash escape
+                if (text[i] == L'\\' && i + 1 < n)
+                {
+                    wchar_t next = text[i + 1];
+                    if (next == L'*' || next == L'_' || next == L'`' || next == L'[' || next == L']' || next == L'\\' || next == L'~')
+                    {
+                        buffer.push_back(next);
+                        i += 2;
+                        continue;
+                    }
+                }
+
+                // Inline code `...`
+                if (text[i] == L'`')
+                {
+                    size_t end = text.find(L'`', i + 1);
+                    if (end != std::wstring::npos && end > i + 1)
+                    {
+                        flush();
+                        AppendCodeRun(inlines, text.substr(i + 1, end - (i + 1)));
+                        i = end + 1;
+                        continue;
+                    }
+                }
+
+                // Markdown link [label](url)
+                if (text[i] == L'[')
+                {
+                    size_t closeBracket = text.find(L']', i + 1);
+                    if (closeBracket != std::wstring::npos && closeBracket + 1 < n && text[closeBracket + 1] == L'(')
+                    {
+                        size_t closeParen = text.find(L')', closeBracket + 2);
+                        if (closeParen != std::wstring::npos)
+                        {
+                            std::wstring label = text.substr(i + 1, closeBracket - (i + 1));
+                            std::wstring url = text.substr(closeBracket + 2, closeParen - (closeBracket + 2));
+                            flush();
+                            AppendHyperlink(inlines, label, url, bold, italic);
+                            i = closeParen + 1;
+                            continue;
+                        }
+                    }
+                }
+
+                // Bare URL https://... or http://...
+                if ((text.compare(i, 8, L"https://") == 0) || (text.compare(i, 7, L"http://") == 0))
+                {
+                    size_t end = i;
+                    while (end < n && !iswspace(text[end]) && text[end] != L'<' && text[end] != L'>')
+                    {
+                        end++;
+                    }
+                    while (end > i && (text[end - 1] == L'.' || text[end - 1] == L',' || text[end - 1] == L')' || text[end - 1] == L';'))
+                    {
+                        end--;
+                    }
+                    std::wstring url = text.substr(i, end - i);
+                    flush();
+                    AppendHyperlink(inlines, url, url, bold, italic);
+                    i = end;
+                    continue;
+                }
+
+                // Bold + Italic ***...***
+                if (i + 2 < n && text[i] == L'*' && text[i + 1] == L'*' && text[i + 2] == L'*')
+                {
+                    size_t end = text.find(L"***", i + 3);
+                    if (end != std::wstring::npos && end > i + 3)
+                    {
+                        flush();
+                        PopulateMarkdownInlines(inlines, text.substr(i + 3, end - (i + 3)), true, true, strikethrough);
+                        i = end + 3;
+                        continue;
+                    }
+                }
+
+                // Bold **...** or __...__
+                if (i + 1 < n && ((text[i] == L'*' && text[i + 1] == L'*') || (text[i] == L'_' && text[i + 1] == L'_')))
+                {
+                    wchar_t delim[3] = { text[i], text[i + 1], L'\0' };
+                    size_t end = text.find(delim, i + 2);
+                    if (end != std::wstring::npos && end > i + 2)
+                    {
+                        flush();
+                        PopulateMarkdownInlines(inlines, text.substr(i + 2, end - (i + 2)), true, italic, strikethrough);
+                        i = end + 2;
+                        continue;
+                    }
+                }
+
+                // Strikethrough ~~...~~
+                if (i + 1 < n && text[i] == L'~' && text[i + 1] == L'~')
+                {
+                    size_t end = text.find(L"~~", i + 2);
+                    if (end != std::wstring::npos && end > i + 2)
+                    {
+                        flush();
+                        PopulateMarkdownInlines(inlines, text.substr(i + 2, end - (i + 2)), bold, italic, true);
+                        i = end + 2;
+                        continue;
+                    }
+                }
+
+                // Italic *...* or _..._ (avoid breaking identifiers like foo_bar_baz)
+                if (text[i] == L'*' || text[i] == L'_')
+                {
+                    wchar_t ch = text[i];
+                    bool prevIsWord = (i > 0 && iswalnum(text[i - 1]));
+                    if (!(ch == L'_' && prevIsWord))
+                    {
+                        size_t end = text.find(ch, i + 1);
+                        if (end != std::wstring::npos && end > i + 1 && !iswspace(text[i + 1]))
+                        {
+                            bool nextIsWord = (ch == L'_' && end + 1 < n && iswalnum(text[end + 1]));
+                            if (!nextIsWord)
+                            {
+                                flush();
+                                PopulateMarkdownInlines(inlines, text.substr(i + 1, end - (i + 1)), bold, true, strikethrough);
+                                i = end + 1;
+                                continue;
+                            }
+                        }
+                    }
+                }
+
+                buffer.push_back(text[i]);
+                i++;
+            }
+            flush();
+        }
+
+        winrt::Microsoft::UI::Xaml::Controls::RichTextBlock CreateMarkdownTextBlock(
+            const std::wstring& text,
+            double fontSize,
+            bool forceSemiBold = false,
+            const wchar_t* foregroundKey = L"TextFillColorSecondaryBrush")
+        {
+            winrt::Microsoft::UI::Xaml::Controls::RichTextBlock rtb;
+            rtb.FontSize(fontSize);
+            rtb.TextWrapping(winrt::Microsoft::UI::Xaml::TextWrapping::Wrap);
+            rtb.IsTextSelectionEnabled(true);
+            if (forceSemiBold)
+            {
+                rtb.FontWeight(winrt::Microsoft::UI::Text::FontWeights::SemiBold());
+            }
+            if (auto brush = TryGetThemeBrush(foregroundKey))
+            {
+                rtb.Foreground(brush);
+            }
+            winrt::Microsoft::UI::Xaml::Documents::Paragraph p;
+            PopulateMarkdownInlines(p.Inlines(), text, forceSemiBold, false, false);
+            rtb.Blocks().Append(p);
+            return rtb;
+        }
+
+        bool IsHorizontalRule(const std::wstring& trimmed)
+        {
+            if (trimmed.size() < 3) return false;
+            wchar_t ch = trimmed[0];
+            if (ch != L'-' && ch != L'*' && ch != L'_') return false;
+            int count = 0;
+            for (wchar_t c : trimmed)
+            {
+                if (c == ch) count++;
+                else if (!iswspace(c)) return false;
+            }
+            return count >= 3;
+        }
+
+        void RenderMarkdownReleaseNotes(
+            winrt::Microsoft::UI::Xaml::Controls::StackPanel const& panel,
+            const std::wstring& markdown)
+        {
+            panel.Children().Clear();
+
+            // Split into lines (handling \r\n and \n)
+            std::vector<std::wstring> lines;
+            size_t start = 0;
+            while (start <= markdown.size())
+            {
+                size_t nl = markdown.find(L'\n', start);
+                std::wstring line = (nl == std::wstring::npos)
+                    ? markdown.substr(start)
+                    : markdown.substr(start, nl - start);
+                if (!line.empty() && line.back() == L'\r') line.pop_back();
+                lines.push_back(std::move(line));
+                if (nl == std::wstring::npos) break;
+                start = nl + 1;
+            }
+
+            size_t i = 0;
+            bool firstBlock = true;
+            while (i < lines.size())
+            {
+                const std::wstring& raw = lines[i];
+                size_t leadSpaces = 0;
+                while (leadSpaces < raw.size() && (raw[leadSpaces] == L' ' || raw[leadSpaces] == L'\t'))
+                {
+                    leadSpaces++;
+                }
+                std::wstring trimmed = raw.substr(leadSpaces);
+                while (!trimmed.empty() && iswspace(trimmed.back())) trimmed.pop_back();
+
+                if (trimmed.empty())
+                {
+                    i++;
+                    continue;
+                }
+
+                // Fenced code block ```...```
+                if (trimmed.rfind(L"```", 0) == 0)
+                {
+                    std::wstring code;
+                    i++;
+                    while (i < lines.size())
+                    {
+                        std::wstring cur = lines[i];
+                        size_t s = 0;
+                        while (s < cur.size() && iswspace(cur[s])) s++;
+                        if (cur.compare(s, 3, L"```") == 0)
+                        {
+                            i++;
+                            break;
+                        }
+                        if (!code.empty()) code.push_back(L'\n');
+                        code += cur;
+                        i++;
+                    }
+                    winrt::Microsoft::UI::Xaml::Controls::Border border;
+                    border.CornerRadius({ 4, 4, 4, 4 });
+                    border.Padding({ 10, 6, 10, 6 });
+                    border.Margin({ 0, firstBlock ? 0.0 : 4.0, 0, 2 });
+                    if (auto bg = TryGetThemeBrush(L"CardBackgroundFillColorDefaultBrush")) border.Background(bg);
+                    if (auto stroke = TryGetThemeBrush(L"CardStrokeColorDefaultBrush"))
+                    {
+                        border.BorderBrush(stroke);
+                        border.BorderThickness({ 1, 1, 1, 1 });
+                    }
+                    winrt::Microsoft::UI::Xaml::Controls::TextBlock tb;
+                    tb.Text(code);
+                    tb.FontSize(11.5);
+                    tb.FontFamily(winrt::Microsoft::UI::Xaml::Media::FontFamily(L"Consolas"));
+                    tb.TextWrapping(winrt::Microsoft::UI::Xaml::TextWrapping::Wrap);
+                    tb.IsTextSelectionEnabled(true);
+                    if (auto fg = TryGetThemeBrush(L"TextFillColorPrimaryBrush")) tb.Foreground(fg);
+                    border.Child(tb);
+                    panel.Children().Append(border);
+                    firstBlock = false;
+                    continue;
+                }
+
+                // Horizontal rule
+                if (IsHorizontalRule(trimmed))
+                {
+                    winrt::Microsoft::UI::Xaml::Controls::Border hr;
+                    hr.Height(1);
+                    hr.Margin({ 0, 6, 0, 4 });
+                    if (auto stroke = TryGetThemeBrush(L"DividerStrokeColorDefaultBrush")) hr.Background(stroke);
+                    panel.Children().Append(hr);
+                    i++;
+                    firstBlock = false;
+                    continue;
+                }
+
+                // Headings (# .. ####)
+                if (trimmed[0] == L'#')
+                {
+                    size_t level = 0;
+                    while (level < trimmed.size() && trimmed[level] == L'#' && level < 6) level++;
+                    if (level < trimmed.size() && trimmed[level] == L' ')
+                    {
+                        std::wstring headingText = trimmed.substr(level + 1);
+                        while (!headingText.empty() && headingText.front() == L' ') headingText.erase(headingText.begin());
+                        double fontSize = (level == 1) ? 15.0 : (level == 2) ? 13.5 : 12.5;
+                        auto rtb = CreateMarkdownTextBlock(headingText, fontSize, true, L"TextFillColorPrimaryBrush");
+                        rtb.Margin({ 0, firstBlock ? 0.0 : 6.0, 0, 2 });
+                        panel.Children().Append(rtb);
+                        i++;
+                        firstBlock = false;
+                        continue;
+                    }
+                }
+
+                // Blockquote > ...
+                if (trimmed[0] == L'>')
+                {
+                    std::wstring quoteText = trimmed.substr(1);
+                    if (!quoteText.empty() && quoteText[0] == L' ') quoteText.erase(quoteText.begin());
+                    winrt::Microsoft::UI::Xaml::Controls::Border bq;
+                    bq.BorderThickness({ 3, 0, 0, 0 });
+                    bq.Padding({ 10, 2, 4, 2 });
+                    bq.Margin({ 0, firstBlock ? 0.0 : 2.0, 0, 2 });
+                    if (auto stroke = TryGetThemeBrush(L"AccentAAFillColorDefaultBrush")) bq.BorderBrush(stroke);
+                    bq.Child(CreateMarkdownTextBlock(quoteText, 12.0, false, L"TextFillColorSecondaryBrush"));
+                    panel.Children().Append(bq);
+                    i++;
+                    firstBlock = false;
+                    continue;
+                }
+
+                // Bullet list (-, *, +)
+                if (trimmed.size() >= 2 && (trimmed[0] == L'-' || trimmed[0] == L'*' || trimmed[0] == L'+') && trimmed[1] == L' ')
+                {
+                    int indentLevel = static_cast<int>(leadSpaces / 2);
+                    if (indentLevel > 3) indentLevel = 3;
+                    std::wstring itemText = trimmed.substr(2);
+
+                    winrt::Microsoft::UI::Xaml::Controls::Grid row;
+                    winrt::Microsoft::UI::Xaml::Controls::ColumnDefinition c0, c1;
+                    c0.Width(winrt::Microsoft::UI::Xaml::GridLengthHelper::Auto());
+                    c1.Width(winrt::Microsoft::UI::Xaml::GridLengthHelper::FromValueAndType(1, winrt::Microsoft::UI::Xaml::GridUnitType::Star));
+                    row.ColumnDefinitions().Append(c0);
+                    row.ColumnDefinitions().Append(c1);
+                    row.Margin({ static_cast<double>(indentLevel * 14 + 2), 0, 0, 0 });
+
+                    winrt::Microsoft::UI::Xaml::Controls::TextBlock bullet;
+                    bullet.Text(indentLevel % 2 == 0 ? L"\u2022" : L"\u25E6");
+                    bullet.FontSize(12.0);
+                    bullet.Margin({ 0, 0, 8, 0 });
+                    if (auto fg = TryGetThemeBrush(L"TextFillColorSecondaryBrush")) bullet.Foreground(fg);
+                    winrt::Microsoft::UI::Xaml::Controls::Grid::SetColumn(bullet, 0);
+                    row.Children().Append(bullet);
+
+                    auto rtb = CreateMarkdownTextBlock(itemText, 12.0, false, L"TextFillColorSecondaryBrush");
+                    winrt::Microsoft::UI::Xaml::Controls::Grid::SetColumn(rtb, 1);
+                    row.Children().Append(rtb);
+
+                    panel.Children().Append(row);
+                    i++;
+                    firstBlock = false;
+                    continue;
+                }
+
+                // Ordered list (1. ..., 2. ...)
+                {
+                    size_t d = 0;
+                    while (d < trimmed.size() && iswdigit(trimmed[d])) d++;
+                    if (d > 0 && d + 1 < trimmed.size() && trimmed[d] == L'.' && trimmed[d + 1] == L' ')
+                    {
+                        int indentLevel = static_cast<int>(leadSpaces / 2);
+                        if (indentLevel > 3) indentLevel = 3;
+                        std::wstring marker = trimmed.substr(0, d + 1);
+                        std::wstring itemText = trimmed.substr(d + 2);
+
+                        winrt::Microsoft::UI::Xaml::Controls::Grid row;
+                        winrt::Microsoft::UI::Xaml::Controls::ColumnDefinition c0, c1;
+                        c0.Width(winrt::Microsoft::UI::Xaml::GridLengthHelper::Auto());
+                        c1.Width(winrt::Microsoft::UI::Xaml::GridLengthHelper::FromValueAndType(1, winrt::Microsoft::UI::Xaml::GridUnitType::Star));
+                        row.ColumnDefinitions().Append(c0);
+                        row.ColumnDefinitions().Append(c1);
+                        row.Margin({ static_cast<double>(indentLevel * 14 + 2), 0, 0, 0 });
+
+                        winrt::Microsoft::UI::Xaml::Controls::TextBlock num;
+                        num.Text(marker);
+                        num.FontSize(12.0);
+                        num.Margin({ 0, 0, 6, 0 });
+                        if (auto fg = TryGetThemeBrush(L"TextFillColorSecondaryBrush")) num.Foreground(fg);
+                        winrt::Microsoft::UI::Xaml::Controls::Grid::SetColumn(num, 0);
+                        row.Children().Append(num);
+
+                        auto rtb = CreateMarkdownTextBlock(itemText, 12.0, false, L"TextFillColorSecondaryBrush");
+                        winrt::Microsoft::UI::Xaml::Controls::Grid::SetColumn(rtb, 1);
+                        row.Children().Append(rtb);
+
+                        panel.Children().Append(row);
+                        i++;
+                        firstBlock = false;
+                        continue;
+                    }
+                }
+
+                // Regular paragraph line
+                auto rtb = CreateMarkdownTextBlock(trimmed, 12.0, false, L"TextFillColorSecondaryBrush");
+                if (!firstBlock) rtb.Margin({ 0, 2, 0, 0 });
+                panel.Children().Append(rtb);
+                i++;
+                firstBlock = false;
+            }
+        }
+    } // namespace
+
     void SettingsWindow::ShowUpdateAvailableUI(const UpdateManager::ReleaseInfo& release)
     {
         m_availableUpdate = release;
@@ -4448,12 +4939,13 @@ namespace winrt::ClickBrightness::implementation
 
         if (!release.releaseNotes.empty())
         {
-            UpdateReleaseNotesText().Text(release.releaseNotes);
-            UpdateReleaseNotesText().Visibility(Visibility::Visible);
+            RenderMarkdownReleaseNotes(UpdateReleaseNotesPanel(), release.releaseNotes);
+            UpdateReleaseNotesContainer().Visibility(Visibility::Visible);
         }
         else
         {
-            UpdateReleaseNotesText().Visibility(Visibility::Collapsed);
+            UpdateReleaseNotesPanel().Children().Clear();
+            UpdateReleaseNotesContainer().Visibility(Visibility::Collapsed);
         }
 
         UpdateDownloadProgressBar().Visibility(Visibility::Collapsed);

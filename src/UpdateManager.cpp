@@ -302,9 +302,9 @@ namespace UpdateManager
             {
                 trimmed.pop_back();
             }
-            if (trimmed.size() > 1500)
+            if (trimmed.size() > 8000)
             {
-                trimmed.resize(1500);
+                trimmed.resize(8000);
                 trimmed += L"...";
             }
             return trimmed;
