@@ -32,6 +32,7 @@ namespace winrt::ClickBrightness::implementation
         void InitializeControls();
         void SetupWindow();
         void SetupBackdrop();
+        void AdjustNavigationViewMargin(bool force = false);
         void UpdateTitleBarButtons(bool isDark);
         void PopulateMonitorsInfo();
         void UpdateLocalizedStrings();
@@ -48,6 +49,7 @@ namespace winrt::ClickBrightness::implementation
         void ApplyTimelineDrag(double x, double y, bool commit);
         winrt::fire_and_forget DetectScheduleLocationAsync();
         void SetBackButtonUsable(bool usable);
+        void ExitSearchResults();
 
         void EnsureTrayTabLoaded();
         void EnsureAboutTabLoaded();
@@ -57,6 +59,8 @@ namespace winrt::ClickBrightness::implementation
 
         HWND m_hwnd{ nullptr };
         Microsoft::UI::Windowing::AppWindow m_appWindow{ nullptr };
+        Microsoft::UI::Windowing::OverlappedPresenter m_windowPresenter{ nullptr };
+        Microsoft::UI::Windowing::OverlappedPresenterState m_currentWindowState{ Microsoft::UI::Windowing::OverlappedPresenterState::Restored };
         HICON m_hIconBig{ nullptr };
         HICON m_hIconSmall{ nullptr };
 
@@ -84,6 +88,9 @@ namespace winrt::ClickBrightness::implementation
         std::wstring m_pendingMainMonitorId;
         std::wstring m_currentMonitorsSubpage;
         std::wstring m_currentTimingsSubpage;
+        std::wstring m_lastNavTag{ L"General" };
+        std::wstring m_lastSearchQuery;
+        bool m_isShowingSearchResults{ false };
 
         struct ExtraScheduleSlotUI
         {
@@ -114,6 +121,7 @@ namespace winrt::ClickBrightness::implementation
         winrt::Microsoft::UI::Xaml::Controls::StackPanel m_timingsMainView{ nullptr };
         winrt::Microsoft::UI::Xaml::Controls::StackPanel m_timingsSubpageView{ nullptr };
         winrt::Microsoft::UI::Xaml::Controls::StackPanel m_aboutPanel{ nullptr };
+        winrt::Microsoft::UI::Xaml::Controls::StackPanel m_searchResultsPanel{ nullptr };
     };
 }
 

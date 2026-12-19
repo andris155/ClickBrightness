@@ -32,10 +32,10 @@
             </TitleBar.IconSource>
             <TitleBar.Content>
                 <AutoSuggestBox x:Name="SettingsSearchBox"
-                                MaxWidth="540"
-                                MinWidth="150"
+                                MaxWidth="580"
                                 HorizontalAlignment="Stretch"
                                 VerticalAlignment="Center"
+                                KeyboardAcceleratorPlacementMode="Hidden"
                                 PlaceholderText="Search settings"
                                 QueryIcon="Find">
                     <AutoSuggestBox.KeyboardAccelerators>
@@ -48,10 +48,12 @@
         <!-- Modern Fluent Navigation with Submenus -->
         <NavigationView x:Name="NavView"
                         Grid.Row="1"
+                        Canvas.ZIndex="0"
                         PaneDisplayMode="Auto"
                         IsPaneToggleButtonVisible="False"
                         IsBackButtonVisible="Collapsed"
                         IsSettingsVisible="False"
+                        IsTabStop="False"
                         OpenPaneLength="210"
                         CompactPaneLength="48"
                         Background="Transparent">
@@ -3281,6 +3283,32 @@
                             </Border>
 
 
+                        </StackPanel>
+
+                        <!-- ========================================== -->
+                        <!-- SEARCH RESULTS VIEW                        -->
+                        <!-- ========================================== -->
+                        <StackPanel x:Name="SearchResultsPanel" Visibility="Collapsed" Spacing="0">
+                            <Grid Padding="4,4,4,12" Margin="0,0,0,8">
+                                <Grid.ColumnDefinitions>
+                                    <ColumnDefinition Width="Auto"/>
+                                    <ColumnDefinition Width="*"/>
+                                </Grid.ColumnDefinitions>
+                                <FontIcon FontFamily="{ThemeResource SymbolThemeFontFamily}" Glyph="&#xE721;" FontSize="32" VerticalAlignment="Center" Margin="0,0,14,0" Foreground="{ThemeResource AccentAAFillColorDefaultBrush}"/>
+                                <StackPanel Grid.Column="1" VerticalAlignment="Center">
+                                    <TextBlock x:Name="SearchResultsHeaderTitle" Text="Search Results" FontSize="20" FontWeight="SemiBold"/>
+                                    <TextBlock x:Name="SearchResultsHeaderSubtitle" Text="" FontSize="12" Foreground="{ThemeResource TextFillColorSecondaryBrush}" TextWrapping="Wrap"/>
+                                </StackPanel>
+                            </Grid>
+
+                            <TextBlock x:Name="SearchResultsEmptyText"
+                                       Text="No results found"
+                                       Visibility="Collapsed"
+                                       FontSize="14"
+                                       Foreground="{ThemeResource TextFillColorSecondaryBrush}"
+                                       Margin="4,8,4,8"/>
+
+                            <StackPanel x:Name="SearchResultsListPanel" Spacing="4"/>
                         </StackPanel>
 
                     </Grid>

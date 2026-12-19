@@ -58,6 +58,10 @@
   "Nav_About": "Névjegy",
   "Search_Placeholder": "Beállítások keresése",
   "Search_NoResults": "Nincs találat",
+  "Nav_PaneOpened": "Navigációs ablaktábla megnyitva",
+  "Nav_PaneClosed": "Navigációs ablaktábla bezárva",
+  "SearchResults_Title": "Keresési eredmények",
+  "SearchResults_Subtitle": "Eredmények a következőre: „{0}”",
 
   "General_Title": "Általános beállítások",
   "General_Subtitle": "Windows 11 DDC/CI hardveres monitor fényerőszabályzó",

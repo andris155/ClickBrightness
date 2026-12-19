@@ -58,6 +58,10 @@
   "Nav_About": "About",
   "Search_Placeholder": "Search settings",
   "Search_NoResults": "No results found",
+  "Nav_PaneOpened": "Navigation Pane Opened",
+  "Nav_PaneClosed": "Navigation Pane Closed",
+  "SearchResults_Title": "Search Results",
+  "SearchResults_Subtitle": "Showing results for \"{0}\"",
 
   "General_Title": "General Settings",
   "General_Subtitle": "Windows 11 DDC/CI Hardware Monitor Brightness Control",
