@@ -388,7 +388,7 @@
   <Target Name="CopyLangFiles" AfterTargets="Build">
     <ItemGroup>
       <LangFiles Include="$(ProjectDir)lang\**\*.*" />
-      <ResourceFiles Include="$(ProjectDir)resources\**\*.*" />
+      <ResourceFiles Include="$(ProjectDir)resources\program.ico" />
     </ItemGroup>
     <Copy SourceFiles="@(LangFiles)" DestinationFolder="$(OutDir)lang\%(RecursiveDir)" SkipUnchangedFiles="true" />
     <Copy SourceFiles="@(ResourceFiles)" DestinationFolder="$(OutDir)resources\%(RecursiveDir)" SkipUnchangedFiles="true" />
