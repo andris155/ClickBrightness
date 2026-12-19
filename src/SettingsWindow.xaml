@@ -2008,7 +2008,7 @@
                                             <TextBlock x:Name="ScheduleGradualDurationTitleText" Text="Transition Duration" FontSize="14" FontWeight="Normal"/>
                                             <TextBlock x:Name="ScheduleGradualDurationDescText" Text="Time to gradually fade to the scheduled brightness" FontSize="12" Foreground="{ThemeResource TextFillColorSecondaryBrush}" TextWrapping="Wrap"/>
                                         </StackPanel>
-                                        <ComboBox x:Name="ScheduleGradualDurationComboBox" Grid.Column="2" Width="140" SelectedIndex="3" VerticalAlignment="Center">
+                                        <ComboBox x:Name="ScheduleGradualDurationComboBox" Grid.Column="2" Width="100" SelectedIndex="3" VerticalAlignment="Center">
                                             <ComboBoxItem Content="1 min"/>
                                             <ComboBoxItem Content="5 min"/>
                                             <ComboBoxItem Content="10 min"/>
