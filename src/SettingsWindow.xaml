@@ -1561,6 +1561,7 @@
                             </StackPanel>
                             </StackPanel>
                             <StackPanel x:Name="TrayWheelCustomSection" Spacing="0">
+                            <StackPanel x:Name="TrayWheelNormalSection" Spacing="0">
                             <!-- Mouse Wheel Scrolling on Tray Icon Section -->
                             <TextBlock x:Name="TrayWheelSectionTitle" Text="System Tray Mouse Wheel Control" FontSize="14" FontWeight="SemiBold" Margin="0,18,0,6"/>
 
@@ -1633,6 +1634,100 @@
                                     </StackPanel>
                                 </Grid>
                             </Border>
+                            </StackPanel>
+
+                            <!-- Main & Separate Monitor: Scroll on Main Tray Icon with Key -->
+                            <StackPanel x:Name="TrayMainWheelSection" Spacing="0">
+                            <TextBlock x:Name="TrayMainWheelSectionTitle" Text="Main Tray Icon Key Scrolling" FontSize="14" FontWeight="SemiBold" Margin="0,18,0,6"/>
+
+                            <Border Background="{ThemeResource CardBackgroundFillColorDefaultBrush}"
+                                    BorderBrush="{ThemeResource CardStrokeColorDefaultBrush}"
+                                    BorderThickness="1" CornerRadius="4" Padding="16,12,16,12" Margin="0,0,0,4">
+                                <Grid>
+                                    <Grid.ColumnDefinitions>
+                                        <ColumnDefinition Width="Auto"/>
+                                        <ColumnDefinition Width="*"/>
+                                        <ColumnDefinition Width="Auto"/>
+                                    </Grid.ColumnDefinitions>
+                                    <FontIcon Glyph="&#xE962;" FontSize="16" Width="20" Height="20" Margin="0,0,16,0" VerticalAlignment="Center" Foreground="{ThemeResource TextFillColorSecondaryBrush}"/>
+                                    <StackPanel Grid.Column="1" VerticalAlignment="Center" Margin="0,0,16,0">
+                                        <TextBlock x:Name="TrayMainWheelTitleText" Text="Scroll on Main Tray Icon with Key" FontSize="14" FontWeight="Normal"/>
+                                        <TextBlock x:Name="TrayMainWheelDescText" Text="Adjust this monitor's brightness by holding the specified key while scrolling over the main monitor tray icon" FontSize="12" Foreground="{ThemeResource TextFillColorSecondaryBrush}" TextWrapping="Wrap"/>
+                                    </StackPanel>
+                                    <StackPanel Grid.Column="2" Orientation="Horizontal" Spacing="8" VerticalAlignment="Center">
+                                        <TextBlock x:Name="TrayMainWheelStatusText" Text="Off" FontSize="14" VerticalAlignment="Center" Foreground="{ThemeResource TextFillColorPrimaryBrush}"/>
+                                        <ToggleSwitch x:Name="TrayMainWheelToggle" MinWidth="0" OnContent="" OffContent="" Margin="0" VerticalAlignment="Center" HorizontalAlignment="Right"/>
+                                    </StackPanel>
+                                </Grid>
+                            </Border>
+
+                            <Border x:Name="TrayMainWheelKeyCard" Background="{ThemeResource CardBackgroundFillColorDefaultBrush}"
+                                    BorderBrush="{ThemeResource CardStrokeColorDefaultBrush}"
+                                    BorderThickness="1" CornerRadius="4" Padding="16,12,16,12" Margin="0,0,0,4">
+                                <Grid>
+                                    <Grid.ColumnDefinitions>
+                                        <ColumnDefinition Width="Auto"/>
+                                        <ColumnDefinition Width="*"/>
+                                        <ColumnDefinition Width="Auto"/>
+                                    </Grid.ColumnDefinitions>
+                                    <FontIcon Glyph="&#xE92E;" FontSize="16" Width="20" Height="20" Margin="0,0,16,0" VerticalAlignment="Center" Foreground="{ThemeResource TextFillColorSecondaryBrush}"/>
+                                    <StackPanel Grid.Column="1" VerticalAlignment="Center" Margin="0,0,16,0">
+                                        <TextBlock x:Name="TrayMainWheelKeyTitleText" Text="Scroll Key" FontSize="14" FontWeight="Normal"/>
+                                        <TextBlock x:Name="TrayMainWheelKeyDescText" Text="Hold this key while scrolling over the main monitor tray icon" FontSize="12" Foreground="{ThemeResource TextFillColorSecondaryBrush}" TextWrapping="Wrap"/>
+                                    </StackPanel>
+                                    <StackPanel Grid.Column="2" Orientation="Horizontal" Spacing="6" VerticalAlignment="Center">
+                                        <Button x:Name="TrayMainWheelKeyButton" Content="None" MinWidth="120" VerticalAlignment="Center"/>
+                                        <Button x:Name="TrayMainWheelKeyClearButton" Content="Clear" VerticalAlignment="Center"/>
+                                    </StackPanel>
+                                </Grid>
+                            </Border>
+
+                            <Border x:Name="TrayMainWheelStepCard" Background="{ThemeResource CardBackgroundFillColorDefaultBrush}"
+                                    BorderBrush="{ThemeResource CardStrokeColorDefaultBrush}"
+                                    BorderThickness="1" CornerRadius="4" Padding="16,12,16,12" Margin="0,0,0,4">
+                                <Grid>
+                                    <Grid.ColumnDefinitions>
+                                        <ColumnDefinition Width="Auto"/>
+                                        <ColumnDefinition Width="*"/>
+                                        <ColumnDefinition Width="Auto"/>
+                                    </Grid.ColumnDefinitions>
+                                    <FontIcon Glyph="&#xE9D2;" FontSize="16" Width="20" Height="20" Margin="0,0,16,0" VerticalAlignment="Center" Foreground="{ThemeResource TextFillColorSecondaryBrush}"/>
+                                    <StackPanel Grid.Column="1" VerticalAlignment="Center" Margin="0,0,16,0">
+                                        <TextBlock x:Name="TrayMainWheelStepTitleText" Text="Brightness Step" FontSize="14" FontWeight="Normal"/>
+                                        <TextBlock x:Name="TrayMainWheelStepDescText" Text="Percentage adjustment per mouse wheel notch" FontSize="12" Foreground="{ThemeResource TextFillColorSecondaryBrush}" TextWrapping="Wrap"/>
+                                    </StackPanel>
+                                    <ComboBox x:Name="TrayMainWheelStepComboBox" Grid.Column="2" Width="90" VerticalAlignment="Center">
+                                        <ComboBoxItem Content="1%"/>
+                                        <ComboBoxItem Content="2%"/>
+                                        <ComboBoxItem Content="5%"/>
+                                        <ComboBoxItem Content="10%"/>
+                                        <ComboBoxItem Content="15%"/>
+                                        <ComboBoxItem Content="20%"/>
+                                    </ComboBox>
+                                </Grid>
+                            </Border>
+
+                            <Border x:Name="TrayMainWheelShowOsdCard" Background="{ThemeResource CardBackgroundFillColorDefaultBrush}"
+                                    BorderBrush="{ThemeResource CardStrokeColorDefaultBrush}"
+                                    BorderThickness="1" CornerRadius="4" Padding="16,12,16,12" Margin="0,0,0,4">
+                                <Grid>
+                                    <Grid.ColumnDefinitions>
+                                        <ColumnDefinition Width="Auto"/>
+                                        <ColumnDefinition Width="*"/>
+                                        <ColumnDefinition Width="Auto"/>
+                                    </Grid.ColumnDefinitions>
+                                    <FontIcon Glyph="&#xE7F4;" FontSize="16" Width="20" Height="20" Margin="0,0,16,0" VerticalAlignment="Center" Foreground="{ThemeResource TextFillColorSecondaryBrush}"/>
+                                    <StackPanel Grid.Column="1" VerticalAlignment="Center" Margin="0,0,16,0">
+                                        <TextBlock x:Name="TrayMainWheelShowOsdTitleText" Text="Show OSD When Scrolling" FontSize="14" FontWeight="Normal"/>
+                                        <TextBlock x:Name="TrayMainWheelShowOsdDescText" Text="Display the on-screen brightness banner while scrolling over the main tray icon" FontSize="12" Foreground="{ThemeResource TextFillColorSecondaryBrush}" TextWrapping="Wrap"/>
+                                    </StackPanel>
+                                    <StackPanel Grid.Column="2" Orientation="Horizontal" Spacing="8" VerticalAlignment="Center">
+                                        <TextBlock x:Name="TrayMainWheelShowOsdStatusText" Text="On" FontSize="14" VerticalAlignment="Center" Foreground="{ThemeResource TextFillColorPrimaryBrush}"/>
+                                        <ToggleSwitch x:Name="TrayMainWheelShowOsdToggle" MinWidth="0" OnContent="" OffContent="" Margin="0" VerticalAlignment="Center" HorizontalAlignment="Right"/>
+                                    </StackPanel>
+                                </Grid>
+                            </Border>
+                            </StackPanel>
 
                             <!-- Middle-Click Quick Action Section -->
                             <TextBlock x:Name="TrayMiddleClickSectionTitle" Text="System Tray Middle-Click Action" FontSize="14" FontWeight="SemiBold" Margin="0,18,0,6"/>

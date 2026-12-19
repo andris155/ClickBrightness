@@ -99,6 +99,21 @@ std::wstring HotkeyManager::GetKeyDisplayName(UINT vkCode) {
         return L"None";
     }
 
+    // Modifier keys
+    switch (vkCode) {
+    case VK_CONTROL:
+    case VK_LCONTROL:
+    case VK_RCONTROL: return L"Ctrl";
+    case VK_MENU:
+    case VK_LMENU:
+    case VK_RMENU: return L"Alt";
+    case VK_SHIFT:
+    case VK_LSHIFT:
+    case VK_RSHIFT: return L"Shift";
+    case VK_LWIN:
+    case VK_RWIN: return L"Win";
+    }
+
     // Function keys F1 - F24
     if (vkCode >= VK_F1 && vkCode <= VK_F24) {
         wchar_t buf[16];
@@ -188,7 +203,12 @@ std::wstring HotkeyManager::GetModifiersDisplayName(UINT mods) {
 }
 
 std::wstring HotkeyManager::FormatHotkey(UINT mods, UINT vkCode) {
-    std::wstring result = GetModifiersDisplayName(mods);
+    UINT displayMods = mods;
+    if (vkCode == VK_CONTROL || vkCode == VK_LCONTROL || vkCode == VK_RCONTROL) displayMods &= ~MOD_CONTROL;
+    else if (vkCode == VK_MENU || vkCode == VK_LMENU || vkCode == VK_RMENU) displayMods &= ~MOD_ALT;
+    else if (vkCode == VK_SHIFT || vkCode == VK_LSHIFT || vkCode == VK_RSHIFT) displayMods &= ~MOD_SHIFT;
+    else if (vkCode == VK_LWIN || vkCode == VK_RWIN) displayMods &= ~MOD_WIN;
+    std::wstring result = GetModifiersDisplayName(displayMods);
     result += GetKeyDisplayName(vkCode);
     return result;
 }

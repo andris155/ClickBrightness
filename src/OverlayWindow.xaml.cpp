@@ -598,7 +598,7 @@ namespace winrt::ClickBrightness::implementation
         TriggerTrayWheelForTarget(L"", delta);
     }
 
-    void OverlayWindow::TriggerTrayWheelForTarget(const std::wstring& targetMonitorId, int delta)
+    void OverlayWindow::TriggerTrayWheelForTarget(const std::wstring& targetMonitorId, int delta, int showOsdOverride)
     {
         g_FlyoutWindow.ApplyPendingBrightness();
         if (m_hasPendingChange && _wcsicmp(m_pendingTargetMonitorId.c_str(), targetMonitorId.c_str()) != 0)
@@ -619,7 +619,8 @@ namespace winrt::ClickBrightness::implementation
             : g_Settings.GetEffectiveMonitorConfig(targetMonitorId);
 
         bool dndSuppressed = (g_Settings.osdSuppressOnDnd && ThemeHelper::IsDoNotDisturbActive());
-        if (effCfg.trayWheelShowOsd && !dndSuppressed)
+        bool showOsd = (showOsdOverride >= 0) ? (showOsdOverride != 0) : effCfg.trayWheelShowOsd;
+        if (showOsd && !dndSuppressed)
         {
             UpdateMultiContent(targetMonitorId, target);
             PositionWindow();

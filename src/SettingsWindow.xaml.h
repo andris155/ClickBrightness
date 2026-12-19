@@ -71,7 +71,7 @@ namespace winrt::ClickBrightness::implementation
         HICON m_hIconBig{ nullptr };
         HICON m_hIconSmall{ nullptr };
 
-        int m_captureTarget{ 0 }; // 0 = None, 1 = Up, 2 = Down, 3 = Preset1, 4 = Preset2, 5 = PresetToggle
+        int m_captureTarget{ 0 }; // 0 = None, 1 = Up, 2 = Down, 3 = Preset1, 4 = Preset2, 5 = PresetToggle, 6 = TrayMainWheelKey
         UINT m_curUpKey{ 0x7D }; // VK_F14
         UINT m_curUpMods{ 0 };
         UINT m_curDownKey{ 0x7C }; // VK_F13

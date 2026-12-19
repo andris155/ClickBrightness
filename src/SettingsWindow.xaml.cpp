@@ -169,6 +169,9 @@ using namespace winrt::Microsoft::UI::Xaml::Controls;
 static HHOOK s_hKeyboardHook = NULL;
 static winrt::ClickBrightness::implementation::SettingsWindow* s_currentCaptureInstance = nullptr;
 static UINT s_captureMods = 0;
+static UINT s_capturePeakMods = 0;
+static bool s_captureModOnly = false;
+static UINT s_captureLastModVk = 0;
 static winrt::ClickBrightness::SettingsWindow s_settingsWindow{ nullptr };
 
 static winrt::Microsoft::UI::Xaml::Media::Imaging::WriteableBitmap HIconToWriteableBitmap(HICON hIcon, int width, int height)
@@ -1048,6 +1051,8 @@ namespace winrt::ClickBrightness::implementation
                 { g_Loc.Get(L"Opt_TrayWheel", L"Scroll on Tray Icon").c_str(), catMon, L"tray scroll wheel mouse", L"Monitors_Tray", TrayWheelToggle() },
                 { g_Loc.Get(L"Opt_TrayWheelStep", L"Brightness Step").c_str(), catMon, L"tray scroll wheel step percentage", L"Monitors_Tray", TrayWheelStepComboBox() },
                 { g_Loc.Get(L"Opt_TrayWheelShowOsd", L"Show OSD When Scrolling").c_str(), catMon, L"tray scroll osd banner", L"Monitors_Tray", TrayWheelShowOsdToggle() },
+                { g_Loc.Get(L"Opt_TrayMainWheel", L"Scroll on Main Tray Icon with Key").c_str(), catMon, L"scroll main tray icon key modifier step", L"Monitors_Tray", TrayMainWheelToggle() },
+                { g_Loc.Get(L"Opt_TrayMainWheelKey", L"Scroll Key").c_str(), catMon, L"main tray scroll key modifier", L"Monitors_Tray", TrayMainWheelKeyButton() },
                 { g_Loc.Get(L"Opt_TrayMiddleClick", L"Middle-Click Quick Action").c_str(), catMon, L"tray middle click quick action", L"Monitors_Tray", TrayMiddleClickToggle() },
                 { g_Loc.Get(L"Opt_TrayMiddleClickShowOsd", L"Show OSD On Middle-Click").c_str(), catMon, L"tray middle click osd banner", L"Monitors_Tray", TrayMiddleClickShowOsdToggle() },
                 { g_Loc.Get(L"Opt_TrayMiddleClickBrightness", L"Target Brightness (%)").c_str(), catMon, L"tray middle click brightness target", L"Monitors_Tray", TrayMiddleClickSlider() },
@@ -1739,6 +1744,11 @@ namespace winrt::ClickBrightness::implementation
                     AppSettings::ClearMatchingHotkey(cfg, kv.second.hotkeyPreset1Key, kv.second.hotkeyPreset1Mods);
                     AppSettings::ClearMatchingHotkey(cfg, kv.second.hotkeyPreset2Key, kv.second.hotkeyPreset2Mods);
                     AppSettings::ClearMatchingHotkey(cfg, kv.second.hotkeyPresetToggleKey, kv.second.hotkeyPresetToggleMods);
+                    bool otherIsMain = (_wcsicmp(kv.first.c_str(), g_Settings.mainMonitorId.c_str()) == 0);
+                    if (otherIsMain || (kv.second.enabled && kv.second.controlMode == 1))
+                    {
+                        AppSettings::ClearMatchingTrayWheelKey(cfg, kv.second.trayMainWheelKey, kv.second.trayMainWheelMods);
+                    }
                 }
             }
             LoadMonitorConfigToUI();
@@ -2511,8 +2521,10 @@ namespace winrt::ClickBrightness::implementation
                 TrayIconDualCustomIconCard().Visibility(idx == 4 ? winrt::Microsoft::UI::Xaml::Visibility::Visible : winrt::Microsoft::UI::Xaml::Visibility::Collapsed);
                 TrayCustomIconDarkCard().Visibility((idx == 4 && g_Settings.trayIconUseDualCustomIcons) ? winrt::Microsoft::UI::Xaml::Visibility::Visible : winrt::Microsoft::UI::Xaml::Visibility::Collapsed);
                 TrayTypographyPanel().Visibility((idx == 0 || idx == 1) ? winrt::Microsoft::UI::Xaml::Visibility::Visible : winrt::Microsoft::UI::Xaml::Visibility::Collapsed);
+                TrayWheelNormalSection().Visibility((!isMain && idx == 3) ? winrt::Microsoft::UI::Xaml::Visibility::Collapsed : winrt::Microsoft::UI::Xaml::Visibility::Visible);
                 ApplyAndSave();
                 g_TrayIcon.OnThemeChanged();
+                g_TrayIcon.UpdateWheelHook();
             }
         });
 
@@ -2769,8 +2781,59 @@ namespace winrt::ClickBrightness::implementation
             TrayWheelStatusText().Text(on ? g_Loc.Get(L"Common_On", L"On") : g_Loc.Get(L"Common_Off", L"Off"));
             TrayWheelStepCard().Visibility(on ? winrt::Microsoft::UI::Xaml::Visibility::Visible : winrt::Microsoft::UI::Xaml::Visibility::Collapsed);
             TrayWheelShowOsdCard().Visibility(on ? winrt::Microsoft::UI::Xaml::Visibility::Visible : winrt::Microsoft::UI::Xaml::Visibility::Collapsed);
-            g_TrayIcon.UpdateWheelHook();
             ApplyAndSave();
+            g_TrayIcon.UpdateWheelHook();
+        });
+
+        // Main & Separate Monitor: Scroll on Main Tray Icon with Key
+        TrayMainWheelToggle().Toggled([this](auto&&, auto&&)
+        {
+            if (m_isUpdatingUI) return;
+            bool on = TrayMainWheelToggle().IsOn();
+            g_Settings.trayMainWheelEnabled = on;
+            TrayMainWheelStatusText().Text(on ? g_Loc.Get(L"Common_On", L"On") : g_Loc.Get(L"Common_Off", L"Off"));
+            TrayMainWheelKeyCard().Visibility(on ? winrt::Microsoft::UI::Xaml::Visibility::Visible : winrt::Microsoft::UI::Xaml::Visibility::Collapsed);
+            TrayMainWheelStepCard().Visibility(on ? winrt::Microsoft::UI::Xaml::Visibility::Visible : winrt::Microsoft::UI::Xaml::Visibility::Collapsed);
+            TrayMainWheelShowOsdCard().Visibility(on ? winrt::Microsoft::UI::Xaml::Visibility::Visible : winrt::Microsoft::UI::Xaml::Visibility::Collapsed);
+            ApplyAndSave();
+            g_TrayIcon.UpdateWheelHook();
+        });
+
+        TrayMainWheelKeyButton().Click([this](auto&&, auto&&)
+        {
+            StartCapture(6);
+        });
+
+        TrayMainWheelKeyClearButton().Click([this](auto&&, auto&&)
+        {
+            g_Settings.trayMainWheelKey = 0;
+            g_Settings.trayMainWheelMods = 0;
+            TrayMainWheelKeyButton().Content(box_value(HotkeyManager::FormatHotkey(0, 0)));
+            ApplyAndSave();
+            g_TrayIcon.UpdateWheelHook();
+        });
+
+        TrayMainWheelStepComboBox().SelectionChanged([this](auto&&, auto&&)
+        {
+            if (m_isUpdatingUI) return;
+            int stepIdx = TrayMainWheelStepComboBox().SelectedIndex();
+            int steps[] = { 1, 2, 5, 10, 15, 20 };
+            if (stepIdx >= 0 && stepIdx < 6)
+            {
+                g_Settings.trayMainWheelStep = steps[stepIdx];
+                ApplyAndSave();
+                g_TrayIcon.UpdateWheelHook();
+            }
+        });
+
+        TrayMainWheelShowOsdToggle().Toggled([this](auto&&, auto&&)
+        {
+            if (m_isUpdatingUI) return;
+            bool on = TrayMainWheelShowOsdToggle().IsOn();
+            g_Settings.trayMainWheelShowOsd = on;
+            TrayMainWheelShowOsdStatusText().Text(on ? g_Loc.Get(L"Common_On", L"On") : g_Loc.Get(L"Common_Off", L"Off"));
+            ApplyAndSave();
+            g_TrayIcon.UpdateWheelHook();
         });
 
         // Tray Wheel Brightness Step ComboBox
@@ -5293,6 +5356,18 @@ namespace winrt::ClickBrightness::implementation
         TrayWheelShowOsdTitleText().Text(g_Loc.Get(L"Opt_TrayWheelShowOsd", L"Show OSD When Scrolling"));
         TrayWheelShowOsdDescText().Text(g_Loc.Get(L"Desc_TrayWheelShowOsd", L"Display the on-screen brightness banner while scrolling over the tray icon"));
         TrayWheelShowOsdStatusText().Text(TrayWheelShowOsdToggle().IsOn() ? g_Loc.Get(L"Common_On", L"On") : g_Loc.Get(L"Common_Off", L"Off"));
+        TrayMainWheelSectionTitle().Text(g_Loc.Get(L"Sec_TrayMainWheel", L"Main Tray Icon Key Scrolling"));
+        TrayMainWheelTitleText().Text(g_Loc.Get(L"Opt_TrayMainWheel", L"Scroll on Main Tray Icon with Key"));
+        TrayMainWheelDescText().Text(g_Loc.Get(L"Desc_TrayMainWheel", L"Adjust this monitor's brightness by holding the specified key while scrolling over the main monitor tray icon"));
+        TrayMainWheelStatusText().Text(TrayMainWheelToggle().IsOn() ? g_Loc.Get(L"Common_On", L"On") : g_Loc.Get(L"Common_Off", L"Off"));
+        TrayMainWheelKeyTitleText().Text(g_Loc.Get(L"Opt_TrayMainWheelKey", L"Scroll Key"));
+        TrayMainWheelKeyDescText().Text(g_Loc.Get(L"Desc_TrayMainWheelKey", L"Hold this key while scrolling over the main monitor tray icon"));
+        TrayMainWheelKeyClearButton().Content(winrt::box_value(g_Loc.Get(L"Common_Clear", L"Clear")));
+        TrayMainWheelStepTitleText().Text(g_Loc.Get(L"Opt_TrayWheelStep", L"Brightness Step"));
+        TrayMainWheelStepDescText().Text(g_Loc.Get(L"Desc_TrayWheelStep", L"Percentage adjustment per mouse wheel notch"));
+        TrayMainWheelShowOsdTitleText().Text(g_Loc.Get(L"Opt_TrayMainWheelShowOsd", L"Show OSD When Scrolling"));
+        TrayMainWheelShowOsdDescText().Text(g_Loc.Get(L"Desc_TrayMainWheelShowOsd", L"Display the on-screen brightness banner while scrolling over the main tray icon"));
+        TrayMainWheelShowOsdStatusText().Text(TrayMainWheelShowOsdToggle().IsOn() ? g_Loc.Get(L"Common_On", L"On") : g_Loc.Get(L"Common_Off", L"Off"));
         TrayWheelDelayTitleText().Text(g_Loc.Get(L"Opt_TrayWheelDelay", L"Scrolling Hardware Delay"));
         TrayWheelDelayDescText().Text(g_Loc.Get(L"Desc_TrayWheelDelay", L"Debounce rapid mouse wheel scrolling before updating monitor hardware"));
         TrayWheelDelayStatusText().Text(TrayWheelDelayToggle().IsOn() ? g_Loc.Get(L"Common_On", L"On") : g_Loc.Get(L"Common_Off", L"Off"));
@@ -5373,6 +5448,9 @@ namespace winrt::ClickBrightness::implementation
         StopCapture(false);
         s_currentCaptureInstance = this;
         s_captureMods = 0;
+        s_capturePeakMods = 0;
+        s_captureModOnly = false;
+        s_captureLastModVk = 0;
         m_captureTarget = target;
 
         UpdateCaptureHint(0);
@@ -5390,6 +5468,9 @@ namespace winrt::ClickBrightness::implementation
         }
         s_currentCaptureInstance = nullptr;
         s_captureMods = 0;
+        s_capturePeakMods = 0;
+        s_captureModOnly = false;
+        s_captureLastModVk = 0;
 
         m_captureTarget = 0;
         try
@@ -5399,6 +5480,7 @@ namespace winrt::ClickBrightness::implementation
             KeyPreset1Button().Content(box_value(HotkeyManager::FormatHotkey(m_curPreset1Mods, m_curPreset1Key)));
             KeyPreset2Button().Content(box_value(HotkeyManager::FormatHotkey(m_curPreset2Mods, m_curPreset2Key)));
             KeyPresetToggleButton().Content(box_value(HotkeyManager::FormatHotkey(m_curPresetToggleMods, m_curPresetToggleKey)));
+            TrayMainWheelKeyButton().Content(box_value(HotkeyManager::FormatHotkey(g_Settings.trayMainWheelMods, g_Settings.trayMainWheelKey)));
         }
         catch (...)
         {
@@ -5425,6 +5507,7 @@ namespace winrt::ClickBrightness::implementation
         else if (m_captureTarget == 3) KeyPreset1Button().Content(box_value(hint));
         else if (m_captureTarget == 4) KeyPreset2Button().Content(box_value(hint));
         else if (m_captureTarget == 5) KeyPresetToggleButton().Content(box_value(hint));
+        else if (m_captureTarget == 6) TrayMainWheelKeyButton().Content(box_value(hint));
     }
 
     void SettingsWindow::HandleCapturedKey(UINT vkCode, UINT mods)
@@ -5434,6 +5517,27 @@ namespace winrt::ClickBrightness::implementation
         if (vkCode == VK_ESCAPE)
         {
             StopCapture(false);
+            return;
+        }
+
+        // Main tray scroll modifier/key capture (target 6) — ensure uniqueness across all monitors
+        if (m_captureTarget == 6)
+        {
+            UINT normVk = AppSettings::NormalizeScrollKeyVk(vkCode);
+            if (normVk != 0)
+            {
+                for (auto& kv : g_Settings.monitorConfigs)
+                {
+                    if (_wcsicmp(kv.first.c_str(), m_selectedConfigMonitorId.c_str()) == 0) continue;
+                    AppSettings::ClearMatchingTrayWheelKey(kv.second, normVk, mods);
+                }
+            }
+            g_Settings.trayMainWheelKey = normVk;
+            g_Settings.trayMainWheelMods = mods;
+            StopCapture(true);
+            LoadSettingsToUI();
+            ApplyAndSave();
+            g_TrayIcon.UpdateWheelHook();
             return;
         }
 
@@ -5533,14 +5637,42 @@ namespace winrt::ClickBrightness::implementation
 
                     if (modBit != 0)
                     {
-                        if (isDown) s_captureMods |= modBit;
-                        else s_captureMods &= ~modBit;
+                        int target = s_currentCaptureInstance->m_captureTarget;
+                        bool allowSingleMod = (target == 6);
+                        if (isDown)
+                        {
+                            if (allowSingleMod)
+                            {
+                                s_captureModOnly = true;
+                                s_captureLastModVk = AppSettings::NormalizeScrollKeyVk(vkCode);
+                            }
+                            s_captureMods |= modBit;
+                            if (allowSingleMod)
+                            {
+                                s_capturePeakMods |= modBit;
+                            }
+                        }
+                        else
+                        {
+                            UINT normVk = AppSettings::NormalizeScrollKeyVk(vkCode);
+                            s_captureMods &= ~modBit;
+                            if (allowSingleMod && s_captureModOnly && s_captureMods == 0)
+                            {
+                                UINT finalMods = s_capturePeakMods & ~modBit;
+                                s_capturePeakMods = 0;
+                                s_captureModOnly = false;
+                                s_currentCaptureInstance->HandleCapturedKey(normVk, finalMods);
+                                return 1;
+                            }
+                        }
                         s_currentCaptureInstance->UpdateCaptureHint(s_captureMods);
                         return 1;
                     }
 
                     if (isDown)
                     {
+                        s_captureModOnly = false;
+                        s_capturePeakMods = 0;
                         s_currentCaptureInstance->HandleCapturedKey(vkCode, s_captureMods);
                     }
                     return 1;
@@ -5816,11 +5948,24 @@ namespace winrt::ClickBrightness::implementation
             return 2; // default 5%
         };
 
+        TrayWheelNormalSection().Visibility((!isMain && pctMode == 3) ? winrt::Microsoft::UI::Xaml::Visibility::Collapsed : winrt::Microsoft::UI::Xaml::Visibility::Visible);
         TrayWheelToggle().IsOn(g_Settings.trayWheelEnabled);
         TrayWheelStatusText().Text(g_Settings.trayWheelEnabled ? g_Loc.Get(L"Common_On", L"On") : g_Loc.Get(L"Common_Off", L"Off"));
         TrayWheelStepCard().Visibility(g_Settings.trayWheelEnabled ? winrt::Microsoft::UI::Xaml::Visibility::Visible : winrt::Microsoft::UI::Xaml::Visibility::Collapsed);
         TrayWheelStepComboBox().SelectedIndex(stepToIndex(g_Settings.trayWheelStep));
         TrayWheelShowOsdCard().Visibility(g_Settings.trayWheelEnabled ? winrt::Microsoft::UI::Xaml::Visibility::Visible : winrt::Microsoft::UI::Xaml::Visibility::Collapsed);
+
+        TrayMainWheelSection().Visibility(winrt::Microsoft::UI::Xaml::Visibility::Visible);
+        TrayMainWheelToggle().IsOn(g_Settings.trayMainWheelEnabled);
+        TrayMainWheelStatusText().Text(g_Settings.trayMainWheelEnabled ? g_Loc.Get(L"Common_On", L"On") : g_Loc.Get(L"Common_Off", L"Off"));
+        TrayMainWheelKeyCard().Visibility(g_Settings.trayMainWheelEnabled ? winrt::Microsoft::UI::Xaml::Visibility::Visible : winrt::Microsoft::UI::Xaml::Visibility::Collapsed);
+        TrayMainWheelKeyButton().Content(box_value(HotkeyManager::FormatHotkey(g_Settings.trayMainWheelMods, g_Settings.trayMainWheelKey)));
+        TrayMainWheelStepCard().Visibility(g_Settings.trayMainWheelEnabled ? winrt::Microsoft::UI::Xaml::Visibility::Visible : winrt::Microsoft::UI::Xaml::Visibility::Collapsed);
+        TrayMainWheelStepComboBox().SelectedIndex(stepToIndex(g_Settings.trayMainWheelStep));
+        TrayMainWheelShowOsdCard().Visibility(g_Settings.trayMainWheelEnabled ? winrt::Microsoft::UI::Xaml::Visibility::Visible : winrt::Microsoft::UI::Xaml::Visibility::Collapsed);
+        TrayMainWheelShowOsdToggle().IsOn(g_Settings.trayMainWheelShowOsd);
+        TrayMainWheelShowOsdStatusText().Text(g_Settings.trayMainWheelShowOsd ? g_Loc.Get(L"Common_On", L"On") : g_Loc.Get(L"Common_Off", L"Off"));
+
         TrayWheelDelayCard().Visibility(winrt::Microsoft::UI::Xaml::Visibility::Visible);
 
         TrayWheelShowOsdToggle().IsOn(g_Settings.trayWheelShowOsd);

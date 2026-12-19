@@ -59,12 +59,12 @@ void OverlayWindow::TriggerBrightnessDeltaForTarget(const std::wstring& targetMo
     }
 }
 
-void OverlayWindow::TriggerTrayWheelForTarget(const std::wstring& targetMonitorId, int delta)
+void OverlayWindow::TriggerTrayWheelForTarget(const std::wstring& targetMonitorId, int delta, int showOsdOverride)
 {
     auto p = GetImpl();
     if (p)
     {
-        p->TriggerTrayWheelForTarget(targetMonitorId, delta);
+        p->TriggerTrayWheelForTarget(targetMonitorId, delta, showOsdOverride);
     }
 }
 

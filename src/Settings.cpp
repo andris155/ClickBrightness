@@ -310,6 +310,11 @@ bool AppSettings::ImportFromFile(const std::wstring& path) {
         trayWheelStep = f.GetInt(L"Tray", L"WheelStep", 5);
         if (trayWheelStep < 1 || trayWheelStep > 50) trayWheelStep = 5;
         trayWheelShowOsd = (f.GetInt(L"Tray", L"WheelShowOsd", 1) != 0);
+        trayMainWheelEnabled = (f.GetInt(L"Tray", L"MainWheelEnabled", 0) != 0);
+        trayMainWheelKey = (UINT)f.GetInt(L"Tray", L"MainWheelKey", 0);
+        trayMainWheelMods = (UINT)f.GetInt(L"Tray", L"MainWheelMods", 0);
+        trayMainWheelStep = (std::clamp)(f.GetInt(L"Tray", L"MainWheelStep", 5), 1, 50);
+        trayMainWheelShowOsd = (f.GetInt(L"Tray", L"MainWheelShowOsd", 1) != 0);
         trayWheelDelayEnabled = (f.GetInt(L"Tray", L"WheelDelayEnabled", 1) != 0);
         trayWheelDelayMs = f.GetInt(L"Tray", L"WheelWaitTimeMs", 1000);
         if (trayWheelDelayMs < 100 || trayWheelDelayMs > 3000) trayWheelDelayMs = 1000;
@@ -485,6 +490,11 @@ bool AppSettings::ImportFromFile(const std::wstring& path) {
         cfg.trayWheelEnabled = (iniFile.GetInt(sec, L"TrayWheelEnabled", cfg.trayWheelEnabled ? 1 : 0) != 0);
         cfg.trayWheelStep = (std::clamp)(iniFile.GetInt(sec, L"TrayWheelStep", cfg.trayWheelStep), 1, 50);
         cfg.trayWheelShowOsd = (iniFile.GetInt(sec, L"TrayWheelShowOsd", cfg.trayWheelShowOsd ? 1 : 0) != 0);
+        cfg.trayMainWheelEnabled = (iniFile.GetInt(sec, L"TrayMainWheelEnabled", cfg.trayMainWheelEnabled ? 1 : 0) != 0);
+        cfg.trayMainWheelKey = (UINT)iniFile.GetInt(sec, L"TrayMainWheelKey", (int)cfg.trayMainWheelKey);
+        cfg.trayMainWheelMods = (UINT)iniFile.GetInt(sec, L"TrayMainWheelMods", (int)cfg.trayMainWheelMods);
+        cfg.trayMainWheelStep = (std::clamp)(iniFile.GetInt(sec, L"TrayMainWheelStep", cfg.trayMainWheelStep), 1, 50);
+        cfg.trayMainWheelShowOsd = (iniFile.GetInt(sec, L"TrayMainWheelShowOsd", cfg.trayMainWheelShowOsd ? 1 : 0) != 0);
         cfg.trayMiddleClickEnabled = (iniFile.GetInt(sec, L"TrayMiddleClickEnabled", cfg.trayMiddleClickEnabled ? 1 : 0) != 0);
         cfg.trayMiddleClickShowOsd = (iniFile.GetInt(sec, L"TrayMiddleClickShowOsd", cfg.trayMiddleClickShowOsd ? 1 : 0) != 0);
         cfg.trayMiddleClickBrightness = (std::clamp)(iniFile.GetInt(sec, L"TrayMiddleClickBrightness", cfg.trayMiddleClickBrightness), 0, 100);
@@ -686,6 +696,11 @@ bool AppSettings::ExportToFile(const std::wstring& path) const {
     addLine(L"WheelEnabled", trayWheelEnabled ? L"1" : L"0");
     addLine(L"WheelStep", std::to_wstring(trayWheelStep));
     addLine(L"WheelShowOsd", trayWheelShowOsd ? L"1" : L"0");
+    addLine(L"MainWheelEnabled", trayMainWheelEnabled ? L"1" : L"0");
+    addLine(L"MainWheelKey", std::to_wstring(trayMainWheelKey));
+    addLine(L"MainWheelMods", std::to_wstring(trayMainWheelMods));
+    addLine(L"MainWheelStep", std::to_wstring(trayMainWheelStep));
+    addLine(L"MainWheelShowOsd", trayMainWheelShowOsd ? L"1" : L"0");
     addLine(L"WheelDelayEnabled", trayWheelDelayEnabled ? L"1" : L"0");
     addLine(L"WheelWaitTimeMs", std::to_wstring(trayWheelDelayMs));
     addLine(L"MiddleClickEnabled", trayMiddleClickEnabled ? L"1" : L"0");
@@ -767,6 +782,11 @@ bool AppSettings::ExportToFile(const std::wstring& path) const {
         addLine(L"TrayWheelEnabled", cfg.trayWheelEnabled ? L"1" : L"0");
         addLine(L"TrayWheelStep", std::to_wstring(cfg.trayWheelStep));
         addLine(L"TrayWheelShowOsd", cfg.trayWheelShowOsd ? L"1" : L"0");
+        addLine(L"TrayMainWheelEnabled", cfg.trayMainWheelEnabled ? L"1" : L"0");
+        addLine(L"TrayMainWheelKey", std::to_wstring(cfg.trayMainWheelKey));
+        addLine(L"TrayMainWheelMods", std::to_wstring(cfg.trayMainWheelMods));
+        addLine(L"TrayMainWheelStep", std::to_wstring(cfg.trayMainWheelStep));
+        addLine(L"TrayMainWheelShowOsd", cfg.trayMainWheelShowOsd ? L"1" : L"0");
         addLine(L"TrayMiddleClickEnabled", cfg.trayMiddleClickEnabled ? L"1" : L"0");
         addLine(L"TrayMiddleClickShowOsd", cfg.trayMiddleClickShowOsd ? L"1" : L"0");
         addLine(L"TrayMiddleClickBrightness", std::to_wstring(cfg.trayMiddleClickBrightness));
@@ -1114,6 +1134,46 @@ void AppSettings::ClearMatchingHotkey(MonitorControlConfig& cfg, UINT vk, UINT m
     if (cfg.hotkeyPresetToggleKey == vk && cfg.hotkeyPresetToggleMods == mods) { cfg.hotkeyPresetToggleKey = 0; cfg.hotkeyPresetToggleMods = 0; }
 }
 
+bool AppSettings::IsModifierVk(UINT vk) {
+    return vk == VK_CONTROL || vk == VK_LCONTROL || vk == VK_RCONTROL ||
+           vk == VK_MENU    || vk == VK_LMENU    || vk == VK_RMENU    ||
+           vk == VK_SHIFT   || vk == VK_LSHIFT   || vk == VK_RSHIFT   ||
+           vk == VK_LWIN    || vk == VK_RWIN;
+}
+
+UINT AppSettings::NormalizeScrollKeyVk(UINT vk) {
+    if (vk == VK_LCONTROL || vk == VK_RCONTROL) return VK_CONTROL;
+    if (vk == VK_LMENU || vk == VK_RMENU)       return VK_MENU;
+    if (vk == VK_LSHIFT || vk == VK_RSHIFT)     return VK_SHIFT;
+    if (vk == VK_RWIN)                          return VK_LWIN;
+    return vk;
+}
+
+bool AppSettings::IsSameScrollKey(UINT vk1, UINT mods1, UINT vk2, UINT mods2) {
+    if (vk1 == 0 || vk2 == 0) return false;
+    UINT n1 = NormalizeScrollKeyVk(vk1);
+    UINT n2 = NormalizeScrollKeyVk(vk2);
+    if (IsModifierVk(n1) && IsModifierVk(n2)) {
+        auto toMask = [](UINT vk, UINT mods) -> UINT {
+            if (vk == VK_CONTROL) return mods | MOD_CONTROL;
+            if (vk == VK_MENU)    return mods | MOD_ALT;
+            if (vk == VK_SHIFT)   return mods | MOD_SHIFT;
+            if (vk == VK_LWIN)    return mods | MOD_WIN;
+            return mods;
+        };
+        return toMask(n1, mods1) == toMask(n2, mods2);
+    }
+    return n1 == n2 && mods1 == mods2;
+}
+
+void AppSettings::ClearMatchingTrayWheelKey(MonitorControlConfig& cfg, UINT vk, UINT mods) {
+    if (vk == 0) return;
+    if (IsSameScrollKey(cfg.trayMainWheelKey, cfg.trayMainWheelMods, vk, mods)) {
+        cfg.trayMainWheelKey = 0;
+        cfg.trayMainWheelMods = 0;
+    }
+}
+
 MonitorControlConfig AppSettings::GetEffectiveMonitorConfig(const std::wstring& monitorId) const {
     auto it = monitorConfigs.find(monitorId);
     if (it != monitorConfigs.end() && it->second.controlMode == 1) {
@@ -1254,6 +1314,11 @@ void AppSettings::CopyCustomizationToMonitor(MonitorControlConfig& dst) const {
     dst.trayWheelEnabled = trayWheelEnabled;
     dst.trayWheelStep = trayWheelStep;
     dst.trayWheelShowOsd = trayWheelShowOsd;
+    dst.trayMainWheelEnabled = trayMainWheelEnabled;
+    dst.trayMainWheelKey = trayMainWheelKey;
+    dst.trayMainWheelMods = trayMainWheelMods;
+    dst.trayMainWheelStep = trayMainWheelStep;
+    dst.trayMainWheelShowOsd = trayMainWheelShowOsd;
     dst.trayMiddleClickEnabled = trayMiddleClickEnabled;
     dst.trayMiddleClickShowOsd = trayMiddleClickShowOsd;
     dst.trayMiddleClickBrightness = trayMiddleClickBrightness;
@@ -1351,6 +1416,11 @@ void AppSettings::ApplyMonitorCustomizationToLegacy(const MonitorControlConfig& 
     trayWheelEnabled = src.trayWheelEnabled;
     trayWheelStep = src.trayWheelStep;
     trayWheelShowOsd = src.trayWheelShowOsd;
+    trayMainWheelEnabled = src.trayMainWheelEnabled;
+    trayMainWheelKey = src.trayMainWheelKey;
+    trayMainWheelMods = src.trayMainWheelMods;
+    trayMainWheelStep = src.trayMainWheelStep;
+    trayMainWheelShowOsd = src.trayMainWheelShowOsd;
     trayMiddleClickEnabled = src.trayMiddleClickEnabled;
     trayMiddleClickShowOsd = src.trayMiddleClickShowOsd;
     trayMiddleClickBrightness = src.trayMiddleClickBrightness;

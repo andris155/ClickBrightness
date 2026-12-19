@@ -800,9 +800,13 @@ static LRESULT CALLBACK MainWndProc(HWND hwnd, UINT uMsg, WPARAM wParam, LPARAM 
             return 0;
         }
         int step = static_cast<int>(wParam);
-        UINT trayId = static_cast<UINT>(lParam);
-        std::wstring targetMonId = g_TrayIcon.GetTargetMonitorByTrayId(trayId);
-        g_OverlayWindow.TriggerTrayWheelForTarget(targetMonId, step);
+        UINT targetToken = static_cast<UINT>(lParam);
+        std::wstring targetMonId;
+        int showOsdOverride = -1;
+        if (g_TrayIcon.ResolveWheelTarget(targetToken, targetMonId, showOsdOverride))
+        {
+            g_OverlayWindow.TriggerTrayWheelForTarget(targetMonId, step, showOsdOverride);
+        }
         return 0;
     }
 

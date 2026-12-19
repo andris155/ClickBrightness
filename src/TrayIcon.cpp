@@ -39,16 +39,67 @@ static std::mutex s_wheelHookCtrlMutex;
 static std::condition_variable s_wheelHookReadyCv;
 static bool s_wheelHookReady = false;
 
+struct MainTrayKeyBinding {
+    UINT token;
+    std::wstring targetMonitorId;
+    UINT key;
+    UINT mods;
+    int step;
+    bool showOsd;
+};
+
 struct HookSlotInfo {
     UINT uId;
+    bool selfEnabled;
     int step;
+    std::vector<MainTrayKeyBinding> mainTrayBindings;
 };
 static std::mutex s_hookSlotsMutex;
 static std::vector<HookSlotInfo> s_hookSlots;
+static std::vector<MainTrayKeyBinding> s_wheelBindings;
 static HWND s_hookOwnerWnd = NULL;
 static int s_wheelRemainder = 0;
 static UINT s_wheelLastUid = 0;
 static ULONGLONG s_wheelLastTick = 0;
+
+static constexpr UINT kWheelBindingTokenFlag = 0x80000000u;
+
+static bool IsModDown(UINT modBit)
+{
+    if (modBit == MOD_CONTROL) return (GetAsyncKeyState(VK_CONTROL) & 0x8000) != 0;
+    if (modBit == MOD_ALT)     return (GetAsyncKeyState(VK_MENU) & 0x8000) != 0;
+    if (modBit == MOD_SHIFT)   return (GetAsyncKeyState(VK_SHIFT) & 0x8000) != 0;
+    if (modBit == MOD_WIN)     return ((GetAsyncKeyState(VK_LWIN) & 0x8000) != 0) ||
+                                      ((GetAsyncKeyState(VK_RWIN) & 0x8000) != 0);
+    return false;
+}
+
+static UINT GetCurrentModMask()
+{
+    UINT m = 0;
+    if (IsModDown(MOD_CONTROL)) m |= MOD_CONTROL;
+    if (IsModDown(MOD_ALT))     m |= MOD_ALT;
+    if (IsModDown(MOD_SHIFT))   m |= MOD_SHIFT;
+    if (IsModDown(MOD_WIN))     m |= MOD_WIN;
+    return m;
+}
+
+static bool IsScrollKeyHeld(UINT vk, UINT mods)
+{
+    if (vk == 0) return false;
+    UINT normVk = AppSettings::NormalizeScrollKeyVk(vk);
+    if (AppSettings::IsModifierVk(normVk))
+    {
+        UINT expected = mods;
+        if (normVk == VK_CONTROL) expected |= MOD_CONTROL;
+        else if (normVk == VK_MENU) expected |= MOD_ALT;
+        else if (normVk == VK_SHIFT) expected |= MOD_SHIFT;
+        else if (normVk == VK_LWIN) expected |= MOD_WIN;
+        return GetCurrentModMask() == expected;
+    }
+    if (GetCurrentModMask() != mods) return false;
+    return (GetAsyncKeyState(static_cast<int>(normVk)) & 0x8000) != 0;
+}
 
 static void InitTrayMenu();
 
@@ -93,12 +144,41 @@ static LRESULT CALLBACK TrayWheelHookProc(int nCode, WPARAM wParam, LPARAM lPara
                             RECT rcIcon = {};
                             if (SUCCEEDED(Shell_NotifyIconGetRect(&nid, &rcIcon)) && PtInRect(&rcIcon, p->pt))
                             {
+                                UINT targetToken = 0;
+                                int targetStep = 0;
+                                bool matched = false;
+
+                                // First check separate-monitor key bindings bound to the main tray icon
+                                for (const auto& b : s.mainTrayBindings)
+                                {
+                                    if (b.key != 0 && IsScrollKeyHeld(b.key, b.mods))
+                                    {
+                                        targetToken = b.token;
+                                        targetStep = b.step;
+                                        matched = true;
+                                        break;
+                                    }
+                                }
+
+                                // Otherwise check this tray icon's own scroll rule
+                                if (!matched && s.selfEnabled)
+                                {
+                                    targetToken = s.uId;
+                                    targetStep = s.step;
+                                    matched = true;
+                                }
+
+                                if (!matched)
+                                {
+                                    return CallNextHookEx(s_hTrayWheelHook, nCode, wParam, lParam);
+                                }
+
                                 ULONGLONG nowTick = GetTickCount64();
-                                if (s_wheelLastUid != s.uId || (nowTick - s_wheelLastTick) > 800)
+                                if (s_wheelLastUid != targetToken || (nowTick - s_wheelLastTick) > 800)
                                 {
                                     s_wheelRemainder = 0;
                                 }
-                                s_wheelLastUid = s.uId;
+                                s_wheelLastUid = targetToken;
                                 s_wheelLastTick = nowTick;
 
                                 int total = s_wheelRemainder + delta;
@@ -106,8 +186,8 @@ static LRESULT CALLBACK TrayWheelHookProc(int nCode, WPARAM wParam, LPARAM lPara
                                 s_wheelRemainder = total % WHEEL_DELTA;
                                 if (notches != 0)
                                 {
-                                    int step = notches * s.step;
-                                    PostMessageW(hOwner, WM_APP_TRAY_WHEEL, static_cast<WPARAM>(step), static_cast<LPARAM>(s.uId));
+                                    int step = notches * targetStep;
+                                    PostMessageW(hOwner, WM_APP_TRAY_WHEEL, static_cast<WPARAM>(step), static_cast<LPARAM>(targetToken));
                                 }
                                 return 1;
                             }
@@ -629,16 +709,57 @@ void TrayIcon::Destroy() {
 
 void TrayIcon::UpdateWheelHook() {
     std::vector<HookSlotInfo> newSlots;
+    std::vector<MainTrayKeyBinding> newBindings;
     if (m_created && m_hOwnerWnd && !g_MonitorManager.IsRemoteSession()) {
+        // Collect main monitor's own key-scrolling binding (if enabled)
         const auto& mainCfg = g_Settings.GetEffectiveMonitorConfig(g_Settings.mainMonitorId);
-        if (mainCfg.trayWheelEnabled) {
-            newSlots.push_back({ m_uId, mainCfg.trayWheelStep });
+        if (mainCfg.trayMainWheelEnabled && mainCfg.trayMainWheelKey != 0) {
+            MainTrayKeyBinding b;
+            b.token = kWheelBindingTokenFlag | static_cast<UINT>(newBindings.size());
+            b.targetMonitorId = L"";
+            b.key = mainCfg.trayMainWheelKey;
+            b.mods = mainCfg.trayMainWheelMods;
+            b.step = (std::clamp)(mainCfg.trayMainWheelStep, 1, 50);
+            b.showOsd = mainCfg.trayMainWheelShowOsd;
+            newBindings.push_back(std::move(b));
         }
+
+        // Collect separate-mode monitor bindings targeting the main tray icon
+        for (const auto& kv : g_Settings.monitorConfigs) {
+            if (_wcsicmp(kv.first.c_str(), g_Settings.mainMonitorId.c_str()) == 0) continue;
+            const auto& cfg = kv.second;
+            if (!cfg.enabled || cfg.controlMode != 1) continue;
+            if (cfg.trayMainWheelEnabled && cfg.trayMainWheelKey != 0) {
+                MainTrayKeyBinding b;
+                b.token = kWheelBindingTokenFlag | static_cast<UINT>(newBindings.size());
+                b.targetMonitorId = kv.first;
+                b.key = cfg.trayMainWheelKey;
+                b.mods = cfg.trayMainWheelMods;
+                b.step = (std::clamp)(cfg.trayMainWheelStep, 1, 50);
+                b.showOsd = cfg.trayMainWheelShowOsd;
+                newBindings.push_back(std::move(b));
+            }
+        }
+
+        if (mainCfg.trayWheelEnabled || !newBindings.empty()) {
+            HookSlotInfo mainSlot;
+            mainSlot.uId = m_uId;
+            mainSlot.selfEnabled = mainCfg.trayWheelEnabled;
+            mainSlot.step = mainCfg.trayWheelStep;
+            mainSlot.mainTrayBindings = newBindings;
+            newSlots.push_back(std::move(mainSlot));
+        }
+
         for (const auto& slot : m_extraSlots) {
             if (!slot.created) continue;
             const auto& cfg = g_Settings.GetEffectiveMonitorConfig(slot.monitorId);
+            if (cfg.trayPercentageMode == 3) continue;
             if (cfg.trayWheelEnabled) {
-                newSlots.push_back({ slot.uId, cfg.trayWheelStep });
+                HookSlotInfo extraSlot;
+                extraSlot.uId = slot.uId;
+                extraSlot.selfEnabled = true;
+                extraSlot.step = cfg.trayWheelStep;
+                newSlots.push_back(std::move(extraSlot));
             }
         }
     }
@@ -647,6 +768,7 @@ void TrayIcon::UpdateWheelHook() {
         std::lock_guard<std::mutex> lock(s_hookSlotsMutex);
         s_hookOwnerWnd = m_created ? m_hOwnerWnd : NULL;
         s_hookSlots.swap(newSlots);
+        s_wheelBindings.swap(newBindings);
     }
 
     if (anyWheel) {
@@ -654,6 +776,22 @@ void TrayIcon::UpdateWheelHook() {
     } else {
         StopWheelHookThread();
     }
+}
+
+bool TrayIcon::ResolveWheelTarget(UINT targetToken, std::wstring& outMonitorId, int& outShowOsdOverride) const {
+    if (targetToken & kWheelBindingTokenFlag) {
+        UINT idx = targetToken & ~kWheelBindingTokenFlag;
+        std::lock_guard<std::mutex> lock(s_hookSlotsMutex);
+        if (idx < s_wheelBindings.size()) {
+            outMonitorId = s_wheelBindings[idx].targetMonitorId;
+            outShowOsdOverride = s_wheelBindings[idx].showOsd ? 1 : 0;
+            return true;
+        }
+        return false;
+    }
+    outMonitorId = GetTargetMonitorByTrayId(targetToken);
+    outShowOsdOverride = -1;
+    return true;
 }
 
 HICON TrayIcon::CreateBrightnessIcon(int brightness) {

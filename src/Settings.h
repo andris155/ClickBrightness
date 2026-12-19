@@ -78,6 +78,12 @@ struct MonitorControlConfig {
     int trayWheelStep = 5;
     bool trayWheelShowOsd = true;
 
+    bool trayMainWheelEnabled = false;
+    UINT trayMainWheelKey = 0;
+    UINT trayMainWheelMods = 0;
+    int trayMainWheelStep = 5;
+    bool trayMainWheelShowOsd = true;
+
     bool trayMiddleClickEnabled = false;
     bool trayMiddleClickShowOsd = true;
     int trayMiddleClickBrightness = 50;
@@ -201,6 +207,11 @@ struct AppSettings {
     bool trayWheelEnabled = false;                     // Default: OFF
     int trayWheelStep = 5;                             // Default: 5%
     bool trayWheelShowOsd = true;                      // Default: ON (Show OSD banner when scrolling)
+    bool trayMainWheelEnabled = false;                 // Default: OFF (Scroll on main tray with key)
+    UINT trayMainWheelKey = 0;                         // VK code required while scrolling on main tray
+    UINT trayMainWheelMods = 0;                        // Modifier mask required while scrolling on main tray
+    int trayMainWheelStep = 5;                         // Default: 5%
+    bool trayMainWheelShowOsd = true;                  // Default: ON
     bool trayWheelDelayEnabled = true;                 // Default: ON
     int trayWheelDelayMs = 1000;                       // Default: 1000 ms (1 second)
 
@@ -336,6 +347,10 @@ struct AppSettings {
     static int ComputeSyncedBrightness(int mainBrightness, const MonitorControlConfig& cfg);
     static void ClearHotkeys(MonitorControlConfig& cfg);
     static void ClearMatchingHotkey(MonitorControlConfig& cfg, UINT vk, UINT mods);
+    static bool IsModifierVk(UINT vk);
+    static UINT NormalizeScrollKeyVk(UINT vk);
+    static bool IsSameScrollKey(UINT vk1, UINT mods1, UINT vk2, UINT mods2);
+    static void ClearMatchingTrayWheelKey(MonitorControlConfig& cfg, UINT vk, UINT mods);
     MonitorControlConfig& GetOrCreateMonitorConfig(const std::wstring& monitorId, const std::wstring& defaultName = L"");
     const MonitorControlConfig* FindMonitorConfig(const std::wstring& monitorId) const;
     MonitorControlConfig GetEffectiveMonitorConfig(const std::wstring& monitorId) const;
