@@ -1619,7 +1619,7 @@ namespace winrt::ClickBrightness::implementation
                                     }
                                     UpdateManager::SetPendingBackgroundUpdate(res.release);
                                     std::wstring title = g_Loc.Get(L"Update_TrayTitle", L"ClickBrightness update available");
-                                    std::wstring msgTmpl = g_Loc.Get(L"Update_TrayMessage", L"Version v%s is available on GitHub Releases.");
+                                    std::wstring msgTmpl = g_Loc.Get(L"Update_TrayMessage", L"Version v%s is available on GitHub Releases. Click to open About.");
                                     wchar_t msgBuf[256] = {};
                                     swprintf_s(msgBuf, msgTmpl.c_str(), res.release.version.c_str());
                                     ShowUpdateNotification(title, msgBuf, dq);

@@ -443,7 +443,7 @@
   "Update_ModeInstaller": "MSI telepítő",
   "Update_ModePortable": "Hordozható ZIP",
   "Update_TrayTitle": "ClickBrightness frissítés érhető el",
-  "Update_TrayMessage": "A v%s verzió elérhető a GitHub Releases oldalon."
+  "Update_TrayMessage": "A v%s verzió elérhető a GitHub Releases oldalon. Kattints a Névjegy megnyitásához."
 
   "Common_On": "Be",
   "Common_Off": "Ki",
