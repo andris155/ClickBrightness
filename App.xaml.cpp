@@ -603,6 +603,12 @@ static LRESULT CALLBACK MainWndProc(HWND hwnd, UINT uMsg, WPARAM wParam, LPARAM 
         return 0;
     }
 
+    case WM_APP_EFFECTIVE_POWER_MODE:
+    {
+        ScheduleManager::CheckPowerRules(false, true);
+        return 0;
+    }
+
     case WM_APP_TRAY_WHEEL:
     {
         if (g_MonitorManager.IsRemoteSession())

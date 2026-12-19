@@ -4,3 +4,5 @@
 - Skip `nuget.exe restore` / `/restore` unless `packages/` is missing or `packages.config` / `<PackageReference>` changed.
 - Pass `--clean` only after `.idl` changes or stale `Generated Files/` build errors.
 - Always update all language/localization files whenever new UI strings or texts are added or changed.
+- Prefer WinUI APIs over raw Win32 when practical and worthwhile.
+- Prefer `rg` (text), `fd` (files), `jq` (JSON), and `yq` (YAML/XML) over PowerShell cmdlets or regex edits.

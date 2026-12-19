@@ -52,3 +52,4 @@
 #define WM_APP_BRIGHTNESS_UPDATED       (WM_APP + 2)
 #define WM_APP_TRAY_WHEEL               (WM_APP + 3)
 #define WM_APP_POWER_STATE_UPDATED      (WM_APP + 4)
+#define WM_APP_EFFECTIVE_POWER_MODE     (WM_APP + 5)

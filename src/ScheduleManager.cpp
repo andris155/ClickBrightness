@@ -9,11 +9,15 @@
 #include "resource.h"
 #include <winrt/Microsoft.UI.Dispatching.h>
 #include <winrt/Microsoft.Windows.System.Power.h>
+#include <powersetting.h>
+#include <atomic>
 #include <chrono>
 #include <map>
 #include <utility>
 #include <vector>
 #include <algorithm>
+
+#pragma comment(lib, "Powrprof.lib")
 
 namespace ScheduleManager {
 
@@ -56,6 +60,15 @@ static bool s_acDcOverride = false;
 static bool s_hasEnergySaverOverride = false;
 static bool s_energySaverOverride = false;
 static bool s_initialMonitorsEvaluated = false;
+static PVOID s_epmHandle = nullptr;
+static std::atomic<int> s_effectivePowerMode{ -1 };
+
+static VOID WINAPI EffectivePowerModeCallback(EFFECTIVE_POWER_MODE mode, VOID*) {
+    s_effectivePowerMode.store(static_cast<int>(mode));
+    if (s_hWnd) {
+        PostMessageW(s_hWnd, WM_APP_EFFECTIVE_POWER_MODE, static_cast<WPARAM>(mode), 0);
+    }
+}
 
 static bool IsOnBatteryOnly() {
     if (s_hasAcDcOverride) return s_acDcOverride;
@@ -72,15 +85,23 @@ static bool IsOnBatteryOnly() {
 }
 
 static bool IsEnergySaverEnabled() {
+    SYSTEM_POWER_STATUS sps = {};
+    bool hasSps = (GetSystemPowerStatus(&sps) != FALSE);
+    bool noBatteryDesktop = hasSps && ((sps.BatteryFlag & 128) != 0);
+
+    int epm = s_effectivePowerMode.load();
+    if (epm == EffectivePowerModeEnergySaverHighSavings ||
+        (noBatteryDesktop && epm == EffectivePowerModeEnergySaverStandard)) {
+        return true;
+    }
     if (s_hasEnergySaverOverride) return s_energySaverOverride;
+    if (hasSps && ((sps.SystemStatusFlag & 1) != 0)) {
+        return true;
+    }
     try {
         using namespace winrt::Microsoft::Windows::System::Power;
         return PowerManager::EnergySaverStatus() == EnergySaverStatus::On;
     } catch (...) {
-    }
-    SYSTEM_POWER_STATUS sps = {};
-    if (GetSystemPowerStatus(&sps) && ((sps.SystemStatusFlag & 1) != 0)) {
-        return true;
     }
     DWORD val = 0;
     DWORD cb = sizeof(val);
@@ -150,8 +171,8 @@ void Init(HWND hWnd) {
                 });
                 s_energySaverToken = PowerManager::EnergySaverStatusChanged([dq](auto&&, auto&&) {
                     dq.TryEnqueue([]() {
-                        bool enabled = (PowerManager::EnergySaverStatus() == EnergySaverStatus::On);
-                        OnPowerSavingBroadcast(enabled, true);
+                        s_hasEnergySaverOverride = false;
+                        CheckPowerRules(false, true);
                     });
                 });
                 s_powerEventsSubscribed = true;
@@ -159,12 +180,24 @@ void Init(HWND hWnd) {
             }
         }
     }
+    if (!s_epmHandle) {
+        PowerRegisterForEffectivePowerModeNotifications(
+            EFFECTIVE_POWER_MODE_V2,
+            EffectivePowerModeCallback,
+            nullptr,
+            &s_epmHandle
+        );
+    }
     Refresh();
     CheckPowerRules(false, true);
 }
 
 void Uninit() {
     s_gradualTransitions.clear();
+    if (s_epmHandle) {
+        PowerUnregisterFromEffectivePowerModeNotifications(s_epmHandle);
+        s_epmHandle = nullptr;
+    }
     if (s_powerEventsSubscribed) {
         try {
             using namespace winrt::Microsoft::Windows::System::Power;
