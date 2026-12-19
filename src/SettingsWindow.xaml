@@ -3306,7 +3306,7 @@
                                     <FontIcon Glyph="&#xE7F4;" FontSize="16" Width="20" Height="20" Margin="0,0,16,0" VerticalAlignment="Center" Foreground="{ThemeResource TextFillColorSecondaryBrush}"/>
                                     <StackPanel Grid.Column="1" VerticalAlignment="Center" Margin="0,0,16,0">
                                         <TextBlock x:Name="SubmenuTimingsOsdTitleText" Text="On-Screen Display (OSD)" FontSize="14" FontWeight="Normal"/>
-                                        <TextBlock x:Name="SubmenuTimingsOsdDescText" Text="OSD banner theme and auto-hide duration" FontSize="12" Foreground="{ThemeResource TextFillColorSecondaryBrush}" TextWrapping="Wrap"/>
+                                        <TextBlock x:Name="SubmenuTimingsOsdDescText" Text="Auto-hide duration, Do Not Disturb, and animation" FontSize="12" Foreground="{ThemeResource TextFillColorSecondaryBrush}" TextWrapping="Wrap"/>
                                     </StackPanel>
                                     <FontIcon Grid.Column="2" Glyph="&#xE76C;" FontSize="12" VerticalAlignment="Center" Foreground="{ThemeResource TextFillColorSecondaryBrush}"/>
                                 </Grid>
@@ -3352,6 +3352,31 @@
                                         <TextBlock x:Name="DisableWmiLimitsStatusText" Text="Off" FontSize="14" VerticalAlignment="Center" Foreground="{ThemeResource TextFillColorPrimaryBrush}"/>
                                         <ToggleSwitch x:Name="DisableWmiLimitsToggle" MinWidth="0" OnContent="" OffContent="" Margin="0" VerticalAlignment="Center" HorizontalAlignment="Right"/>
                                     </StackPanel>
+                                </Grid>
+                            </Border>
+
+                            <!-- OSD, Flyout & Right-Click Menu Theme -->
+                            <TextBlock x:Name="TimingsAppearanceSectionTitle" Text="Appearance" FontSize="14" FontWeight="SemiBold" Margin="0,16,0,6"/>
+
+                            <Border Background="{ThemeResource CardBackgroundFillColorDefaultBrush}"
+                                    BorderBrush="{ThemeResource CardStrokeColorDefaultBrush}"
+                                    BorderThickness="1" CornerRadius="4" Padding="16,12,16,12" Margin="0,0,0,4">
+                                <Grid>
+                                    <Grid.ColumnDefinitions>
+                                        <ColumnDefinition Width="Auto"/>
+                                        <ColumnDefinition Width="*"/>
+                                        <ColumnDefinition Width="Auto"/>
+                                    </Grid.ColumnDefinitions>
+                                    <FontIcon Glyph="&#xE771;" FontSize="16" Width="20" Height="20" Margin="0,0,16,0" VerticalAlignment="Center" Foreground="{ThemeResource TextFillColorSecondaryBrush}"/>
+                                    <StackPanel Grid.Column="1" VerticalAlignment="Center" Margin="0,0,16,0">
+                                        <TextBlock x:Name="OverlayThemeTitleText" Text="OSD, Flyout &amp; Right-Click Menu Theme" FontSize="14" FontWeight="Normal"/>
+                                        <TextBlock x:Name="OverlayThemeDescText" Text="Visual appearance and color theme of the OSD banner, flyout slider, and tray right-click menu" FontSize="12" Foreground="{ThemeResource TextFillColorSecondaryBrush}" TextWrapping="Wrap"/>
+                                    </StackPanel>
+                                    <ComboBox x:Name="OverlayThemeComboBox" Grid.Column="2" Width="210" VerticalAlignment="Center">
+                                        <ComboBoxItem x:Name="OverlayThemeItemFollowWindows" Content="Follow Windows (system)"/>
+                                        <ComboBoxItem x:Name="OverlayThemeItemDark" Content="Dark"/>
+                                        <ComboBoxItem x:Name="OverlayThemeItemLight" Content="Light"/>
+                                    </ComboBox>
                                 </Grid>
                             </Border>
                             </StackPanel>
@@ -3439,29 +3464,6 @@
                             <!-- Subpage: On-Screen Display (OSD) -->
                             <StackPanel x:Name="TimingsOsdSection" Spacing="0">
                             <TextBlock x:Name="GlobalOsdFlyoutSectionTitle" Text="On-Screen Display (OSD)" FontSize="14" FontWeight="SemiBold" Margin="0,0,0,6"/>
-
-                            <!-- OSD Theme -->
-                            <Border Background="{ThemeResource CardBackgroundFillColorDefaultBrush}"
-                                    BorderBrush="{ThemeResource CardStrokeColorDefaultBrush}"
-                                    BorderThickness="1" CornerRadius="4" Padding="16,12,16,12" Margin="0,0,0,4">
-                                <Grid>
-                                    <Grid.ColumnDefinitions>
-                                        <ColumnDefinition Width="Auto"/>
-                                        <ColumnDefinition Width="*"/>
-                                        <ColumnDefinition Width="Auto"/>
-                                    </Grid.ColumnDefinitions>
-                                    <FontIcon Glyph="&#xE771;" FontSize="16" Width="20" Height="20" Margin="0,0,16,0" VerticalAlignment="Center" Foreground="{ThemeResource TextFillColorSecondaryBrush}"/>
-                                    <StackPanel Grid.Column="1" VerticalAlignment="Center" Margin="0,0,16,0">
-                                        <TextBlock x:Name="OverlayThemeTitleText" Text="OSD Banner Theme" FontSize="14" FontWeight="Normal"/>
-                                        <TextBlock x:Name="OverlayThemeDescText" Text="Visual appearance and color theme of the brightness overlay banner" FontSize="12" Foreground="{ThemeResource TextFillColorSecondaryBrush}" TextWrapping="Wrap"/>
-                                    </StackPanel>
-                                    <ComboBox x:Name="OverlayThemeComboBox" Grid.Column="2" Width="210" VerticalAlignment="Center">
-                                        <ComboBoxItem x:Name="OverlayThemeItemFollowWindows" Content="Follow Windows (system)"/>
-                                        <ComboBoxItem x:Name="OverlayThemeItemDark" Content="Dark"/>
-                                        <ComboBoxItem x:Name="OverlayThemeItemLight" Content="Light"/>
-                                    </ComboBox>
-                                </Grid>
-                            </Border>
 
                             <!-- Hide Time -->
                             <Border Background="{ThemeResource CardBackgroundFillColorDefaultBrush}"

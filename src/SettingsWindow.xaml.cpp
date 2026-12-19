@@ -1083,7 +1083,7 @@ namespace winrt::ClickBrightness::implementation
                 { g_Loc.Get(L"Opt_DelayEnabled", L"Delayed Brightness Change").c_str(), catTim, L"delay debounce shortcut", L"Timings_Shortcuts", DelayEnabledToggle() },
                 { g_Loc.Get(L"Opt_WaitTime", L"Wait Time (ms)").c_str(), catTim, L"wait time delay ms shortcut", L"Timings_Shortcuts", DelaySlider() },
                 { g_Loc.Get(L"Opt_HoldSpeed", L"Hold Speed (ms)").c_str(), catTim, L"hold speed repeat interval shortcut", L"Timings_Shortcuts", RepeatSlider() },
-                { g_Loc.Get(L"Opt_OverlayTheme", L"OSD Banner Theme").c_str(), catTim, L"osd overlay banner theme dark light", L"Timings_OSD", OverlayThemeComboBox() },
+                { g_Loc.Get(L"Opt_OverlayTheme", L"OSD, Flyout & Right-Click Menu Theme").c_str(), catTim, L"osd overlay banner flyout right click context menu tray theme dark light", L"Timings", OverlayThemeComboBox() },
                 { g_Loc.Get(L"Opt_OverlayTimeout", L"Banner Duration (ms)").c_str(), catTim, L"osd overlay timeout duration hide ms", L"Timings_OSD", OverlayTimeoutSlider() },
                 { g_Loc.Get(L"Opt_OsdDnd", L"Suppress in Do Not Disturb").c_str(), catTim, L"osd dnd do not disturb focus assist quiet hours suppress", L"Timings_OSD", OsdDndToggle() },
                 { g_Loc.Get(L"Opt_OsdShowAnim", L"Show OSD Animation").c_str(), catTim, L"osd overlay animation slide show", L"Timings_OSD", OsdShowAnimToggle() },
@@ -5200,10 +5200,11 @@ namespace winrt::ClickBrightness::implementation
         SubmenuTimingsFlyoutTitleText().Text(g_Loc.Get(L"Nav_FlyoutSlider", L"Flyout Slider"));
         SubmenuTimingsFlyoutDescText().Text(g_Loc.Get(L"Desc_SubmenuTimingsFlyout", L"Keyboard controls, scrolling delay, and button debounce delay"));
         SubmenuTimingsOsdTitleText().Text(g_Loc.Get(L"Nav_OSD", L"On-Screen Display"));
-        SubmenuTimingsOsdDescText().Text(g_Loc.Get(L"Desc_SubmenuTimingsOsd", L"OSD banner theme and auto-hide duration"));
+        SubmenuTimingsOsdDescText().Text(g_Loc.Get(L"Desc_SubmenuTimingsOsd", L"Auto-hide duration, Do Not Disturb, and animation"));
         SubmenuTimingsTrayTitleText().Text(g_Loc.Get(L"Nav_Tray", L"System Tray"));
         SubmenuTimingsTrayDescText().Text(g_Loc.Get(L"Desc_SubmenuTimingsTray", L"Mouse wheel scrolling debounce delay on the tray icon"));
         TimingsWmiSectionTitle().Text(g_Loc.Get(L"Sec_TimingsWmi", L"WMI Displays"));
+        TimingsAppearanceSectionTitle().Text(g_Loc.Get(L"Sec_Appearance", L"Appearance"));
         DisableWmiLimitsTitleText().Text(g_Loc.Get(L"Opt_DisableWmiLimits", L"Disable limits for WMI displays"));
         DisableWmiLimitsDescText().Text(g_Loc.Get(L"Desc_DisableWmiLimits", L"Skip debounce and hardware command delays when only internal (WMI) displays are targeted"));
         DisableWmiLimitsStatusText().Text(DisableWmiLimitsToggle().IsOn() ? g_Loc.Get(L"Common_On", L"On") : g_Loc.Get(L"Common_Off", L"Off"));
@@ -5271,8 +5272,8 @@ namespace winrt::ClickBrightness::implementation
         HoldSpeedDescText().Text(g_Loc.Get(L"Desc_HoldSpeed", L"Key hold interval for smooth stepping (higher = slower)"));
 
         // OSD
-        OverlayThemeTitleText().Text(g_Loc.Get(L"Opt_OverlayTheme", L"OSD Banner Theme"));
-        OverlayThemeDescText().Text(g_Loc.Get(L"Desc_OverlayTheme", L"Visual appearance and color theme of the brightness overlay banner"));
+        OverlayThemeTitleText().Text(g_Loc.Get(L"Opt_OverlayTheme", L"OSD, Flyout & Right-Click Menu Theme"));
+        OverlayThemeDescText().Text(g_Loc.Get(L"Desc_OverlayTheme", L"Visual appearance and color theme of the OSD banner, flyout slider, and tray right-click menu"));
         OverlayThemeItemFollowWindows().Content(box_value(g_Loc.Get(L"Theme_FollowWindowsSystem", L"Follow Windows (system)")));
         OverlayThemeItemDark().Content(box_value(g_Loc.Get(L"Theme_Dark", L"Dark")));
         OverlayThemeItemLight().Content(box_value(g_Loc.Get(L"Theme_Light", L"Light")));
