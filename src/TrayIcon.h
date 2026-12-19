@@ -2,6 +2,7 @@
 
 #include <windows.h>
 #include <shellapi.h>
+#include <winrt/Windows.Foundation.h>
 
 #include <d2d1.h>
 #include <dwrite_3.h>
@@ -52,6 +53,7 @@ public:
     static bool IsTrayColorLight();
     static HICON LoadCustomIconForSpec(const std::wstring& spec, int iconSize);
     static std::wstring PickCustomIcon(HWND hWndParent, const std::wstring& currentSpec);
+    static winrt::Windows::Foundation::IAsyncOperation<winrt::hstring> PickCustomIconFileAsync(HWND hWndParent, std::wstring currentSpec);
 
 private:
     void InitD2D();

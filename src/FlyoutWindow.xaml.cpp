@@ -37,8 +37,7 @@ static void GetDisplayBoundsAndDpi(const POINT& pt, MONITORINFO& mi, UINT& outDp
         auto work = displayArea.WorkArea();
         mi.rcMonitor = { outer.X, outer.Y, outer.X + outer.Width, outer.Y + outer.Height };
         mi.rcWork = { work.X, work.Y, work.X + work.Width, work.Y + work.Height };
-        HMONITOR hMon = winrt::Microsoft::UI::GetMonitorFromDisplayId(displayArea.DisplayId());
-        outDpi = DpiHelper::GetDpiForMonitor(hMon);
+        outDpi = DpiHelper::GetDpiForDisplayArea(displayArea);
     }
     else
     {
@@ -275,9 +274,8 @@ namespace winrt::ClickBrightness::implementation
         // Pre-scaled to primary monitor DPI to eliminate first-click resize and re-layout
         if (m_hwnd)
         {
-            POINT ptOrigin = { 0, 0 };
-            HMONITOR hMon = MonitorFromPoint(ptOrigin, MONITOR_DEFAULTTOPRIMARY);
-            UINT dpi = DpiHelper::GetDpiForMonitor(hMon);
+            auto primary = winrt::Microsoft::UI::Windowing::DisplayArea::Primary();
+            UINT dpi = DpiHelper::GetDpiForDisplayArea(primary);
             if (dpi == 0) dpi = GetDpiForSystem();
             if (dpi == 0) dpi = 96;
 
@@ -374,51 +372,20 @@ namespace winrt::ClickBrightness::implementation
             return;
         }
 
-        if (m_acrylicController)
+        if (m_acrylicBackdrop.IsAttached())
         {
             return;
         }
 
-        if (winrt::Microsoft::UI::Composition::SystemBackdrops::DesktopAcrylicController::IsSupported())
-        {
-            m_acrylicController = winrt::Microsoft::UI::Composition::SystemBackdrops::DesktopAcrylicController();
-            if (!m_backdropConfig)
-            {
-                m_backdropConfig = winrt::Microsoft::UI::Composition::SystemBackdrops::SystemBackdropConfiguration();
-            }
-
-            m_backdropConfig.IsInputActive(true);
-
-            bool isDark = ThemeHelper::IsOverlayInDarkMode(g_Settings.overlayTheme);
-            m_backdropConfig.Theme(isDark ?
-                winrt::Microsoft::UI::Composition::SystemBackdrops::SystemBackdropTheme::Dark :
-                winrt::Microsoft::UI::Composition::SystemBackdrops::SystemBackdropTheme::Light);
-
-            auto target = this->try_as<winrt::Microsoft::UI::Composition::ICompositionSupportsSystemBackdrop>();
-            if (target)
-            {
-                m_acrylicController.AddSystemBackdropTarget(target);
-                m_acrylicController.SetSystemBackdropConfiguration(m_backdropConfig);
-            }
-        }
+        bool isDark = ThemeHelper::IsOverlayInDarkMode(g_Settings.overlayTheme);
+        m_acrylicBackdrop.Attach(this, isDark);
 
         UpdateTheme();
     }
 
     void FlyoutWindow::DetachBackdrop()
     {
-        if (m_acrylicController)
-        {
-            try
-            {
-                m_acrylicController.RemoveAllSystemBackdropTargets();
-                m_acrylicController.Close();
-            }
-            catch (...)
-            {
-            }
-            m_acrylicController = nullptr;
-        }
+        m_acrylicBackdrop.Detach();
     }
 
     static void SetPanelButtonsEnabled(winrt::Microsoft::UI::Xaml::Controls::StackPanel const& panel, bool enabled)
@@ -490,7 +457,7 @@ namespace winrt::ClickBrightness::implementation
 
             if (g_Settings.transparencyEnabled)
             {
-                if (!m_acrylicController)
+                if (!m_acrylicBackdrop.IsAttached())
                 {
                     SetupBackdrop();
                 }
@@ -505,12 +472,7 @@ namespace winrt::ClickBrightness::implementation
                 RootGrid().Background(winrt::Microsoft::UI::Xaml::Media::SolidColorBrush(solidBg));
             }
 
-            if (m_backdropConfig)
-            {
-                m_backdropConfig.Theme(isDark ?
-                    winrt::Microsoft::UI::Composition::SystemBackdrops::SystemBackdropTheme::Dark :
-                    winrt::Microsoft::UI::Composition::SystemBackdrops::SystemBackdropTheme::Light);
-            }
+            m_acrylicBackdrop.SetTheme(isDark);
 
             if (m_hwnd)
             {
@@ -1300,21 +1262,13 @@ namespace winrt::ClickBrightness::implementation
         RebuildSyncMonitorsPanel();
         UpdateTheme();
 
-        POINT ptOrigin = { 0, 0 };
-        HMONITOR hMon = MonitorFromPoint(ptOrigin, MONITOR_DEFAULTTOPRIMARY);
-        UINT dpi = DpiHelper::GetDpiForMonitor(hMon);
+        auto primary = winrt::Microsoft::UI::Windowing::DisplayArea::Primary();
+        UINT dpi = DpiHelper::GetDpiForDisplayArea(primary);
         if (dpi == 0)
         {
             try
             {
-                if (auto root = RootGrid().XamlRoot())
-                {
-                    double scale = root.RasterizationScale();
-                    if (scale > 0.0)
-                    {
-                        dpi = static_cast<UINT>(scale * 96.0 + 0.5);
-                    }
-                }
+                dpi = DpiHelper::GetDpiForXamlRoot(RootGrid().XamlRoot());
             }
             catch (...) {}
         }
@@ -1762,7 +1716,6 @@ namespace winrt::ClickBrightness::implementation
             ::ShowWindow(h, SW_HIDE);
         }
         DetachBackdrop();
-        m_backdropConfig = nullptr;
         m_appWindow = nullptr;
         try
         {

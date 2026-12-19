@@ -2435,10 +2435,12 @@ namespace winrt::ClickBrightness::implementation
             }
         });
 
-        TrayCustomIconBrowseButton().Click([this](auto&&, auto&&)
+        TrayCustomIconBrowseButton().Click([this](auto&&, auto&&) -> winrt::fire_and_forget
         {
-            std::wstring chosen = TrayIcon::PickCustomIcon(m_hwnd, g_Settings.trayCustomIcon);
-            if (!chosen.empty())
+            HWND hwnd = m_hwnd;
+            auto chosenHstr = co_await TrayIcon::PickCustomIconFileAsync(hwnd, g_Settings.trayCustomIcon);
+            std::wstring chosen = chosenHstr.c_str();
+            if (!chosen.empty() && m_hwnd == hwnd && IsWindow(hwnd))
             {
                 g_Settings.trayCustomIcon = chosen;
                 m_isUpdatingUI = true;
@@ -2493,10 +2495,12 @@ namespace winrt::ClickBrightness::implementation
             }
         });
 
-        TrayCustomIconDarkBrowseButton().Click([this](auto&&, auto&&)
+        TrayCustomIconDarkBrowseButton().Click([this](auto&&, auto&&) -> winrt::fire_and_forget
         {
-            std::wstring chosen = TrayIcon::PickCustomIcon(m_hwnd, g_Settings.trayCustomIconDark);
-            if (!chosen.empty())
+            HWND hwnd = m_hwnd;
+            auto chosenHstr = co_await TrayIcon::PickCustomIconFileAsync(hwnd, g_Settings.trayCustomIconDark);
+            std::wstring chosen = chosenHstr.c_str();
+            if (!chosen.empty() && m_hwnd == hwnd && IsWindow(hwnd))
             {
                 g_Settings.trayCustomIconDark = chosen;
                 m_isUpdatingUI = true;

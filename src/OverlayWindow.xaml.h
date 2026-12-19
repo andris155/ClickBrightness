@@ -7,7 +7,7 @@
 #include <vector>
 #include <winrt/Microsoft.UI.Dispatching.h>
 #include <winrt/Microsoft.UI.Windowing.h>
-#include <winrt/Microsoft.UI.Composition.SystemBackdrops.h>
+#include "AlwaysActiveAcrylicBackdrop.h"
 
 namespace winrt::ClickBrightness::implementation
 {
@@ -56,8 +56,7 @@ namespace winrt::ClickBrightness::implementation
         HWND m_hwnd{ nullptr };
         Microsoft::UI::Windowing::AppWindow m_appWindow{ nullptr };
 
-        Microsoft::UI::Composition::SystemBackdrops::DesktopAcrylicController m_acrylicController{ nullptr };
-        Microsoft::UI::Composition::SystemBackdrops::SystemBackdropConfiguration m_backdropConfig{ nullptr };
+        AlwaysActiveAcrylicBackdrop m_acrylicBackdrop;
 
         int m_displayedBrightness{ 45 };
         int m_pendingBrightness{ 45 };

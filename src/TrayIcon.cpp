@@ -14,6 +14,7 @@
 #include <winrt/Microsoft.UI.Xaml.Controls.Primitives.h>
 #include <winrt/Microsoft.UI.Xaml.Media.h>
 #include <winrt/Microsoft.UI.Windowing.h>
+#include <winrt/Microsoft.Windows.Storage.Pickers.h>
 #include <dwmapi.h>
 #include <thread>
 #include <mutex>
@@ -373,6 +374,46 @@ std::wstring TrayIcon::PickCustomIcon(HWND hWndParent, const std::wstring& curre
         return std::wstring(szBuffer) + L"," + std::to_wstring(iconIdx0);
     }
     return L"";
+}
+
+winrt::Windows::Foundation::IAsyncOperation<winrt::hstring> TrayIcon::PickCustomIconFileAsync(HWND hWndParent, std::wstring currentSpec) {
+    try {
+        auto windowId = winrt::Microsoft::UI::GetWindowIdFromWindow(hWndParent);
+        winrt::Microsoft::Windows::Storage::Pickers::FileOpenPicker picker(windowId);
+        picker.ViewMode(winrt::Microsoft::Windows::Storage::Pickers::PickerViewMode::Thumbnail);
+        picker.SuggestedStartLocation(winrt::Microsoft::Windows::Storage::Pickers::PickerLocationId::ComputerFolder);
+        picker.FileTypeFilter().Append(L".ico");
+        picker.FileTypeFilter().Append(L".dll");
+        picker.FileTypeFilter().Append(L".exe");
+        picker.FileTypeFilter().Append(L".icl");
+
+        auto file = co_await picker.PickSingleFileAsync();
+        if (!file) {
+            co_return winrt::hstring{};
+        }
+
+        std::wstring path = file.Path().c_str();
+        if (path.empty()) {
+            co_return winrt::hstring{};
+        }
+
+        // For container binaries (.dll/.exe/.icl), let the user pick the icon index inside the file
+        size_t dotPos = path.rfind(L'.');
+        if (dotPos != std::wstring::npos) {
+            std::wstring ext = path.substr(dotPos);
+            if (_wcsicmp(ext.c_str(), L".dll") == 0 ||
+                _wcsicmp(ext.c_str(), L".exe") == 0 ||
+                _wcsicmp(ext.c_str(), L".icl") == 0) {
+                std::wstring chosen = PickCustomIcon(hWndParent, path + L",0");
+                co_return winrt::hstring{ chosen };
+            }
+        }
+        co_return winrt::hstring{ path };
+    }
+    catch (...) {
+        // Fallback to shell32 PickIconDlg if Windows App SDK picker is unavailable
+        co_return winrt::hstring{ PickCustomIcon(hWndParent, currentSpec) };
+    }
 }
 
 HICON TrayIcon::GetOrLoadCustomIcon(const std::wstring& spec, int iconSize) {
@@ -1364,15 +1405,17 @@ void TrayIcon::ShowContextMenu(UINT uId) {
         enum class TaskbarEdge { Bottom, Top, Left, Right };
         TaskbarEdge edge = TaskbarEdge::Bottom;
 
-        POINT ptIcon = { iconCenterX, iconY };
-        HMONITOR hMon = MonitorFromPoint(ptIcon, MONITOR_DEFAULTTONEAREST);
-        MONITORINFO mi = { sizeof(mi) };
-        if (GetMonitorInfoW(hMon, &mi))
+        auto displayArea = winrt::Microsoft::UI::Windowing::DisplayArea::GetFromPoint(
+            { iconCenterX, iconY }, winrt::Microsoft::UI::Windowing::DisplayAreaFallback::Nearest);
+        if (displayArea)
         {
-            int diffLeft = mi.rcWork.left - mi.rcMonitor.left;
-            int diffRight = mi.rcMonitor.right - mi.rcWork.right;
-            int diffTop = mi.rcWork.top - mi.rcMonitor.top;
-            int diffBottom = mi.rcMonitor.bottom - mi.rcWork.bottom;
+            auto outer = displayArea.OuterBounds();
+            auto work = displayArea.WorkArea();
+
+            int diffLeft = work.X - outer.X;
+            int diffRight = (outer.X + outer.Width) - (work.X + work.Width);
+            int diffTop = work.Y - outer.Y;
+            int diffBottom = (outer.Y + outer.Height) - (work.Y + work.Height);
 
             int maxDiff = diffBottom;
             if (diffTop > maxDiff) { maxDiff = diffTop; edge = TaskbarEdge::Top; }
@@ -1381,10 +1424,10 @@ void TrayIcon::ShowContextMenu(UINT uId) {
 
             if (maxDiff <= 4)
             {
-                int distLeft = abs(iconCenterX - mi.rcMonitor.left);
-                int distRight = abs(mi.rcMonitor.right - iconCenterX);
-                int distTop = abs(iconY - mi.rcMonitor.top);
-                int distBottom = abs(mi.rcMonitor.bottom - iconY);
+                int distLeft = abs(iconCenterX - outer.X);
+                int distRight = abs((outer.X + outer.Width) - iconCenterX);
+                int distTop = abs(iconY - outer.Y);
+                int distBottom = abs((outer.Y + outer.Height) - iconY);
 
                 int minDist = distBottom;
                 edge = TaskbarEdge::Bottom;

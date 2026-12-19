@@ -37,9 +37,8 @@ namespace winrt::ClickBrightness::implementation
         // Pre-scaled to primary monitor DPI to prevent first-hit WM_DPICHANGED / swapchain resize
         if (m_hwnd)
         {
-            POINT ptOrigin = { 0, 0 };
-            HMONITOR hMon = MonitorFromPoint(ptOrigin, MONITOR_DEFAULTTOPRIMARY);
-            UINT dpi = DpiHelper::GetDpiForMonitor(hMon);
+            auto primary = Microsoft::UI::Windowing::DisplayArea::Primary();
+            UINT dpi = DpiHelper::GetDpiForDisplayArea(primary);
             if (dpi == 0) dpi = GetDpiForSystem();
             if (dpi == 0) dpi = 96;
 
@@ -156,52 +155,20 @@ namespace winrt::ClickBrightness::implementation
             return;
         }
 
-        if (m_acrylicController)
+        if (m_acrylicBackdrop.IsAttached())
         {
             return;
         }
 
-        if (winrt::Microsoft::UI::Composition::SystemBackdrops::DesktopAcrylicController::IsSupported())
-        {
-            m_acrylicController = winrt::Microsoft::UI::Composition::SystemBackdrops::DesktopAcrylicController();
-            if (!m_backdropConfig)
-            {
-                m_backdropConfig = winrt::Microsoft::UI::Composition::SystemBackdrops::SystemBackdropConfiguration();
-            }
-
-            // CRITICAL: Force IsInputActive(true) permanently so the OS compositor NEVER reverts to opaque black!
-            m_backdropConfig.IsInputActive(true);
-
-            bool isDark = ThemeHelper::IsOverlayInDarkMode(g_Settings.overlayTheme);
-            m_backdropConfig.Theme(isDark ?
-                winrt::Microsoft::UI::Composition::SystemBackdrops::SystemBackdropTheme::Dark :
-                winrt::Microsoft::UI::Composition::SystemBackdrops::SystemBackdropTheme::Light);
-
-            auto target = this->try_as<winrt::Microsoft::UI::Composition::ICompositionSupportsSystemBackdrop>();
-            if (target)
-            {
-                m_acrylicController.AddSystemBackdropTarget(target);
-                m_acrylicController.SetSystemBackdropConfiguration(m_backdropConfig);
-            }
-        }
+        bool isDark = ThemeHelper::IsOverlayInDarkMode(g_Settings.overlayTheme);
+        m_acrylicBackdrop.Attach(this, isDark);
 
         UpdateTheme();
     }
 
     void OverlayWindow::DetachBackdrop()
     {
-        if (m_acrylicController)
-        {
-            try
-            {
-                m_acrylicController.RemoveAllSystemBackdropTargets();
-                m_acrylicController.Close();
-            }
-            catch (...)
-            {
-            }
-            m_acrylicController = nullptr;
-        }
+        m_acrylicBackdrop.Detach();
     }
 
     void OverlayWindow::UpdateTheme()
@@ -228,7 +195,7 @@ namespace winrt::ClickBrightness::implementation
 
             if (g_Settings.transparencyEnabled)
             {
-                if (!m_acrylicController)
+                if (!m_acrylicBackdrop.IsAttached())
                 {
                     SetupBackdrop();
                 }
@@ -257,13 +224,7 @@ namespace winrt::ClickBrightness::implementation
             PillBorder().BorderBrush(nullptr);
             PillBorder().CornerRadius(winrt::Microsoft::UI::Xaml::CornerRadius{ 8, 8, 8, 8 });
 
-            if (m_backdropConfig)
-            {
-                m_backdropConfig.IsInputActive(true);
-                m_backdropConfig.Theme(isDark ?
-                    winrt::Microsoft::UI::Composition::SystemBackdrops::SystemBackdropTheme::Dark :
-                    winrt::Microsoft::UI::Composition::SystemBackdrops::SystemBackdropTheme::Light);
-            }
+            m_acrylicBackdrop.SetTheme(isDark);
 
             winrt::Windows::UI::Color fgColor = isDark
                 ? winrt::Microsoft::UI::Colors::White()
@@ -301,7 +262,8 @@ namespace winrt::ClickBrightness::implementation
         if (!m_hwnd) return;
         if (!m_isVisible)
         {
-            HMONITOR hMon = MonitorFromPoint({ 0, 0 }, MONITOR_DEFAULTTOPRIMARY);
+            auto primary = Microsoft::UI::Windowing::DisplayArea::Primary();
+            HMONITOR hMon = primary ? winrt::Microsoft::UI::GetMonitorFromDisplayId(primary.DisplayId()) : NULL;
             UINT dpi = GetCurrentDpi(hMon);
             int width = DpiHelper::Scale(m_osdWidthDip, dpi);
             int height = DpiHelper::Scale(m_osdHeightDip, dpi);
@@ -500,9 +462,9 @@ namespace winrt::ClickBrightness::implementation
     {
         if (!m_hwnd || !m_appWindow) return;
 
-        POINT ptOrigin = { 0, 0 };
-        HMONITOR hMon = MonitorFromPoint(ptOrigin, MONITOR_DEFAULTTOPRIMARY);
-        auto workArea = Microsoft::UI::Windowing::DisplayArea::Primary().WorkArea();
+        auto primary = Microsoft::UI::Windowing::DisplayArea::Primary();
+        auto workArea = primary.WorkArea();
+        HMONITOR hMon = winrt::Microsoft::UI::GetMonitorFromDisplayId(primary.DisplayId());
 
         UINT dpi = GetCurrentDpi(hMon);
         int width = DpiHelper::Scale(m_osdWidthDip, dpi);
@@ -516,10 +478,15 @@ namespace winrt::ClickBrightness::implementation
         // Place right behind the primary taskbar in topmost Z-order so it emerges from under it
         HWND hInsertAfter = HWND_TOPMOST;
         HWND hTray = FindWindowW(L"Shell_TrayWnd", NULL);
-        if (hTray && MonitorFromWindow(hTray, MONITOR_DEFAULTTOPRIMARY) == hMon &&
-            (GetWindowLongPtrW(hTray, GWL_EXSTYLE) & WS_EX_TOPMOST))
+        if (hTray && (GetWindowLongPtrW(hTray, GWL_EXSTYLE) & WS_EX_TOPMOST))
         {
-            hInsertAfter = hTray;
+            auto trayArea = Microsoft::UI::Windowing::DisplayArea::GetFromWindowId(
+                winrt::Microsoft::UI::GetWindowIdFromWindow(hTray),
+                Microsoft::UI::Windowing::DisplayAreaFallback::Primary);
+            if (trayArea && trayArea.DisplayId().Value == primary.DisplayId().Value)
+            {
+                hInsertAfter = hTray;
+            }
         }
 
         bool sizeChanged = (m_lastW != width || m_lastH != height);
@@ -1058,7 +1025,6 @@ namespace winrt::ClickBrightness::implementation
             RemoveWindowSubclass(h, SubclassProc, 2);
         }
         DetachBackdrop();
-        m_backdropConfig = nullptr;
         m_appWindow = nullptr;
         m_isVisible = false;
         m_hideAfterTick = 0;
@@ -1087,8 +1053,8 @@ namespace winrt::ClickBrightness::implementation
         if (uMsg == WM_DPICHANGED && !pThis->m_isVisible)
         {
             LRESULT res = DefSubclassProc(hWnd, uMsg, wParam, lParam);
-            HMONITOR hMon = MonitorFromPoint({ 0, 0 }, MONITOR_DEFAULTTOPRIMARY);
-            UINT dpi = DpiHelper::GetDpiForMonitor(hMon);
+            auto primary = Microsoft::UI::Windowing::DisplayArea::Primary();
+            UINT dpi = DpiHelper::GetDpiForDisplayArea(primary);
             if (dpi == 0) dpi = HIWORD(wParam);
             if (dpi == 0) dpi = 96;
             int width = DpiHelper::Scale(pThis->m_osdWidthDip, dpi);

@@ -41,6 +41,7 @@ static winrt::event_token s_uiColorChangedToken{};
 static bool s_uiColorChangedSubscribed = false;
 static winrt::event_token s_displayStatusToken{};
 static winrt::event_token s_suspendStatusToken{};
+static winrt::event_token s_powerSupplyStatusToken{};
 static bool s_powerManagerSubscribed = false;
 static winrt::Microsoft::UI::Dispatching::DispatcherQueueTimer s_gpuResetTimer{ nullptr };
 static winrt::Microsoft::UI::Dispatching::DispatcherQueueTimer s_monitorRetryTimer{ nullptr };
@@ -102,10 +103,12 @@ static void UnsubscribePowerManager()
             using namespace winrt::Microsoft::Windows::System::Power;
             PowerManager::DisplayStatusChanged(s_displayStatusToken);
             PowerManager::SystemSuspendStatusChanged(s_suspendStatusToken);
+            PowerManager::PowerSupplyStatusChanged(s_powerSupplyStatusToken);
         }
         catch (...) {}
         s_displayStatusToken = {};
         s_suspendStatusToken = {};
+        s_powerSupplyStatusToken = {};
         s_powerManagerSubscribed = false;
     }
 }
@@ -869,34 +872,40 @@ static LRESULT CALLBACK MainWndProc(HWND hwnd, UINT uMsg, WPARAM wParam, LPARAM 
     case WM_THEMECHANGED:
     case WM_DWMCOLORIZATIONCOLORCHANGED:
     {
-        ThemeHelper::GetAccentColors(true);
-        g_OverlayWindow.OnThemeChanged();
-        g_FlyoutWindow.OnThemeChanged();
-        g_TrayIcon.OnThemeChanged();
-        OnSettingsThemeChanged();
+        if (!s_uiColorChangedSubscribed)
+        {
+            ThemeHelper::GetAccentColors(true);
+            g_OverlayWindow.OnThemeChanged();
+            g_FlyoutWindow.OnThemeChanged();
+            g_TrayIcon.OnThemeChanged();
+            OnSettingsThemeChanged();
+        }
         return 0;
     }
 
     case WM_POWERBROADCAST:
     {
-        if (wParam == PBT_APMPOWERSTATUSCHANGE)
+        if (!s_powerManagerSubscribed)
         {
-            StartPowerRuleDelayTimer();
-            s_powerStatusResyncCount = 0;
-            StartPowerStatusResyncTimer(1000);
-        }
-        else if (wParam == PBT_APMSUSPEND)
-        {
-            StopTimer(s_wakeResyncTimer);
-            g_MonitorManager.OnPowerSuspend();
-        }
-        else if (wParam == PBT_APMRESUMEAUTOMATIC || wParam == PBT_APMRESUMESUSPEND)
-        {
-            g_MonitorManager.OnPowerResume();
-            int b = g_MonitorManager.GetCachedBrightness();
-            g_TrayIcon.UpdateBrightness(b);
-            ScheduleManager::OnPowerResume();
-            StartGpuResetTimer(500);
+            if (wParam == PBT_APMPOWERSTATUSCHANGE)
+            {
+                StartPowerRuleDelayTimer();
+                s_powerStatusResyncCount = 0;
+                StartPowerStatusResyncTimer(1000);
+            }
+            else if (wParam == PBT_APMSUSPEND)
+            {
+                StopTimer(s_wakeResyncTimer);
+                g_MonitorManager.OnPowerSuspend();
+            }
+            else if (wParam == PBT_APMRESUMEAUTOMATIC || wParam == PBT_APMRESUMESUSPEND)
+            {
+                g_MonitorManager.OnPowerResume();
+                int b = g_MonitorManager.GetCachedBrightness();
+                g_TrayIcon.UpdateBrightness(b);
+                ScheduleManager::OnPowerResume();
+                StartGpuResetTimer(500);
+            }
         }
         return TRUE;
     }
@@ -1105,6 +1114,16 @@ namespace winrt::ClickBrightness::implementation
                     s_suspendStatusToken = PowerManager::SystemSuspendStatusChanged([dq](auto&&, auto&&)
                     {
                         if (dq) dq.TryEnqueue([]() { HandleSuspendStatusChange(); });
+                    });
+                    s_powerSupplyStatusToken = PowerManager::PowerSupplyStatusChanged([dq](auto&&, auto&&)
+                    {
+                        if (dq) dq.TryEnqueue([]()
+                        {
+                            if (!g_hMainWnd) return;
+                            StartPowerRuleDelayTimer();
+                            s_powerStatusResyncCount = 0;
+                            StartPowerStatusResyncTimer(1000);
+                        });
                     });
                     s_powerManagerSubscribed = true;
                 }
