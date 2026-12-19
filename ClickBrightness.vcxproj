@@ -49,6 +49,16 @@
     <IntermediateOutputPath>$(IntDir)</IntermediateOutputPath>
     <GeneratedFilesDir>$(IntDir)Generated Files\</GeneratedFilesDir>
     <XamlGeneratedOutputPath>$(IntDir)</XamlGeneratedOutputPath>
+    <AppVersionFile>$(ProjectDir)VERSION</AppVersionFile>
+    <AppVersion Condition="Exists('$(AppVersionFile)')">$([System.IO.File]::ReadAllText('$(AppVersionFile)').Trim())</AppVersion>
+    <AppVersion Condition="'$(AppVersion)' == ''">0.0.0</AppVersion>
+    <AppVersionMajor>$(AppVersion.Split('.')[0])</AppVersionMajor>
+    <AppVersionMinor>$(AppVersion.Split('.')[1])</AppVersionMinor>
+    <AppVersionPatch>$(AppVersion.Split('.')[2])</AppVersionPatch>
+    <AppVersionBuild>0</AppVersionBuild>
+    <AppVersion4>$(AppVersion).$(AppVersionBuild)</AppVersion4>
+    <GeneratedVersionHeader>$(IntDir)version.h</GeneratedVersionHeader>
+    <GeneratedManifestFile>$(IntDir)app.manifest</GeneratedManifestFile>
   </PropertyGroup>
   <Import Project="$(VCTargetsPath)\Microsoft.Cpp.Default.props" />
   <PropertyGroup Condition="'$(Configuration)|$(Platform)'=='Debug|x64'" Label="Configuration">
@@ -110,8 +120,11 @@
       <GenerateDebugInformation>true</GenerateDebugInformation>
       <AdditionalDependencies>comctl32.lib;dwmapi.lib;dxva2.lib;d2d1.lib;dwrite.lib;%(AdditionalDependencies)</AdditionalDependencies>
     </Link>
+    <ResourceCompile>
+      <AdditionalIncludeDirectories>$(IntDir);%(AdditionalIncludeDirectories)</AdditionalIncludeDirectories>
+    </ResourceCompile>
     <Manifest>
-      <AdditionalManifestFiles>$(ProjectDir)resources\app.manifest %(AdditionalManifestFiles)</AdditionalManifestFiles>
+      <AdditionalManifestFiles>$(IntDir)app.manifest %(AdditionalManifestFiles)</AdditionalManifestFiles>
     </Manifest>
   </ItemDefinitionGroup>
   <ItemDefinitionGroup Condition="'$(Configuration)|$(Platform)'=='Release|x64'">
@@ -137,8 +150,11 @@
       <GenerateDebugInformation>true</GenerateDebugInformation>
       <AdditionalDependencies>comctl32.lib;dwmapi.lib;dxva2.lib;d2d1.lib;dwrite.lib;%(AdditionalDependencies)</AdditionalDependencies>
     </Link>
+    <ResourceCompile>
+      <AdditionalIncludeDirectories>$(IntDir);%(AdditionalIncludeDirectories)</AdditionalIncludeDirectories>
+    </ResourceCompile>
     <Manifest>
-      <AdditionalManifestFiles>$(ProjectDir)resources\app.manifest %(AdditionalManifestFiles)</AdditionalManifestFiles>
+      <AdditionalManifestFiles>$(IntDir)app.manifest %(AdditionalManifestFiles)</AdditionalManifestFiles>
     </Manifest>
   </ItemDefinitionGroup>
   <ItemDefinitionGroup Condition="'$(Configuration)|$(Platform)'=='Debug|ARM64'">
@@ -160,8 +176,11 @@
       <GenerateDebugInformation>true</GenerateDebugInformation>
       <AdditionalDependencies>comctl32.lib;dwmapi.lib;dxva2.lib;d2d1.lib;dwrite.lib;%(AdditionalDependencies)</AdditionalDependencies>
     </Link>
+    <ResourceCompile>
+      <AdditionalIncludeDirectories>$(IntDir);%(AdditionalIncludeDirectories)</AdditionalIncludeDirectories>
+    </ResourceCompile>
     <Manifest>
-      <AdditionalManifestFiles>$(ProjectDir)resources\app.manifest %(AdditionalManifestFiles)</AdditionalManifestFiles>
+      <AdditionalManifestFiles>$(IntDir)app.manifest %(AdditionalManifestFiles)</AdditionalManifestFiles>
     </Manifest>
   </ItemDefinitionGroup>
   <ItemDefinitionGroup Condition="'$(Configuration)|$(Platform)'=='Release|ARM64'">
@@ -187,8 +206,11 @@
       <GenerateDebugInformation>true</GenerateDebugInformation>
       <AdditionalDependencies>comctl32.lib;dwmapi.lib;dxva2.lib;d2d1.lib;dwrite.lib;%(AdditionalDependencies)</AdditionalDependencies>
     </Link>
+    <ResourceCompile>
+      <AdditionalIncludeDirectories>$(IntDir);%(AdditionalIncludeDirectories)</AdditionalIncludeDirectories>
+    </ResourceCompile>
     <Manifest>
-      <AdditionalManifestFiles>$(ProjectDir)resources\app.manifest %(AdditionalManifestFiles)</AdditionalManifestFiles>
+      <AdditionalManifestFiles>$(IntDir)app.manifest %(AdditionalManifestFiles)</AdditionalManifestFiles>
     </Manifest>
   </ItemDefinitionGroup>
   <ItemGroup>
@@ -276,6 +298,50 @@
       <IsWinMDFile>true</IsWinMDFile>
     </Reference>
   </ItemGroup>
+  <Target Name="GenerateVersionFiles" BeforeTargets="ClCompile;ResourceCompile;Link;Manifest">
+    <Error Condition="!Exists('$(AppVersionFile)')" Text="VERSION file not found at '$(AppVersionFile)'." />
+    <Error Condition="!$([System.Text.RegularExpressions.Regex]::IsMatch('$(AppVersion)', '^\d+\.\d+\.\d+$'))" Text="VERSION file must contain a version in major.minor.patch format (found '$(AppVersion)')." />
+    <MakeDir Directories="$(IntDir)" />
+    <PropertyGroup>
+      <_VersionHeaderContent>// Auto-generated from VERSION by ClickBrightness.vcxproj - do not edit.
+#pragma once
+
+#define APP_VERSION_MAJOR $(AppVersionMajor)
+#define APP_VERSION_MINOR $(AppVersionMinor)
+#define APP_VERSION_PATCH $(AppVersionPatch)
+#define APP_VERSION_BUILD $(AppVersionBuild)
+#define APP_VERSION_STR "$(AppVersion)"
+#define APP_VERSION_FULL_STR "$(AppVersion4)"
+#define APP_VERSION_V_STR "v$(AppVersion)"
+#define APP_VERSION_RC $(AppVersionMajor),$(AppVersionMinor),$(AppVersionPatch),$(AppVersionBuild)
+#define APP_VERSION_WSTR L"$(AppVersion)"
+#define APP_VERSION_FULL_WSTR L"$(AppVersion4)"
+#define APP_VERSION_V_WSTR L"v$(AppVersion)"
+
+#ifndef RC_INVOKED
+#if defined(_M_ARM64)
+#define APP_BUILD_ARCH_WSTR L"ARM64"
+#elif defined(_M_X64)
+#define APP_BUILD_ARCH_WSTR L"x64"
+#else
+#define APP_BUILD_ARCH_WSTR L"x86"
+#endif
+#ifdef _DEBUG
+#define APP_BUILD_CONFIG_WSTR L"Debug"
+#else
+#define APP_BUILD_CONFIG_WSTR L"Release"
+#endif
+#define APP_BUILD_LABEL_WSTR APP_BUILD_ARCH_WSTR L" " APP_BUILD_CONFIG_WSTR
+#endif
+</_VersionHeaderContent>
+    </PropertyGroup>
+    <WriteLinesToFile File="$(GeneratedVersionHeader)" Lines="$(_VersionHeaderContent)" Overwrite="true" WriteOnlyWhenDifferent="true" />
+    <PropertyGroup>
+      <_ManifestTemplate>$([System.IO.File]::ReadAllText('$(ProjectDir)resources\app.manifest'))</_ManifestTemplate>
+      <_ManifestContent>$(_ManifestTemplate.Replace('__APP_VERSION__', '$(AppVersion4)'))</_ManifestContent>
+    </PropertyGroup>
+    <WriteLinesToFile File="$(GeneratedManifestFile)" Lines="$(_ManifestContent)" Overwrite="true" WriteOnlyWhenDifferent="true" Encoding="UTF-8" />
+  </Target>
   <Target Name="CompileXamlFilesBeforeCl" BeforeTargets="ClCompile" DependsOnTargets="ResolveReferences;MarkupCompilePass1;MarkupCompilePass2" />
   <Target Name="EnsureGeneratedXamlExists" BeforeTargets="CopyGeneratedXaml">
     <Copy SourceFiles="@(ApplicationDefinition);@(Page)" DestinationFolder="$(IntermediateOutputPath)" SkipUnchangedFiles="true" />

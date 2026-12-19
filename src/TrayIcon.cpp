@@ -6,6 +6,7 @@
 #include "App.xaml.h"
 #include "resource.h"
 #include "DpiHelper.h"
+#include "version.h"
 #include <strsafe.h>
 #include <memory>
 #include <microsoft.ui.xaml.window.h>
@@ -468,7 +469,14 @@ void TrayIcon::OnLanguageChanged() {
                 optItem.Text(g_Loc.Get(L"Tray_Options", L"Options..."));
             }
             if (auto aboutItem = items.GetAt(2).try_as<winrt::Microsoft::UI::Xaml::Controls::MenuFlyoutItem>()) {
-                aboutItem.Text(g_Loc.Get(L"Tray_About", L"ClickBrightness v2.0.0"));
+                std::wstring tmpl = g_Loc.Get(L"Tray_About", L"ClickBrightness v%s");
+                if (tmpl.find(L"%s") != std::wstring::npos) {
+                    wchar_t buf[128];
+                    swprintf_s(buf, tmpl.c_str(), APP_VERSION_WSTR);
+                    aboutItem.Text(buf);
+                } else {
+                    aboutItem.Text(tmpl);
+                }
             }
             if (auto exitItem = items.GetAt(3).try_as<winrt::Microsoft::UI::Xaml::Controls::MenuFlyoutItem>()) {
                 exitItem.Text(g_Loc.Get(L"Tray_Exit", L"Exit"));
@@ -1213,9 +1221,18 @@ static void InitTrayMenu()
         // Separator
         s_trayMenuFlyout.Items().Append(winrt::Microsoft::UI::Xaml::Controls::MenuFlyoutSeparator());
 
-        // 2. ClickBrightness v1.0.9 (About info)
+        // 2. ClickBrightness version (About info)
         auto aboutItem = winrt::Microsoft::UI::Xaml::Controls::MenuFlyoutItem();
-        aboutItem.Text(g_Loc.Get(L"Tray_About", L"ClickBrightness v2.0.0"));
+        {
+            std::wstring tmpl = g_Loc.Get(L"Tray_About", L"ClickBrightness v%s");
+            if (tmpl.find(L"%s") != std::wstring::npos) {
+                wchar_t buf[128];
+                swprintf_s(buf, tmpl.c_str(), APP_VERSION_WSTR);
+                aboutItem.Text(buf);
+            } else {
+                aboutItem.Text(tmpl);
+            }
+        }
         aboutItem.Height(32.0);
         aboutItem.Padding({ 11.0, 4.0, 11.0, 5.0 });
         auto iconInfo = winrt::Microsoft::UI::Xaml::Controls::FontIcon();
@@ -1482,7 +1499,14 @@ void TrayIcon::ShowContextMenu(UINT uId) {
             }
             if (auto aboutItem = menuItems.GetAt(2).try_as<winrt::Microsoft::UI::Xaml::Controls::MenuFlyoutItem>())
             {
-                aboutItem.Text(g_Loc.Get(L"Tray_About", L"ClickBrightness v2.0.0"));
+                std::wstring tmpl = g_Loc.Get(L"Tray_About", L"ClickBrightness v%s");
+                if (tmpl.find(L"%s") != std::wstring::npos) {
+                    wchar_t buf[128];
+                    swprintf_s(buf, tmpl.c_str(), APP_VERSION_WSTR);
+                    aboutItem.Text(buf);
+                } else {
+                    aboutItem.Text(tmpl);
+                }
             }
             if (auto exitItem = menuItems.GetAt(3).try_as<winrt::Microsoft::UI::Xaml::Controls::MenuFlyoutItem>())
             {

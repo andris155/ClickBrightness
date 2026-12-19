@@ -1,11 +1,12 @@
 <?xml version="1.0" encoding="UTF-8" standalone="yes"?>
 <assembly xmlns="urn:schemas-microsoft-com:asm.v1" manifestVersion="1.0">
   <assemblyIdentity
-    version="2.0.0.0"
+    version="__APP_VERSION__"
     processorArchitecture="*"
     name="ClickBrightness"
     type="win32"
   />
+  <!-- assemblyIdentity version is injected from VERSION at build time -->
   <description>ClickBrightness</description>
 
   <compatibility xmlns="urn:schemas-microsoft-com:compatibility.v1">

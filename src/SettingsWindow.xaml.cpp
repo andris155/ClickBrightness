@@ -13,6 +13,7 @@
 #include "Settings.h"
 #include "HotkeyManager.h"
 #include "MonitorManager.h"
+#include "version.h"
 #include "TrayIcon.h"
 #include "OverlayWindow.h"
 #include "FlyoutWindow.h"
@@ -4773,7 +4774,16 @@ namespace winrt::ClickBrightness::implementation
         AboutHeaderTitle().Text(g_Loc.Get(L"About_Title", L"About ClickBrightness"));
         AboutHeaderSubtitle().Text(g_Loc.Get(L"About_Subtitle", L"Lightweight, modern Windows 11 DDC/CI monitor brightness utility"));
         AboutAppNameText().Text(g_Loc.Get(L"About_AppInfo", L"ClickBrightness"));
-        AboutVersionText().Text(g_Loc.Get(L"About_Version", L"Version 2.0.0 (x64 Release)"));
+        {
+            std::wstring verTmpl = g_Loc.Get(L"About_Version", L"Version %s (%s)");
+            if (verTmpl.find(L"%s") != std::wstring::npos) {
+                wchar_t verBuf[128];
+                swprintf_s(verBuf, verTmpl.c_str(), APP_VERSION_WSTR, APP_BUILD_LABEL_WSTR);
+                AboutVersionText().Text(verBuf);
+            } else {
+                AboutVersionText().Text(verTmpl);
+            }
+        }
         AboutAppTypeText().Text(g_Loc.Get(L"About_AppType", L"Native WinUI 3 Desktop Application"));
         AboutCopyrightText().Text(g_Loc.Get(L"About_Copyright", L"Copyright (C) 2026 andris155"));
         AboutDescTitleText().Text(g_Loc.Get(L"About_DescTitle", L"Description"));

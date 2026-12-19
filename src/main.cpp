@@ -4,6 +4,7 @@
 #include "CliParser.h"
 #include "MonitorManager.h"
 #include "Settings.h"
+#include "version.h"
 #include <winrt/Microsoft.Windows.AppLifecycle.h>
 
 #pragma comment(lib, "dwmapi.lib")
@@ -61,7 +62,7 @@ int WINAPI wWinMain(_In_ HINSTANCE hInstance, _In_opt_ HINSTANCE hPrevInstance, 
     bool usedAppInstance = false;
     try
     {
-        auto mainInstance = winrt::Microsoft::Windows::AppLifecycle::AppInstance::FindOrRegisterForKey(L"ClickBrightness_v2.0.0_SingleInstance");
+        auto mainInstance = winrt::Microsoft::Windows::AppLifecycle::AppInstance::FindOrRegisterForKey(L"ClickBrightness_" APP_VERSION_V_WSTR L"_SingleInstance");
         usedAppInstance = true;
         if (!mainInstance.IsCurrent())
         {
@@ -70,7 +71,7 @@ int WINAPI wWinMain(_In_ HINSTANCE hInstance, _In_opt_ HINSTANCE hPrevInstance, 
     }
     catch (...)
     {
-        hMutex = CreateMutexW(NULL, TRUE, L"ClickBrightness_v2.0.0_SingleInstance_Mutex");
+        hMutex = CreateMutexW(NULL, TRUE, L"ClickBrightness_" APP_VERSION_V_WSTR L"_SingleInstance_Mutex");
         alreadyRunning = (GetLastError() == ERROR_ALREADY_EXISTS);
     }
 

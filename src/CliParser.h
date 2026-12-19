@@ -7,6 +7,7 @@
 #include <cwctype>
 #include "MonitorManager.h"
 #include "Settings.h"
+#include "version.h"
 
 enum class CliAction {
     None,
@@ -79,7 +80,7 @@ inline void PrintToConsole(const std::wstring& text)
 
 inline std::wstring GetHelpText()
 {
-    return L"\r\nClickBrightness v2.0.0 - Hardware DDC/CI Monitor Brightness Control\r\n\r\n"
+    return L"\r\nClickBrightness " APP_VERSION_V_WSTR L" - Hardware DDC/CI Monitor Brightness Control\r\n\r\n"
            L"Usage:\r\n"
            L"  ClickBrightness.exe [command] [options]\r\n\r\n"
            L"Commands:\r\n"

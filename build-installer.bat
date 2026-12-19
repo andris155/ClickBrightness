@@ -47,13 +47,19 @@ exit /b 0
 
 :done_args
 
-:: Read version (major.minor.patch) from installer\Package.wxs
-for /f "usebackq tokens=2 delims==" %%v in (`findstr "Version=" "%~dp0installer\Package.wxs"`) do (
-    if "!VERSION!"=="" (
-        for /f "tokens=1-3 delims=." %%a in ("%%~v") do set "VERSION=%%a.%%b.%%c"
-    )
+:: Read version (major.minor.patch) from VERSION file
+if not exist "%~dp0VERSION" (
+    echo [ERROR] VERSION file not found at "%~dp0VERSION".
+    if "%NO_PAUSE%"=="0" pause
+    exit /b 1
 )
-if "%VERSION%"=="" set "VERSION=2.0.1"
+set /p VERSION=<"%~dp0VERSION"
+for /f "tokens=1" %%v in ("%VERSION%") do set "VERSION=%%v"
+if "%VERSION%"=="" (
+    echo [ERROR] VERSION file is empty.
+    if "%NO_PAUSE%"=="0" pause
+    exit /b 1
+)
 
 :: Check if WiX is installed
 where wix >nul 2>&1
@@ -131,6 +137,7 @@ wix build "%~dp0installer\Package.wxs" ^
     -ext WixToolset.Util.wixext ^
     -d ProjectDir="%~dp0." ^
     -d SourceDir="%SOURCE_DIR%" ^
+    -d Version="%VERSION%" ^
     -o "%OUTPUT_MSI%"
 
 if %ERRORLEVEL% equ 0 (
