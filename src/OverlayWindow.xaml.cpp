@@ -302,9 +302,7 @@ namespace winrt::ClickBrightness::implementation
         if (!m_isVisible)
         {
             HMONITOR hMon = MonitorFromPoint({ 0, 0 }, MONITOR_DEFAULTTOPRIMARY);
-            UINT dpi = DpiHelper::GetDpiForMonitor(hMon);
-            if (dpi == 0) dpi = GetDpiForWindow(m_hwnd);
-            if (dpi == 0) dpi = 96;
+            UINT dpi = GetCurrentDpi(hMon);
             int width = DpiHelper::Scale(m_osdWidthDip, dpi);
             int height = DpiHelper::Scale(m_osdHeightDip, dpi);
             m_lastW = width;
@@ -504,20 +502,16 @@ namespace winrt::ClickBrightness::implementation
 
         POINT ptOrigin = { 0, 0 };
         HMONITOR hMon = MonitorFromPoint(ptOrigin, MONITOR_DEFAULTTOPRIMARY);
-        MONITORINFO mi = { sizeof(mi) };
-        GetMonitorInfoW(hMon, &mi);
+        auto workArea = Microsoft::UI::Windowing::DisplayArea::Primary().WorkArea();
 
-        UINT dpi = DpiHelper::GetDpiForMonitor(hMon);
-        if (dpi == 0) dpi = GetDpiForWindow(m_hwnd);
-        if (dpi == 0) dpi = 96;
+        UINT dpi = GetCurrentDpi(hMon);
         int width = DpiHelper::Scale(m_osdWidthDip, dpi);
         int height = DpiHelper::Scale(m_osdHeightDip, dpi);
         int marginBottom = DpiHelper::Scale(16, dpi);
         m_slideOffset = height + marginBottom;
 
-        int workW = mi.rcWork.right - mi.rcWork.left;
-        int targetX = mi.rcWork.left + (workW - width) / 2;
-        int targetY = mi.rcWork.bottom - height - marginBottom;
+        int targetX = workArea.X + (workArea.Width - width) / 2;
+        int targetY = workArea.Y + workArea.Height - height - marginBottom;
 
         // Place right behind the primary taskbar in topmost Z-order so it emerges from under it
         HWND hInsertAfter = HWND_TOPMOST;
@@ -884,8 +878,15 @@ namespace winrt::ClickBrightness::implementation
         if (newY != m_currentY)
         {
             m_currentY = newY;
-            SetWindowPos(m_hwnd, NULL, m_lastX, m_currentY, 0, 0,
-                SWP_NOSIZE | SWP_NOZORDER | SWP_NOACTIVATE | SWP_NOSENDCHANGING | SWP_NOCOPYBITS | SWP_DEFERERASE);
+            if (m_appWindow)
+            {
+                m_appWindow.Move({ m_lastX, m_currentY });
+            }
+            else
+            {
+                SetWindowPos(m_hwnd, NULL, m_lastX, m_currentY, 0, 0,
+                    SWP_NOSIZE | SWP_NOZORDER | SWP_NOACTIVATE | SWP_NOSENDCHANGING | SWP_NOCOPYBITS | SWP_DEFERERASE);
+            }
         }
 
         if (t >= 1.0)
@@ -900,6 +901,29 @@ namespace winrt::ClickBrightness::implementation
                 m_animState = AnimState::None;
             }
         }
+    }
+
+    UINT OverlayWindow::GetCurrentDpi(HMONITOR hMon)
+    {
+        if (hMon)
+        {
+            UINT monDpi = DpiHelper::GetDpiForMonitor(hMon);
+            if (monDpi != 0) return monDpi;
+        }
+        try
+        {
+            if (auto root = RootGrid().XamlRoot())
+            {
+                double scale = root.RasterizationScale();
+                if (scale > 0.0)
+                {
+                    return static_cast<UINT>(scale * 96.0 + 0.5);
+                }
+            }
+        }
+        catch (...) {}
+        UINT dpi = m_hwnd ? GetDpiForWindow(m_hwnd) : 96;
+        return (dpi == 0) ? 96 : dpi;
     }
 
     void OverlayWindow::EnsureTimersInitialized()
@@ -1021,10 +1045,17 @@ namespace winrt::ClickBrightness::implementation
         if (m_debounceTimer) m_debounceTimer.Stop();
         HWND h = m_hwnd;
         m_hwnd = NULL;
+        if (m_appWindow)
+        {
+            try { m_appWindow.Hide(); } catch (...) {}
+        }
+        else if (h)
+        {
+            ::ShowWindow(h, SW_HIDE);
+        }
         if (h)
         {
             RemoveWindowSubclass(h, SubclassProc, 2);
-            ::ShowWindow(h, SW_HIDE);
         }
         DetachBackdrop();
         m_backdropConfig = nullptr;

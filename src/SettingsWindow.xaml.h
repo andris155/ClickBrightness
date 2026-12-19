@@ -53,6 +53,7 @@ namespace winrt::ClickBrightness::implementation
         void ExitSearchResults();
         void EnsureTimersInitialized();
         void UpdateScheduleTimelineTimer();
+        UINT GetCurrentDpi();
 
         void EnsureTrayTabLoaded();
         void EnsureAboutTabLoaded();

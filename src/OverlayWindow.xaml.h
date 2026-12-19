@@ -50,6 +50,7 @@ namespace winrt::ClickBrightness::implementation
         void ScheduleHideTimer(int timeoutMs);
         void ScheduleUncloakTimer();
         void ScheduleDebounceTimer(int delayMs);
+        UINT GetCurrentDpi(HMONITOR hMon);
         static LRESULT CALLBACK SubclassProc(HWND hWnd, UINT uMsg, WPARAM wParam, LPARAM lParam, UINT_PTR uIdSubclass, DWORD_PTR dwRefData);
 
         HWND m_hwnd{ nullptr };

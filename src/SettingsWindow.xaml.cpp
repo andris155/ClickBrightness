@@ -260,6 +260,7 @@ namespace winrt::ClickBrightness::implementation
     {
         StopCapture(false);
         if (m_saveDebounceTimer) m_saveDebounceTimer.Stop();
+        FlushPendingSave();
         if (m_scheduleTimelineTimer) m_scheduleTimelineTimer.Stop();
         if (m_hwnd)
         {
@@ -371,14 +372,13 @@ namespace winrt::ClickBrightness::implementation
                 }
 
                 // Set size and center on screen
-                UINT dpi = GetDpiForWindow(m_hwnd);
-                if (dpi == 0) dpi = 96;
+                UINT dpi = GetCurrentDpi();
 
-                HMONITOR hMon = MonitorFromWindow(m_hwnd, MONITOR_DEFAULTTONEAREST);
-                MONITORINFO mi = { sizeof(mi) };
-                GetMonitorInfoW(hMon, &mi);
-                int screenW = mi.rcWork.right - mi.rcWork.left;
-                int screenH = mi.rcWork.bottom - mi.rcWork.top;
+                auto displayArea = Microsoft::UI::Windowing::DisplayArea::GetFromWindowId(
+                    windowId, Microsoft::UI::Windowing::DisplayAreaFallback::Nearest);
+                auto workArea = displayArea.WorkArea();
+                int screenW = workArea.Width;
+                int screenH = workArea.Height;
 
                 int minW = MulDiv(640, dpi, 96);
                 int minH = MulDiv(500, dpi, 96);
@@ -387,22 +387,22 @@ namespace winrt::ClickBrightness::implementation
                     g_Settings.settingsWindowWidth >= minW &&
                     g_Settings.settingsWindowHeight >= minH)
                 {
-                    RECT savedRc = {
+                    winrt::Windows::Graphics::RectInt32 savedRc = {
                         g_Settings.settingsWindowX,
                         g_Settings.settingsWindowY,
-                        g_Settings.settingsWindowX + g_Settings.settingsWindowWidth,
-                        g_Settings.settingsWindowY + g_Settings.settingsWindowHeight
+                        g_Settings.settingsWindowWidth,
+                        g_Settings.settingsWindowHeight
                     };
-                    HMONITOR hSavedMon = MonitorFromRect(&savedRc, MONITOR_DEFAULTTONEAREST);
-                    MONITORINFO savedMi = { sizeof(savedMi) };
-                    GetMonitorInfoW(hSavedMon, &savedMi);
-                    int monW = savedMi.rcWork.right - savedMi.rcWork.left;
-                    int monH = savedMi.rcWork.bottom - savedMi.rcWork.top;
+                    auto savedArea = Microsoft::UI::Windowing::DisplayArea::GetFromRect(
+                        savedRc, Microsoft::UI::Windowing::DisplayAreaFallback::Nearest);
+                    auto savedWork = savedArea.WorkArea();
+                    int monW = savedWork.Width;
+                    int monH = savedWork.Height;
 
                     int width = (std::clamp)(g_Settings.settingsWindowWidth, minW, (std::max)(minW, monW));
                     int height = (std::clamp)(g_Settings.settingsWindowHeight, minH, (std::max)(minH, monH));
-                    int x = (std::clamp)(g_Settings.settingsWindowX, static_cast<int>(savedMi.rcWork.left), (std::max)(static_cast<int>(savedMi.rcWork.left), static_cast<int>(savedMi.rcWork.right) - width));
-                    int y = (std::clamp)(g_Settings.settingsWindowY, static_cast<int>(savedMi.rcWork.top), (std::max)(static_cast<int>(savedMi.rcWork.top), static_cast<int>(savedMi.rcWork.bottom) - height));
+                    int x = (std::clamp)(g_Settings.settingsWindowX, savedWork.X, (std::max)(savedWork.X, savedWork.X + savedWork.Width - width));
+                    int y = (std::clamp)(g_Settings.settingsWindowY, savedWork.Y, (std::max)(savedWork.Y, savedWork.Y + savedWork.Height - height));
 
                     m_appWindow.MoveAndResize({ x, y, width, height });
                     if (g_Settings.settingsWindowMaximized)
@@ -426,8 +426,8 @@ namespace winrt::ClickBrightness::implementation
                         height = screenH - DpiHelper::Scale(50, dpi);
                     }
 
-                    int x = mi.rcWork.left + (screenW - width) / 2;
-                    int y = mi.rcWork.top + (screenH - height) / 2;
+                    int x = workArea.X + (screenW - width) / 2;
+                    int y = workArea.Y + (screenH - height) / 2;
 
                     m_appWindow.MoveAndResize({ x, y, width, height });
                 }
@@ -474,8 +474,10 @@ namespace winrt::ClickBrightness::implementation
                 {
                     m_isClosing = true;
                     StopCapture(false);
-                    if (g_Settings.settingsWindowHasPlacement)
+                    if (m_saveDebounceTimer) m_saveDebounceTimer.Stop();
+                    if (m_pendingSave || g_Settings.settingsWindowHasPlacement)
                     {
+                        m_pendingSave = false;
                         g_Settings.Save();
                     }
 
@@ -692,6 +694,24 @@ namespace winrt::ClickBrightness::implementation
         UpdateScheduleTimeline();
     }
 
+    UINT SettingsWindow::GetCurrentDpi()
+    {
+        try
+        {
+            if (auto root = RootGrid().XamlRoot())
+            {
+                double scale = root.RasterizationScale();
+                if (scale > 0.0)
+                {
+                    return static_cast<UINT>(scale * 96.0 + 0.5);
+                }
+            }
+        }
+        catch (...) {}
+        UINT dpi = m_hwnd ? GetDpiForWindow(m_hwnd) : 96;
+        return (dpi == 0) ? 96 : dpi;
+    }
+
     void SettingsWindow::EnsureTimersInitialized()
     {
         auto dq = this->DispatcherQueue();
@@ -851,17 +871,7 @@ namespace winrt::ClickBrightness::implementation
             }
             if (hTitleIcon)
             {
-                UINT dpi = 96;
-                if (auto root = RootGrid().XamlRoot())
-                {
-                    double scale = root.RasterizationScale();
-                    if (scale > 0.0) dpi = static_cast<UINT>(scale * 96.0 + 0.5);
-                }
-                else if (m_hwnd)
-                {
-                    dpi = GetDpiForWindow(m_hwnd);
-                }
-                if (dpi == 0) dpi = 96;
+                UINT dpi = GetCurrentDpi();
                 int smIconSize = ::GetSystemMetricsForDpi(SM_CXSMICON, dpi);
                 if (smIconSize <= 0) smIconSize = 16;
                 auto wbTitle = HIconToWriteableBitmap(hTitleIcon, smIconSize, smIconSize);
@@ -3655,7 +3665,11 @@ namespace winrt::ClickBrightness::implementation
         ApplyTheme();
         PopulateMonitorsInfo();
 
-        if (m_hwnd && IsIconic(m_hwnd))
+        if (m_windowPresenter && m_windowPresenter.State() == Microsoft::UI::Windowing::OverlappedPresenterState::Minimized)
+        {
+            m_windowPresenter.Restore();
+        }
+        else if (m_hwnd && IsIconic(m_hwnd))
         {
             ::ShowWindow(m_hwnd, SW_RESTORE);
         }
@@ -3669,9 +3683,13 @@ namespace winrt::ClickBrightness::implementation
     void SettingsWindow::HideWindow()
     {
         StopCapture(false);
-        if (m_saveDebounceTimer) m_saveDebounceTimer.Stop();
+        FlushPendingSave();
         if (m_scheduleTimelineTimer) m_scheduleTimelineTimer.Stop();
-        if (m_hwnd)
+        if (m_appWindow)
+        {
+            m_appWindow.Hide();
+        }
+        else if (m_hwnd)
         {
             ::ShowWindow(m_hwnd, SW_HIDE);
         }
