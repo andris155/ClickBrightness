@@ -443,7 +443,7 @@
   "Update_ModeInstaller": "MSI Installer",
   "Update_ModePortable": "Portable ZIP",
   "Update_TrayTitle": "ClickBrightness update available",
-  "Update_TrayMessage": "Version v%s is available on GitHub Releases. Click to open About.",
+  "Update_TrayMessage": "Version v%s is available on GitHub Releases."
 
   "Common_On": "On",
   "Common_Off": "Off",

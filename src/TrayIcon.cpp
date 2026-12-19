@@ -1711,7 +1711,7 @@ void TrayIcon::ShowBalloonNotification(const std::wstring& title, const std::wst
     nid.hWnd = m_hOwnerWnd;
     nid.uID = m_uId;
     nid.uFlags = NIF_INFO;
-    nid.dwInfoFlags = NIIF_INFO;
+    nid.dwInfoFlags = NIIF_NONE;
     StringCchCopyW(nid.szInfoTitle, ARRAYSIZE(nid.szInfoTitle), title.c_str());
     StringCchCopyW(nid.szInfo, ARRAYSIZE(nid.szInfo), message.c_str());
     Shell_NotifyIconW(NIM_MODIFY, &nid);
