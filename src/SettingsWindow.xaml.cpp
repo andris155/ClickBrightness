@@ -534,6 +534,13 @@ namespace winrt::ClickBrightness::implementation
                         ExitSearchResults();
                         e.Handled(true);
                     }
+                    else if (m_currentMonitorsSubpage == L"Schedule_Location" && !m_scheduleLocationReturnSubpage.empty())
+                    {
+                        std::wstring backTarget = std::move(m_scheduleLocationReturnSubpage);
+                        m_scheduleLocationReturnSubpage.clear();
+                        OpenMonitorsSubpage(backTarget);
+                        e.Handled(true);
+                    }
                     else if (m_currentMonitorsSubpage.rfind(L"Schedule_", 0) == 0)
                     {
                         OpenMonitorsSubpage(L"Schedule");
@@ -1417,6 +1424,22 @@ namespace winrt::ClickBrightness::implementation
         });
         ScheduleLocationSubcard().Click([this](auto&&, auto&&)
         {
+            m_scheduleLocationReturnSubpage.clear();
+            OpenMonitorsSubpage(L"Schedule_Location");
+        });
+        ScheduleTimeLocationShortcutCard().Click([this](auto&&, auto&&)
+        {
+            m_scheduleLocationReturnSubpage = L"Schedule_Time";
+            OpenMonitorsSubpage(L"Schedule_Location");
+        });
+        ScheduleBatteryLocationShortcutCard().Click([this](auto&&, auto&&)
+        {
+            m_scheduleLocationReturnSubpage = L"Schedule_Battery";
+            OpenMonitorsSubpage(L"Schedule_Location");
+        });
+        ScheduleEnergySaverLocationShortcutCard().Click([this](auto&&, auto&&)
+        {
+            m_scheduleLocationReturnSubpage = L"Schedule_EnergySaver";
             OpenMonitorsSubpage(L"Schedule_Location");
         });
         NavView().DisplayModeChanged([this](winrt::Microsoft::UI::Xaml::Controls::NavigationView const& sender, auto&&)
@@ -1459,6 +1482,12 @@ namespace winrt::ClickBrightness::implementation
         AppTitleBar().BackRequested([this](auto&&, auto&&)
         {
             if (m_isShowingSearchResults) ExitSearchResults();
+            else if (m_currentMonitorsSubpage == L"Schedule_Location" && !m_scheduleLocationReturnSubpage.empty())
+            {
+                std::wstring backTarget = std::move(m_scheduleLocationReturnSubpage);
+                m_scheduleLocationReturnSubpage.clear();
+                OpenMonitorsSubpage(backTarget);
+            }
             else if (m_currentMonitorsSubpage.rfind(L"Schedule_", 0) == 0) OpenMonitorsSubpage(L"Schedule");
             else if (!m_currentMonitorsSubpage.empty()) OpenMonitorsSubpage(L"");
             else if (!m_currentTimingsSubpage.empty()) OpenTimingsSubpage(L"");
@@ -4284,6 +4313,12 @@ namespace winrt::ClickBrightness::implementation
         ScheduleEnergySaverSubcardDescText().Text(g_Loc.Get(L"Desc_ScheduleEnergySaverSubcard", L"Change brightness when Energy Saver is active and restore when disabled"));
         ScheduleLocationSubcardTitleText().Text(g_Loc.Get(L"ScheduleLocationSubcard_Title", L"Solar & Location"));
         ScheduleLocationSubcardDescText().Text(g_Loc.Get(L"Desc_ScheduleLocationSubcard", L"Sunrise/sunset times, coordinates, and solar offsets"));
+        ScheduleTimeLocationShortcutTitleText().Text(g_Loc.Get(L"ScheduleLocationSubcard_Title", L"Solar & Location"));
+        ScheduleTimeLocationShortcutDescText().Text(g_Loc.Get(L"Desc_ScheduleLocationSubcard", L"Sunrise/sunset times, coordinates, and solar offsets"));
+        ScheduleBatteryLocationShortcutTitleText().Text(g_Loc.Get(L"ScheduleLocationSubcard_Title", L"Solar & Location"));
+        ScheduleBatteryLocationShortcutDescText().Text(g_Loc.Get(L"Desc_ScheduleLocationSubcard", L"Sunrise/sunset times, coordinates, and solar offsets"));
+        ScheduleEnergySaverLocationShortcutTitleText().Text(g_Loc.Get(L"ScheduleLocationSubcard_Title", L"Solar & Location"));
+        ScheduleEnergySaverLocationShortcutDescText().Text(g_Loc.Get(L"Desc_ScheduleLocationSubcard", L"Sunrise/sunset times, coordinates, and solar offsets"));
         ScheduleBatteryTitleText().Text(g_Loc.Get(L"Opt_ScheduleBattery", L"Change brightness on battery"));
         ScheduleBatteryDescText().Text(g_Loc.Get(L"Desc_ScheduleBattery", L"Automatically switch to a target brightness when running on battery power (DC)"));
         ScheduleBatteryShowOsdTitleText().Text(g_Loc.Get(L"Opt_ScheduleBatteryShowOsd", L"Show OSD On Battery Switch"));
@@ -5363,10 +5398,13 @@ namespace winrt::ClickBrightness::implementation
                 ? winrt::Microsoft::UI::Xaml::Visibility::Visible
                 : winrt::Microsoft::UI::Xaml::Visibility::Collapsed);
         }
-        bool showSunCard = isSun ||
-            (g_Settings.scheduleBatteryEnabled && g_Settings.scheduleBatteryRestoreMode == 2) ||
-            (g_Settings.scheduleEnergySaverEnabled && g_Settings.scheduleEnergySaverRestoreMode == 2);
+        bool batterySun = (g_Settings.scheduleBatteryEnabled && g_Settings.scheduleBatteryRestoreMode == 2);
+        bool energySaverSun = (g_Settings.scheduleEnergySaverEnabled && g_Settings.scheduleEnergySaverRestoreMode == 2);
+        bool showSunCard = isSun || batterySun || energySaverSun;
         ScheduleLocationSubcard().Visibility(showSunCard ? winrt::Microsoft::UI::Xaml::Visibility::Visible : winrt::Microsoft::UI::Xaml::Visibility::Collapsed);
+        ScheduleTimeLocationShortcutCard().Visibility(isSun ? winrt::Microsoft::UI::Xaml::Visibility::Visible : winrt::Microsoft::UI::Xaml::Visibility::Collapsed);
+        ScheduleBatteryLocationShortcutCard().Visibility(batterySun ? winrt::Microsoft::UI::Xaml::Visibility::Visible : winrt::Microsoft::UI::Xaml::Visibility::Collapsed);
+        ScheduleEnergySaverLocationShortcutCard().Visibility(energySaverSun ? winrt::Microsoft::UI::Xaml::Visibility::Visible : winrt::Microsoft::UI::Xaml::Visibility::Collapsed);
         ScheduleLocationStatusCard().Visibility(isLocService ? winrt::Microsoft::UI::Xaml::Visibility::Visible : winrt::Microsoft::UI::Xaml::Visibility::Collapsed);
         ScheduleLatCard().Visibility(!isLocService ? winrt::Microsoft::UI::Xaml::Visibility::Visible : winrt::Microsoft::UI::Xaml::Visibility::Collapsed);
         ScheduleLonCard().Visibility(!isLocService ? winrt::Microsoft::UI::Xaml::Visibility::Visible : winrt::Microsoft::UI::Xaml::Visibility::Collapsed);

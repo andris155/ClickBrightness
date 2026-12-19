@@ -1946,6 +1946,27 @@
                                     </Grid>
                                 </Border>
 
+                                <!-- Shortcut to Solar & Location -->
+                                <Button x:Name="ScheduleTimeLocationShortcutCard" Visibility="Collapsed"
+                                        HorizontalAlignment="Stretch" HorizontalContentAlignment="Stretch"
+                                        Background="{ThemeResource CardBackgroundFillColorDefaultBrush}"
+                                        BorderBrush="{ThemeResource CardStrokeColorDefaultBrush}"
+                                        BorderThickness="1" CornerRadius="4" Padding="16,12,16,12" Margin="0,0,0,4">
+                                    <Grid>
+                                        <Grid.ColumnDefinitions>
+                                            <ColumnDefinition Width="Auto"/>
+                                            <ColumnDefinition Width="*"/>
+                                            <ColumnDefinition Width="Auto"/>
+                                        </Grid.ColumnDefinitions>
+                                        <FontIcon Glyph="&#xE707;" FontSize="16" Width="20" Height="20" Margin="0,0,16,0" VerticalAlignment="Center" Foreground="{ThemeResource TextFillColorSecondaryBrush}"/>
+                                        <StackPanel Grid.Column="1" VerticalAlignment="Center" Margin="0,0,16,0">
+                                            <TextBlock x:Name="ScheduleTimeLocationShortcutTitleText" Text="Solar &amp; Location" FontSize="14" FontWeight="Normal"/>
+                                            <TextBlock x:Name="ScheduleTimeLocationShortcutDescText" Text="Sunrise/sunset times, coordinates, and solar offsets" FontSize="12" Foreground="{ThemeResource TextFillColorSecondaryBrush}" TextWrapping="Wrap"/>
+                                        </StackPanel>
+                                        <FontIcon Grid.Column="2" Glyph="&#xE76C;" FontSize="12" VerticalAlignment="Center" Foreground="{ThemeResource TextFillColorSecondaryBrush}"/>
+                                    </Grid>
+                                </Button>
+
                                 <!-- Show OSD On Scheduled Switch -->
                                 <Border x:Name="ScheduleShowOsdCard" Visibility="Collapsed"
                                         Background="{ThemeResource CardBackgroundFillColorDefaultBrush}"
@@ -2492,6 +2513,27 @@
                                         </Grid>
                                     </Border>
 
+                                    <!-- Shortcut to Solar & Location -->
+                                    <Button x:Name="ScheduleBatteryLocationShortcutCard" Visibility="Collapsed"
+                                            HorizontalAlignment="Stretch" HorizontalContentAlignment="Stretch"
+                                            Background="{ThemeResource CardBackgroundFillColorDefaultBrush}"
+                                            BorderBrush="{ThemeResource CardStrokeColorDefaultBrush}"
+                                            BorderThickness="1" CornerRadius="4" Padding="16,12,16,12" Margin="0,0,0,4">
+                                        <Grid>
+                                            <Grid.ColumnDefinitions>
+                                                <ColumnDefinition Width="Auto"/>
+                                                <ColumnDefinition Width="*"/>
+                                                <ColumnDefinition Width="Auto"/>
+                                            </Grid.ColumnDefinitions>
+                                            <FontIcon Glyph="&#xE707;" FontSize="16" Width="20" Height="20" Margin="0,0,16,0" VerticalAlignment="Center" Foreground="{ThemeResource TextFillColorSecondaryBrush}"/>
+                                            <StackPanel Grid.Column="1" VerticalAlignment="Center" Margin="0,0,16,0">
+                                                <TextBlock x:Name="ScheduleBatteryLocationShortcutTitleText" Text="Solar &amp; Location" FontSize="14" FontWeight="Normal"/>
+                                                <TextBlock x:Name="ScheduleBatteryLocationShortcutDescText" Text="Sunrise/sunset times, coordinates, and solar offsets" FontSize="12" Foreground="{ThemeResource TextFillColorSecondaryBrush}" TextWrapping="Wrap"/>
+                                            </StackPanel>
+                                            <FontIcon Grid.Column="2" Glyph="&#xE76C;" FontSize="12" VerticalAlignment="Center" Foreground="{ThemeResource TextFillColorSecondaryBrush}"/>
+                                        </Grid>
+                                    </Button>
+
                                     <!-- Custom AC Restore Brightness (%) -->
                                     <Border x:Name="ScheduleBatteryRestoreBrightnessCard" Visibility="Collapsed"
                                             Background="{ThemeResource CardBackgroundFillColorDefaultBrush}"
@@ -2678,6 +2720,27 @@
                                             </ComboBox>
                                         </Grid>
                                     </Border>
+
+                                    <!-- Shortcut to Solar & Location -->
+                                    <Button x:Name="ScheduleEnergySaverLocationShortcutCard" Visibility="Collapsed"
+                                            HorizontalAlignment="Stretch" HorizontalContentAlignment="Stretch"
+                                            Background="{ThemeResource CardBackgroundFillColorDefaultBrush}"
+                                            BorderBrush="{ThemeResource CardStrokeColorDefaultBrush}"
+                                            BorderThickness="1" CornerRadius="4" Padding="16,12,16,12" Margin="0,0,0,4">
+                                        <Grid>
+                                            <Grid.ColumnDefinitions>
+                                                <ColumnDefinition Width="Auto"/>
+                                                <ColumnDefinition Width="*"/>
+                                                <ColumnDefinition Width="Auto"/>
+                                            </Grid.ColumnDefinitions>
+                                            <FontIcon Glyph="&#xE707;" FontSize="16" Width="20" Height="20" Margin="0,0,16,0" VerticalAlignment="Center" Foreground="{ThemeResource TextFillColorSecondaryBrush}"/>
+                                            <StackPanel Grid.Column="1" VerticalAlignment="Center" Margin="0,0,16,0">
+                                                <TextBlock x:Name="ScheduleEnergySaverLocationShortcutTitleText" Text="Solar &amp; Location" FontSize="14" FontWeight="Normal"/>
+                                                <TextBlock x:Name="ScheduleEnergySaverLocationShortcutDescText" Text="Sunrise/sunset times, coordinates, and solar offsets" FontSize="12" Foreground="{ThemeResource TextFillColorSecondaryBrush}" TextWrapping="Wrap"/>
+                                            </StackPanel>
+                                            <FontIcon Grid.Column="2" Glyph="&#xE76C;" FontSize="12" VerticalAlignment="Center" Foreground="{ThemeResource TextFillColorSecondaryBrush}"/>
+                                        </Grid>
+                                    </Button>
 
                                     <!-- Custom Restore Brightness (%) -->
                                     <Border x:Name="ScheduleEnergySaverRestoreBrightnessCard" Visibility="Collapsed"

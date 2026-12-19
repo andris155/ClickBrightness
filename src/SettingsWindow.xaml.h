@@ -93,6 +93,7 @@ namespace winrt::ClickBrightness::implementation
         std::wstring m_selectedConfigMonitorId;
         std::wstring m_pendingMainMonitorId;
         std::wstring m_currentMonitorsSubpage;
+        std::wstring m_scheduleLocationReturnSubpage;
         std::wstring m_currentTimingsSubpage;
         std::wstring m_lastNavTag{ L"General" };
         std::wstring m_lastSearchQuery;
