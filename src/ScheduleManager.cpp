@@ -158,8 +158,6 @@ void Init(HWND hWnd) {
             } catch (...) {
             }
         }
-    } else if (s_hWnd) {
-        SetTimer(s_hWnd, IDT_SCHEDULE_TICK, 15000, NULL);
     }
     Refresh();
     CheckPowerRules(false, true);
@@ -186,11 +184,7 @@ void Uninit() {
         s_exactTimer.Stop();
         s_exactTimer = nullptr;
     }
-    if (s_hWnd) {
-        KillTimer(s_hWnd, IDT_SCHEDULE_TICK);
-        KillTimer(s_hWnd, IDT_SCHEDULE_EXACT);
-        s_hWnd = NULL;
-    }
+    s_hWnd = NULL;
     s_initialMonitorsEvaluated = false;
     s_lastEvaluatedStates.clear();
     s_powerStates.clear();
@@ -382,8 +376,6 @@ static void ScheduleExactNextSecondIfImminent(const MonitorControlConfig& cfg, c
             s_exactTimer.Stop();
             s_exactTimer.Interval(std::chrono::milliseconds(ms));
             s_exactTimer.Start();
-        } else if (s_hWnd) {
-            SetTimer(s_hWnd, IDT_SCHEDULE_EXACT, ms, NULL);
         }
     }
 }

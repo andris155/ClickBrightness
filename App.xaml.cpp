@@ -1,6 +1,8 @@
 #include "pch.h"
 #include "App.xaml.h"
 #include <winrt/Microsoft.UI.Dispatching.h>
+#include <winrt/Microsoft.Windows.System.Power.h>
+#include <chrono>
 #if __has_include("App.g.cpp")
 #include "App.g.cpp"
 #endif
@@ -37,6 +39,16 @@
 static winrt::Windows::UI::ViewManagement::UISettings s_uiSettings{ nullptr };
 static winrt::event_token s_uiColorChangedToken{};
 static bool s_uiColorChangedSubscribed = false;
+static winrt::event_token s_displayStatusToken{};
+static winrt::event_token s_suspendStatusToken{};
+static bool s_powerManagerSubscribed = false;
+static winrt::Microsoft::UI::Dispatching::DispatcherQueueTimer s_gpuResetTimer{ nullptr };
+static winrt::Microsoft::UI::Dispatching::DispatcherQueueTimer s_monitorRetryTimer{ nullptr };
+static winrt::Microsoft::UI::Dispatching::DispatcherQueueTimer s_wakeResyncTimer{ nullptr };
+static winrt::Microsoft::UI::Dispatching::DispatcherQueueTimer s_powerStatusResyncTimer{ nullptr };
+static winrt::Microsoft::UI::Dispatching::DispatcherQueueTimer s_powerRuleDelayTimer{ nullptr };
+static winrt::Microsoft::UI::Dispatching::DispatcherQueueTimer s_powerStatePollTimer{ nullptr };
+static winrt::Microsoft::UI::Dispatching::DispatcherQueueTimer s_presetToggleReleaseTimer{ nullptr };
 #include <thread>
 #include <atomic>
 
@@ -46,14 +58,6 @@ static const wchar_t* MAIN_WND_CLASS = L"ClickBrightness_MessageWndClass";
 static HWND g_hMainWnd = NULL;
 static UINT g_uTaskbarRestartMsg = 0;
 static int g_monitorRetryCount = 0;
-static HPOWERNOTIFY s_hPowerNotify = NULL;
-static HPOWERNOTIFY s_hConsoleDisplayNotify = NULL;
-static HPOWERNOTIFY s_hPowerAcDc = NULL;
-static HPOWERNOTIFY s_hPowerSaving = NULL;
-static HPOWERNOTIFY s_hEnergySaver = NULL;
-static constexpr GUID kGuidAcDcPowerSource = { 0x5d3e9a59, 0xe9d5, 0x4b00, { 0xa6, 0xbd, 0xff, 0x34, 0xff, 0x51, 0x65, 0x48 } };
-static constexpr GUID kGuidPowerSavingStatus = { 0xe00958c0, 0xc213, 0x4ace, { 0xac, 0x77, 0xfe, 0xcc, 0xed, 0x2e, 0xee, 0xa5 } };
-static constexpr GUID kGuidEnergySaverStatus = { 0x550e8400, 0xe29b, 0x41d4, { 0xa7, 0x16, 0x44, 0x66, 0x55, 0x44, 0x00, 0x00 } };
 static HANDLE s_hEvents[4] = { NULL, NULL, NULL, NULL };
 static std::atomic<bool> s_ipcRunning{ false };
 static std::thread s_ipcThread;
@@ -63,6 +67,332 @@ static UINT s_toggleHeldVk = 0;
 static bool s_pendingFullGpuReset = false;
 static int s_wakeResyncCount = 0;
 static int s_powerStatusResyncCount = 0;
+
+static void StopTimer(winrt::Microsoft::UI::Dispatching::DispatcherQueueTimer& timer)
+{
+    if (timer)
+    {
+        try { timer.Stop(); } catch (...) {}
+    }
+}
+
+static void DestroyTimer(winrt::Microsoft::UI::Dispatching::DispatcherQueueTimer& timer)
+{
+    if (timer)
+    {
+        try { timer.Stop(); } catch (...) {}
+        timer = nullptr;
+    }
+}
+
+static void StartGpuResetTimer(int ms);
+static void StartMonitorRetryTimer();
+static void StartWakeResyncTimer();
+static void StartPowerStatusResyncTimer(int ms);
+static void StartPowerRuleDelayTimer();
+static void StartPowerStatePollTimer();
+static void StartPresetToggleReleaseTimer();
+
+static void UnsubscribePowerManager()
+{
+    if (s_powerManagerSubscribed)
+    {
+        try
+        {
+            using namespace winrt::Microsoft::Windows::System::Power;
+            PowerManager::DisplayStatusChanged(s_displayStatusToken);
+            PowerManager::SystemSuspendStatusChanged(s_suspendStatusToken);
+        }
+        catch (...) {}
+        s_displayStatusToken = {};
+        s_suspendStatusToken = {};
+        s_powerManagerSubscribed = false;
+    }
+}
+
+static void HandleDisplayStatusChange()
+{
+    if (!g_hMainWnd) return;
+    using namespace winrt::Microsoft::Windows::System::Power;
+    auto status = PowerManager::DisplayStatus();
+    if (status == DisplayStatus::Off)
+    {
+        StopTimer(s_wakeResyncTimer);
+        g_MonitorManager.OnDisplayPowerOff();
+    }
+    else
+    {
+        bool wasOff = !g_MonitorManager.IsDisplayPoweredOn();
+        g_MonitorManager.OnDisplayPowerOn();
+        ScheduleManager::Refresh();
+        ScheduleManager::CheckPowerRules();
+        if (wasOff)
+        {
+            s_wakeResyncCount = 0;
+            StartWakeResyncTimer();
+        }
+    }
+}
+
+static void HandleSuspendStatusChange()
+{
+    if (!g_hMainWnd) return;
+    using namespace winrt::Microsoft::Windows::System::Power;
+    auto status = PowerManager::SystemSuspendStatus();
+    if (status == SystemSuspendStatus::Entering)
+    {
+        StopTimer(s_wakeResyncTimer);
+        g_MonitorManager.OnPowerSuspend();
+    }
+    else if (status == SystemSuspendStatus::AutoResume || status == SystemSuspendStatus::ManualResume)
+    {
+        g_MonitorManager.OnPowerResume();
+        int b = g_MonitorManager.GetCachedBrightness();
+        g_TrayIcon.UpdateBrightness(b);
+        ScheduleManager::OnPowerResume();
+        StartGpuResetTimer(500);
+    }
+}
+
+static void OnGpuResetCooldownTick()
+{
+    if (!g_hMainWnd) return;
+    bool fullGpuReset = s_pendingFullGpuReset;
+    s_pendingFullGpuReset = false;
+
+    // 1. Re-initialize physical monitors on the new display/GPU state
+    g_MonitorManager.Reinitialize();
+    g_HotkeyManager.RegisterAll(g_hMainWnd);
+
+    // 2. Recreate tray graphics (DPI/theme), and only tear down XAML backdrops on actual GPU/session resets
+    g_TrayIcon.ResetGraphicsResources();
+    if (fullGpuReset)
+    {
+        g_FlyoutWindow.ResetGraphicsResources();
+        g_OverlayWindow.ResetGraphicsResources();
+    }
+
+    // 3. Gracefully refresh Settings window if open (do not destroy/recreate)
+    OnSettingsDisplayChanged();
+
+    int b = g_MonitorManager.GetCachedBrightness();
+    g_TrayIcon.UpdateBrightness(b);
+    g_TrayIcon.SyncExtraTrayIcons(true);
+    g_FlyoutWindow.RefreshOnDisplayChange();
+    g_OverlayWindow.RefreshOnDisplayChange();
+    ScheduleManager::CheckPowerRules(false, false);
+    ScheduleManager::Refresh();
+
+    // If driver is still settling or a newly plugged monitor isn't ready yet, start retry loop
+    if (!g_MonitorManager.IsDriverAvailable() || g_MonitorManager.HasUnresponsiveMonitor())
+    {
+        g_monitorRetryCount = 0;
+        StartMonitorRetryTimer();
+    }
+}
+
+static void OnMonitorRetryTick()
+{
+    if (!g_hMainWnd) return;
+    g_monitorRetryCount++;
+    bool wasDriverDown = !g_MonitorManager.IsDriverAvailable();
+    bool reinitOk = g_MonitorManager.Reinitialize();
+    bool allReady = (reinitOk && !g_MonitorManager.HasUnresponsiveMonitor());
+    if (allReady || g_monitorRetryCount >= 8)
+    {
+        StopTimer(s_monitorRetryTimer);
+        g_monitorRetryCount = 0;
+        g_HotkeyManager.RegisterAll(g_hMainWnd);
+        if (reinitOk && wasDriverDown)
+        {
+            // GPU driver just finished coming back online: recreate WinUI 3 / DComp surfaces
+            g_TrayIcon.ResetGraphicsResources();
+            g_FlyoutWindow.ResetGraphicsResources();
+            g_OverlayWindow.ResetGraphicsResources();
+        }
+        g_TrayIcon.SyncExtraTrayIcons(true);
+        g_FlyoutWindow.RefreshOnDisplayChange();
+        g_OverlayWindow.RefreshOnDisplayChange();
+        int b = g_MonitorManager.GetCachedBrightness();
+        g_TrayIcon.UpdateBrightness(b);
+        OnSettingsDisplayChanged();
+    }
+    else if (reinitOk)
+    {
+        // Partial recovery: update UI while continuing to poll for slow secondary monitors
+        g_TrayIcon.SyncExtraTrayIcons(true);
+        g_FlyoutWindow.RefreshOnDisplayChange();
+        OnSettingsDisplayChanged();
+    }
+}
+
+static void OnWakeResyncTick()
+{
+    if (!g_hMainWnd) return;
+    s_wakeResyncCount++;
+    if (s_wakeResyncCount >= 2 || !g_MonitorManager.IsDisplayPoweredOn())
+    {
+        StopTimer(s_wakeResyncTimer);
+    }
+    if (g_MonitorManager.IsDisplayPoweredOn())
+    {
+        g_MonitorManager.Reinitialize();
+        g_MonitorManager.RefreshExternalPowerStatesAsync();
+        int b = g_MonitorManager.GetCachedBrightness();
+        g_TrayIcon.UpdateBrightness(b);
+        g_TrayIcon.SyncExtraTrayIcons(true);
+        g_FlyoutWindow.RefreshOnDisplayChange();
+        ScheduleManager::CheckPowerRules(false, false);
+        ScheduleManager::Refresh();
+    }
+}
+
+static void OnPowerStatusResyncTick()
+{
+    if (!g_hMainWnd) return;
+    s_powerStatusResyncCount++;
+    if (s_powerStatusResyncCount == 1)
+    {
+        StartPowerStatusResyncTimer(3000);
+    }
+    else
+    {
+        StopTimer(s_powerStatusResyncTimer);
+    }
+    if (g_MonitorManager.IsDisplayPoweredOn())
+    {
+        g_MonitorManager.Reinitialize();
+        int b = g_MonitorManager.GetCachedBrightness();
+        if (g_Settings.syncExternalWithLaptopFnKeys && g_MonitorManager.IsMainDisplayInternal())
+        {
+            g_MonitorManager.SetMonitorBrightnessTarget(L"__SYNC__", b, true);
+        }
+        g_TrayIcon.UpdateBrightness(b);
+        g_TrayIcon.SyncExtraTrayIcons(true);
+        g_FlyoutWindow.SetBrightness(b, false);
+    }
+}
+
+static void StartGpuResetTimer(int ms)
+{
+    auto dq = winrt::Microsoft::UI::Dispatching::DispatcherQueue::GetForCurrentThread();
+    if (!dq) return;
+    if (!s_gpuResetTimer)
+    {
+        s_gpuResetTimer = dq.CreateTimer();
+        s_gpuResetTimer.IsRepeating(false);
+        s_gpuResetTimer.Tick([](auto&&, auto&&) { OnGpuResetCooldownTick(); });
+    }
+    s_gpuResetTimer.Stop();
+    s_gpuResetTimer.Interval(std::chrono::milliseconds(ms));
+    s_gpuResetTimer.Start();
+}
+
+static void StartMonitorRetryTimer()
+{
+    auto dq = winrt::Microsoft::UI::Dispatching::DispatcherQueue::GetForCurrentThread();
+    if (!dq) return;
+    if (!s_monitorRetryTimer)
+    {
+        s_monitorRetryTimer = dq.CreateTimer();
+        s_monitorRetryTimer.IsRepeating(true);
+        s_monitorRetryTimer.Interval(std::chrono::milliseconds(1500));
+        s_monitorRetryTimer.Tick([](auto&&, auto&&) { OnMonitorRetryTick(); });
+    }
+    s_monitorRetryTimer.Stop();
+    s_monitorRetryTimer.Start();
+}
+
+static void StartWakeResyncTimer()
+{
+    auto dq = winrt::Microsoft::UI::Dispatching::DispatcherQueue::GetForCurrentThread();
+    if (!dq) return;
+    if (!s_wakeResyncTimer)
+    {
+        s_wakeResyncTimer = dq.CreateTimer();
+        s_wakeResyncTimer.IsRepeating(true);
+        s_wakeResyncTimer.Interval(std::chrono::milliseconds(5000));
+        s_wakeResyncTimer.Tick([](auto&&, auto&&) { OnWakeResyncTick(); });
+    }
+    s_wakeResyncTimer.Stop();
+    s_wakeResyncTimer.Start();
+}
+
+static void StartPowerStatusResyncTimer(int ms)
+{
+    auto dq = winrt::Microsoft::UI::Dispatching::DispatcherQueue::GetForCurrentThread();
+    if (!dq) return;
+    if (!s_powerStatusResyncTimer)
+    {
+        s_powerStatusResyncTimer = dq.CreateTimer();
+        s_powerStatusResyncTimer.IsRepeating(false);
+        s_powerStatusResyncTimer.Tick([](auto&&, auto&&) { OnPowerStatusResyncTick(); });
+    }
+    s_powerStatusResyncTimer.Stop();
+    s_powerStatusResyncTimer.Interval(std::chrono::milliseconds(ms));
+    s_powerStatusResyncTimer.Start();
+}
+
+static void StartPowerRuleDelayTimer()
+{
+    auto dq = winrt::Microsoft::UI::Dispatching::DispatcherQueue::GetForCurrentThread();
+    if (!dq) return;
+    if (!s_powerRuleDelayTimer)
+    {
+        s_powerRuleDelayTimer = dq.CreateTimer();
+        s_powerRuleDelayTimer.IsRepeating(false);
+        s_powerRuleDelayTimer.Interval(std::chrono::milliseconds(400));
+        s_powerRuleDelayTimer.Tick([](auto&&, auto&&) { if (g_hMainWnd) ScheduleManager::CheckPowerRules(); });
+    }
+    s_powerRuleDelayTimer.Stop();
+    s_powerRuleDelayTimer.Start();
+}
+
+static void StartPowerStatePollTimer()
+{
+    auto dq = winrt::Microsoft::UI::Dispatching::DispatcherQueue::GetForCurrentThread();
+    if (!dq) return;
+    if (!s_powerStatePollTimer)
+    {
+        s_powerStatePollTimer = dq.CreateTimer();
+        s_powerStatePollTimer.IsRepeating(true);
+        s_powerStatePollTimer.Interval(std::chrono::milliseconds(5000));
+        s_powerStatePollTimer.Tick([](auto&&, auto&&)
+        {
+            if (g_hMainWnd && (g_Settings.disableTurnedOffControl || g_MonitorManager.HasUnresponsiveMonitor()) && g_MonitorManager.IsDisplayPoweredOn())
+            {
+                g_MonitorManager.RefreshExternalPowerStatesAsync();
+            }
+        });
+    }
+    s_powerStatePollTimer.Stop();
+    s_powerStatePollTimer.Start();
+}
+
+static void StartPresetToggleReleaseTimer()
+{
+    auto dq = winrt::Microsoft::UI::Dispatching::DispatcherQueue::GetForCurrentThread();
+    if (!dq) return;
+    if (!s_presetToggleReleaseTimer)
+    {
+        s_presetToggleReleaseTimer = dq.CreateTimer();
+        s_presetToggleReleaseTimer.IsRepeating(true);
+        s_presetToggleReleaseTimer.Interval(std::chrono::milliseconds(50));
+        s_presetToggleReleaseTimer.Tick([](auto&&, auto&&)
+        {
+            UINT vk = s_toggleHeldVk ? s_toggleHeldVk : g_Settings.hotkeyPresetToggleKey;
+            if (vk == 0 || (GetAsyncKeyState(vk) & 0x8000) == 0)
+            {
+                // Key has been physically released! Stop timer and re-arm toggle
+                StopTimer(s_presetToggleReleaseTimer);
+                s_toggleKeyHeld = false;
+                s_toggleHeldVk = 0;
+            }
+        });
+    }
+    s_presetToggleReleaseTimer.Stop();
+    s_presetToggleReleaseTimer.Start();
+}
 
 static LRESULT CALLBACK MainWndProc(HWND hwnd, UINT uMsg, WPARAM wParam, LPARAM lParam)
 {
@@ -439,7 +769,7 @@ static LRESULT CALLBACK MainWndProc(HWND hwnd, UINT uMsg, WPARAM wParam, LPARAM 
             s_toggleKeyHeld = true;
             s_toggleHeldVk = toggleVk;
             s_lastToggleTick = now;
-            SetTimer(hwnd, IDT_PRESET_TOGGLE_RELEASE, 50, NULL);
+            StartPresetToggleReleaseTimer();
         }
         else
         {
@@ -505,12 +835,12 @@ static LRESULT CALLBACK MainWndProc(HWND hwnd, UINT uMsg, WPARAM wParam, LPARAM 
 
         // GPU driver update / mode switch occurred: debounce complete graphics pipeline recreation
         // to let the new GPU driver fully complete initialization before recreating swapchains
-        SetTimer(hwnd, IDT_GPU_RESET_COOLDOWN, 1500, NULL);
+        StartGpuResetTimer(1500);
 
         if (!g_MonitorManager.IsDriverAvailable() || g_MonitorManager.HasUnresponsiveMonitor())
         {
             g_monitorRetryCount = 0;
-            SetTimer(hwnd, IDT_MONITOR_RETRY, 1500, NULL);
+            StartMonitorRetryTimer();
         }
         return 0;
     }
@@ -519,7 +849,7 @@ static LRESULT CALLBACK MainWndProc(HWND hwnd, UINT uMsg, WPARAM wParam, LPARAM 
     {
         // DWM restarted (e.g. GPU driver update or TDR): recreate WinUI 3 / DComp surfaces
         s_pendingFullGpuReset = true;
-        SetTimer(hwnd, IDT_GPU_RESET_COOLDOWN, 1500, NULL);
+        StartGpuResetTimer(1500);
         return 0;
     }
 
@@ -530,7 +860,7 @@ static LRESULT CALLBACK MainWndProc(HWND hwnd, UINT uMsg, WPARAM wParam, LPARAM 
         {
             s_pendingFullGpuReset = true;
             g_MonitorManager.OnDisplayChanged();
-            SetTimer(hwnd, IDT_GPU_RESET_COOLDOWN, 1500, NULL);
+            StartGpuResetTimer(1500);
         }
         return 0;
     }
@@ -549,63 +879,15 @@ static LRESULT CALLBACK MainWndProc(HWND hwnd, UINT uMsg, WPARAM wParam, LPARAM 
 
     case WM_POWERBROADCAST:
     {
-        if (wParam == PBT_POWERSETTINGCHANGE)
+        if (wParam == PBT_APMPOWERSTATUSCHANGE)
         {
-            auto pSetting = reinterpret_cast<const POWERBROADCAST_SETTING*>(lParam);
-            if (pSetting && (IsEqualGUID(pSetting->PowerSetting, GUID_MONITOR_POWER_ON) ||
-                             IsEqualGUID(pSetting->PowerSetting, GUID_CONSOLE_DISPLAY_STATE)))
-            {
-                DWORD powerState = (pSetting->DataLength >= sizeof(DWORD))
-                    ? *reinterpret_cast<const DWORD*>(pSetting->Data)
-                    : 1;
-                // 0 = display off / standby, 1 = display on, 2 = display dimmed
-                if (powerState == 0)
-                {
-                    KillTimer(hwnd, IDT_WAKE_RESYNC);
-                    g_MonitorManager.OnDisplayPowerOff();
-                }
-                else
-                {
-                    bool wasOff = !g_MonitorManager.IsDisplayPoweredOn();
-                    g_MonitorManager.OnDisplayPowerOn();
-                    ScheduleManager::Refresh();
-                    ScheduleManager::CheckPowerRules();
-                    if (wasOff)
-                    {
-                        s_wakeResyncCount = 0;
-                        SetTimer(hwnd, IDT_WAKE_RESYNC, 5000, NULL);
-                    }
-                }
-            }
-            else if (pSetting && (IsEqualGUID(pSetting->PowerSetting, kGuidPowerSavingStatus) ||
-                                  IsEqualGUID(pSetting->PowerSetting, kGuidEnergySaverStatus)))
-            {
-                DWORD val = (pSetting->DataLength >= sizeof(DWORD))
-                    ? *reinterpret_cast<const DWORD*>(pSetting->Data)
-                    : 0;
-                ScheduleManager::OnPowerSavingBroadcast(val != 0, false);
-                SetTimer(hwnd, IDT_POWER_RULE_DELAY, 400, NULL);
-            }
-            else if (pSetting && IsEqualGUID(pSetting->PowerSetting, kGuidAcDcPowerSource))
-            {
-                // PoDc (1) = Battery power, PoAc (0) = AC power
-                DWORD val = (pSetting->DataLength >= sizeof(DWORD))
-                    ? *reinterpret_cast<const DWORD*>(pSetting->Data)
-                    : 0;
-                ScheduleManager::OnAcDcBroadcast(val == 1, true, false);
-                SetTimer(hwnd, IDT_POWER_RULE_DELAY, 400, NULL);
-            }
-            return TRUE;
-        }
-        else if (wParam == PBT_APMPOWERSTATUSCHANGE)
-        {
-            SetTimer(hwnd, IDT_POWER_RULE_DELAY, 400, NULL);
+            StartPowerRuleDelayTimer();
             s_powerStatusResyncCount = 0;
-            SetTimer(hwnd, IDT_POWER_STATUS_RESYNC, 1000, NULL);
+            StartPowerStatusResyncTimer(1000);
         }
         else if (wParam == PBT_APMSUSPEND)
         {
-            KillTimer(hwnd, IDT_WAKE_RESYNC);
+            StopTimer(s_wakeResyncTimer);
             g_MonitorManager.OnPowerSuspend();
         }
         else if (wParam == PBT_APMRESUMEAUTOMATIC || wParam == PBT_APMRESUMESUSPEND)
@@ -614,7 +896,7 @@ static LRESULT CALLBACK MainWndProc(HWND hwnd, UINT uMsg, WPARAM wParam, LPARAM 
             int b = g_MonitorManager.GetCachedBrightness();
             g_TrayIcon.UpdateBrightness(b);
             ScheduleManager::OnPowerResume();
-            SetTimer(hwnd, IDT_GPU_RESET_COOLDOWN, 500, NULL);
+            StartGpuResetTimer(500);
         }
         return TRUE;
     }
@@ -660,205 +942,24 @@ static LRESULT CALLBACK MainWndProc(HWND hwnd, UINT uMsg, WPARAM wParam, LPARAM 
             {
                 s_pendingFullGpuReset = true;
                 g_MonitorManager.OnDisplayChanged();
-                SetTimer(hwnd, IDT_GPU_RESET_COOLDOWN, 1000, NULL);
+                StartGpuResetTimer(1000);
             }
             break;
         }
         return 0;
     }
 
-    case WM_TIMER:
-    {
-        if (wParam == IDT_GPU_RESET_COOLDOWN)
-        {
-            KillTimer(hwnd, IDT_GPU_RESET_COOLDOWN);
-            bool fullGpuReset = s_pendingFullGpuReset;
-            s_pendingFullGpuReset = false;
-
-            // 1. Re-initialize physical monitors on the new display/GPU state
-            g_MonitorManager.Reinitialize();
-            g_HotkeyManager.RegisterAll(hwnd);
-
-            // 2. Recreate tray graphics (DPI/theme), and only tear down XAML backdrops on actual GPU/session resets
-            g_TrayIcon.ResetGraphicsResources();
-            if (fullGpuReset)
-            {
-                g_FlyoutWindow.ResetGraphicsResources();
-                g_OverlayWindow.ResetGraphicsResources();
-            }
-
-            // 3. Gracefully refresh Settings window if open (do not destroy/recreate)
-            OnSettingsDisplayChanged();
-
-            int b = g_MonitorManager.GetCachedBrightness();
-            g_TrayIcon.UpdateBrightness(b);
-            g_TrayIcon.SyncExtraTrayIcons(true);
-            g_FlyoutWindow.RefreshOnDisplayChange();
-            g_OverlayWindow.RefreshOnDisplayChange();
-            ScheduleManager::CheckPowerRules(false, false);
-            ScheduleManager::Refresh();
-
-            // If driver is still settling or a newly plugged monitor isn't ready yet, start retry loop
-            if (!g_MonitorManager.IsDriverAvailable() || g_MonitorManager.HasUnresponsiveMonitor())
-            {
-                g_monitorRetryCount = 0;
-                SetTimer(hwnd, IDT_MONITOR_RETRY, 1500, NULL);
-            }
-            return 0;
-        }
-        else if (wParam == IDT_MONITOR_RETRY)
-        {
-            g_monitorRetryCount++;
-            bool wasDriverDown = !g_MonitorManager.IsDriverAvailable();
-            bool reinitOk = g_MonitorManager.Reinitialize();
-            bool allReady = (reinitOk && !g_MonitorManager.HasUnresponsiveMonitor());
-            if (allReady || g_monitorRetryCount >= 8)
-            {
-                KillTimer(hwnd, IDT_MONITOR_RETRY);
-                g_monitorRetryCount = 0;
-                g_HotkeyManager.RegisterAll(hwnd);
-                if (reinitOk && wasDriverDown)
-                {
-                    // GPU driver just finished coming back online: recreate WinUI 3 / DComp surfaces
-                    g_TrayIcon.ResetGraphicsResources();
-                    g_FlyoutWindow.ResetGraphicsResources();
-                    g_OverlayWindow.ResetGraphicsResources();
-                }
-                g_TrayIcon.SyncExtraTrayIcons(true);
-                g_FlyoutWindow.RefreshOnDisplayChange();
-                g_OverlayWindow.RefreshOnDisplayChange();
-                int b = g_MonitorManager.GetCachedBrightness();
-                g_TrayIcon.UpdateBrightness(b);
-                OnSettingsDisplayChanged();
-            }
-            else if (reinitOk)
-            {
-                // Partial recovery: update UI while continuing to poll for slow secondary monitors
-                g_TrayIcon.SyncExtraTrayIcons(true);
-                g_FlyoutWindow.RefreshOnDisplayChange();
-                OnSettingsDisplayChanged();
-            }
-            return 0;
-        }
-        else if (wParam == IDT_WAKE_RESYNC)
-        {
-            s_wakeResyncCount++;
-            if (s_wakeResyncCount >= 2 || !g_MonitorManager.IsDisplayPoweredOn())
-            {
-                KillTimer(hwnd, IDT_WAKE_RESYNC);
-            }
-            if (g_MonitorManager.IsDisplayPoweredOn())
-            {
-                g_MonitorManager.Reinitialize();
-                g_MonitorManager.RefreshExternalPowerStatesAsync();
-                int b = g_MonitorManager.GetCachedBrightness();
-                g_TrayIcon.UpdateBrightness(b);
-                g_TrayIcon.SyncExtraTrayIcons(true);
-                g_FlyoutWindow.RefreshOnDisplayChange();
-                ScheduleManager::CheckPowerRules(false, false);
-                ScheduleManager::Refresh();
-            }
-            return 0;
-        }
-        else if (wParam == IDT_POWER_STATUS_RESYNC)
-        {
-            s_powerStatusResyncCount++;
-            if (s_powerStatusResyncCount == 1)
-            {
-                SetTimer(hwnd, IDT_POWER_STATUS_RESYNC, 3000, NULL);
-            }
-            else
-            {
-                KillTimer(hwnd, IDT_POWER_STATUS_RESYNC);
-            }
-            if (g_MonitorManager.IsDisplayPoweredOn())
-            {
-                g_MonitorManager.Reinitialize();
-                int b = g_MonitorManager.GetCachedBrightness();
-                if (g_Settings.syncExternalWithLaptopFnKeys && g_MonitorManager.IsMainDisplayInternal())
-                {
-                    g_MonitorManager.SetMonitorBrightnessTarget(L"__SYNC__", b, true);
-                }
-                g_TrayIcon.UpdateBrightness(b);
-                g_TrayIcon.SyncExtraTrayIcons(true);
-                g_FlyoutWindow.SetBrightness(b, false);
-            }
-            return 0;
-        }
-        else if (wParam == IDT_POWER_RULE_DELAY)
-        {
-            KillTimer(hwnd, IDT_POWER_RULE_DELAY);
-            ScheduleManager::CheckPowerRules();
-            return 0;
-        }
-        else if (wParam == IDT_POWER_STATE_POLL)
-        {
-            if ((g_Settings.disableTurnedOffControl || g_MonitorManager.HasUnresponsiveMonitor()) && g_MonitorManager.IsDisplayPoweredOn())
-            {
-                g_MonitorManager.RefreshExternalPowerStatesAsync();
-            }
-            return 0;
-        }
-        else if (wParam == IDT_SCHEDULE_TICK)
-        {
-            ScheduleManager::Tick();
-            return 0;
-        }
-        else if (wParam == IDT_SCHEDULE_EXACT)
-        {
-            KillTimer(hwnd, IDT_SCHEDULE_EXACT);
-            ScheduleManager::Tick();
-            return 0;
-        }
-        else if (wParam == IDT_PRESET_TOGGLE_RELEASE)
-        {
-            UINT vk = s_toggleHeldVk ? s_toggleHeldVk : g_Settings.hotkeyPresetToggleKey;
-            if (vk == 0 || (GetAsyncKeyState(vk) & 0x8000) == 0)
-            {
-                // Key has been physically released! Stop timer and re-arm toggle
-                KillTimer(hwnd, IDT_PRESET_TOGGLE_RELEASE);
-                s_toggleKeyHeld = false;
-                s_toggleHeldVk = 0;
-            }
-            return 0;
-        }
-        break;
-    }
-
     case WM_DESTROY:
     {
-        KillTimer(hwnd, IDT_PRESET_TOGGLE_RELEASE);
+        DestroyTimer(s_presetToggleReleaseTimer);
         s_toggleKeyHeld = false;
-        KillTimer(hwnd, IDT_MONITOR_RETRY);
-        KillTimer(hwnd, IDT_WAKE_RESYNC);
-        KillTimer(hwnd, IDT_POWER_STATUS_RESYNC);
-        KillTimer(hwnd, IDT_POWER_RULE_DELAY);
-        KillTimer(hwnd, IDT_GPU_RESET_COOLDOWN);
-        if (s_hPowerNotify)
-        {
-            UnregisterPowerSettingNotification(s_hPowerNotify);
-            s_hPowerNotify = NULL;
-        }
-        if (s_hConsoleDisplayNotify)
-        {
-            UnregisterPowerSettingNotification(s_hConsoleDisplayNotify);
-            s_hConsoleDisplayNotify = NULL;
-        }
-        if (s_hPowerAcDc)
-        {
-            UnregisterPowerSettingNotification(s_hPowerAcDc);
-            s_hPowerAcDc = NULL;
-        }
-        if (s_hPowerSaving)
-        {
-            UnregisterPowerSettingNotification(s_hPowerSaving);
-            s_hPowerSaving = NULL;
-        }
-        if (s_hEnergySaver)
-        {
-            UnregisterPowerSettingNotification(s_hEnergySaver);
-            s_hEnergySaver = NULL;
-        }
+        DestroyTimer(s_monitorRetryTimer);
+        DestroyTimer(s_wakeResyncTimer);
+        DestroyTimer(s_powerStatusResyncTimer);
+        DestroyTimer(s_powerRuleDelayTimer);
+        DestroyTimer(s_gpuResetTimer);
+        DestroyTimer(s_powerStatePollTimer);
+        UnsubscribePowerManager();
         g_Settings.Save();
         g_HotkeyManager.UnregisterAll(hwnd);
         g_TrayIcon.Destroy();
@@ -923,31 +1024,7 @@ void ExitApp()
     CloseSettingsWindow();
     CloseTrayMenu();
 
-    if (s_hPowerNotify)
-    {
-        UnregisterPowerSettingNotification(s_hPowerNotify);
-        s_hPowerNotify = NULL;
-    }
-    if (s_hConsoleDisplayNotify)
-    {
-        UnregisterPowerSettingNotification(s_hConsoleDisplayNotify);
-        s_hConsoleDisplayNotify = NULL;
-    }
-    if (s_hPowerAcDc)
-    {
-        UnregisterPowerSettingNotification(s_hPowerAcDc);
-        s_hPowerAcDc = NULL;
-    }
-    if (s_hPowerSaving)
-    {
-        UnregisterPowerSettingNotification(s_hPowerSaving);
-        s_hPowerSaving = NULL;
-    }
-    if (s_hEnergySaver)
-    {
-        UnregisterPowerSettingNotification(s_hEnergySaver);
-        s_hEnergySaver = NULL;
-    }
+    UnsubscribePowerManager();
 
     // 3. Destroy message window (triggers WM_DESTROY for remaining cleanup)
     if (g_hMainWnd)
@@ -1007,16 +1084,31 @@ namespace winrt::ClickBrightness::implementation
                 NULL, NULL, hInstance, NULL
             );
 
-            // Register display standby notification to prevent waking sleeping monitors
+            // Register IPC message filter and session notification
             if (g_hMainWnd)
             {
                 ChangeWindowMessageFilterEx(g_hMainWnd, WM_COPYDATA, MSGFLT_ALLOW, NULL);
-                s_hPowerNotify = RegisterPowerSettingNotification(g_hMainWnd, &GUID_MONITOR_POWER_ON, DEVICE_NOTIFY_WINDOW_HANDLE);
-                s_hConsoleDisplayNotify = RegisterPowerSettingNotification(g_hMainWnd, &GUID_CONSOLE_DISPLAY_STATE, DEVICE_NOTIFY_WINDOW_HANDLE);
-                s_hPowerAcDc = RegisterPowerSettingNotification(g_hMainWnd, &kGuidAcDcPowerSource, DEVICE_NOTIFY_WINDOW_HANDLE);
-                s_hPowerSaving = RegisterPowerSettingNotification(g_hMainWnd, &kGuidPowerSavingStatus, DEVICE_NOTIFY_WINDOW_HANDLE);
-                s_hEnergySaver = RegisterPowerSettingNotification(g_hMainWnd, &kGuidEnergySaverStatus, DEVICE_NOTIFY_WINDOW_HANDLE);
                 WTSRegisterSessionNotification(g_hMainWnd, NOTIFY_FOR_THIS_SESSION);
+            }
+
+            // Subscribe to display and suspend events via Windows App SDK PowerManager
+            if (!s_powerManagerSubscribed)
+            {
+                try
+                {
+                    auto dq = winrt::Microsoft::UI::Dispatching::DispatcherQueue::GetForCurrentThread();
+                    using namespace winrt::Microsoft::Windows::System::Power;
+                    s_displayStatusToken = PowerManager::DisplayStatusChanged([dq](auto&&, auto&&)
+                    {
+                        if (dq) dq.TryEnqueue([]() { HandleDisplayStatusChange(); });
+                    });
+                    s_suspendStatusToken = PowerManager::SystemSuspendStatusChanged([dq](auto&&, auto&&)
+                    {
+                        if (dq) dq.TryEnqueue([]() { HandleSuspendStatusChange(); });
+                    });
+                    s_powerManagerSubscribed = true;
+                }
+                catch (...) {}
             }
 
             // Initialize DDC/CI monitor manager
@@ -1039,7 +1131,7 @@ namespace winrt::ClickBrightness::implementation
                 }
 
                 // Low-frequency (5s) background check for external monitor power state (VCP 0xD6)
-                SetTimer(g_hMainWnd, IDT_POWER_STATE_POLL, 5000, NULL);
+                StartPowerStatePollTimer();
             }
 
             // Pre-create main flyout immediately; defer secondary prewarms (OSD & separate-monitor flyout)

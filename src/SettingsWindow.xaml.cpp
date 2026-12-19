@@ -3669,9 +3669,9 @@ namespace winrt::ClickBrightness::implementation
         {
             m_windowPresenter.Restore();
         }
-        else if (m_hwnd && IsIconic(m_hwnd))
+        if (m_appWindow && !m_appWindow.IsVisible())
         {
-            ::ShowWindow(m_hwnd, SW_RESTORE);
+            m_appWindow.Show();
         }
         this->Activate();
         if (m_hwnd)
@@ -3688,10 +3688,6 @@ namespace winrt::ClickBrightness::implementation
         if (m_appWindow)
         {
             m_appWindow.Hide();
-        }
-        else if (m_hwnd)
-        {
-            ::ShowWindow(m_hwnd, SW_HIDE);
         }
     }
 

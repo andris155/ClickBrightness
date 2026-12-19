@@ -1303,6 +1303,21 @@ namespace winrt::ClickBrightness::implementation
         POINT ptOrigin = { 0, 0 };
         HMONITOR hMon = MonitorFromPoint(ptOrigin, MONITOR_DEFAULTTOPRIMARY);
         UINT dpi = DpiHelper::GetDpiForMonitor(hMon);
+        if (dpi == 0)
+        {
+            try
+            {
+                if (auto root = RootGrid().XamlRoot())
+                {
+                    double scale = root.RasterizationScale();
+                    if (scale > 0.0)
+                    {
+                        dpi = static_cast<UINT>(scale * 96.0 + 0.5);
+                    }
+                }
+            }
+            catch (...) {}
+        }
         if (dpi == 0 && m_hwnd) dpi = GetDpiForWindow(m_hwnd);
         if (dpi == 0) dpi = 96;
 

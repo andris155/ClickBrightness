@@ -5,6 +5,7 @@
 #include <winrt/Windows.Foundation.h>
 #include <winrt/Windows.Foundation.Collections.h>
 #include <winrt/Windows.Data.Json.h>
+#include <winrt/Windows.System.UserProfile.h>
 
 namespace fs = std::filesystem;
 
@@ -19,13 +20,37 @@ LocalizationManager::LocalizationManager()
 }
 
 std::wstring LocalizationManager::GetWindowsDisplayLanguage() const {
-    ULONG numLangs = 0;
-    ULONG cchBuffer = 0;
-    if (GetUserPreferredUILanguages(MUI_LANGUAGE_NAME, &numLangs, NULL, &cchBuffer) && cchBuffer > 0) {
-        std::vector<wchar_t> buffer(cchBuffer);
-        if (GetUserPreferredUILanguages(MUI_LANGUAGE_NAME, &numLangs, buffer.data(), &cchBuffer) && numLangs > 0) {
-            return std::wstring(buffer.data());
+    try {
+        auto languages = winrt::Windows::System::UserProfile::GlobalizationPreferences::Languages();
+        if (languages && languages.Size() > 0) {
+            if (!m_langDir.empty() && fs::exists(m_langDir)) {
+                // First pass: exact match (e.g. "hu-HU.json")
+                for (auto const& lang : languages) {
+                    std::wstring code = lang.c_str();
+                    if (fs::exists(fs::path(m_langDir) / (code + L".json"))) {
+                        return code;
+                    }
+                }
+                // Second pass: language prefix match (e.g. "en-GB" -> "en-US.json")
+                for (auto const& lang : languages) {
+                    std::wstring code = lang.c_str();
+                    size_t dashPos = code.find(L'-');
+                    if (dashPos != std::wstring::npos) {
+                        std::wstring prefix = code.substr(0, dashPos);
+                        for (const auto& entry : fs::directory_iterator(m_langDir)) {
+                            if (entry.is_regular_file() && entry.path().extension() == L".json") {
+                                std::wstring stem = entry.path().stem().wstring();
+                                if (stem.rfind(prefix, 0) == 0) {
+                                    return stem;
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+            return std::wstring(languages.GetAt(0).c_str());
         }
+    } catch (...) {
     }
 
     LANGID langId = GetUserDefaultUILanguage();
