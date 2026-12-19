@@ -26,6 +26,26 @@
 #include <algorithm>
 #include <cmath>
 
+static void GetDisplayBoundsAndDpi(const POINT& pt, MONITORINFO& mi, UINT& outDpi)
+{
+    mi = { sizeof(mi) };
+    auto displayArea = winrt::Microsoft::UI::Windowing::DisplayArea::GetFromPoint(
+        { pt.x, pt.y }, winrt::Microsoft::UI::Windowing::DisplayAreaFallback::Nearest);
+    if (displayArea)
+    {
+        auto outer = displayArea.OuterBounds();
+        auto work = displayArea.WorkArea();
+        mi.rcMonitor = { outer.X, outer.Y, outer.X + outer.Width, outer.Y + outer.Height };
+        mi.rcWork = { work.X, work.Y, work.X + work.Width, work.Y + work.Height };
+        HMONITOR hMon = winrt::Microsoft::UI::GetMonitorFromDisplayId(displayArea.DisplayId());
+        outDpi = DpiHelper::GetDpiForMonitor(hMon);
+    }
+    else
+    {
+        outDpi = 0;
+    }
+}
+
 static bool IsHeaderNameTrimmed(const std::wstring& name, double fontSize, double maxWidth)
 {
     if (name.empty()) return false;
@@ -1329,10 +1349,9 @@ namespace winrt::ClickBrightness::implementation
         RECT rc = {};
         if (m_hwnd) GetWindowRect(m_hwnd, &rc);
         POINT pt = { rc.left + (rc.right - rc.left) / 2, rc.top + (rc.bottom - rc.top) / 2 };
-        HMONITOR hMon = MonitorFromPoint(pt, MONITOR_DEFAULTTONEAREST);
         MONITORINFO mi = { sizeof(mi) };
-        GetMonitorInfoW(hMon, &mi);
-        UINT dpi = DpiHelper::GetDpiForMonitor(hMon);
+        UINT dpi = 0;
+        GetDisplayBoundsAndDpi(pt, mi, dpi);
         if (dpi == 0 && m_hwnd) dpi = GetDpiForWindow(m_hwnd);
         if (dpi == 0) dpi = 96;
 
@@ -1397,11 +1416,9 @@ namespace winrt::ClickBrightness::implementation
             GetCursorPos(&pt);
         }
 
-        HMONITOR hMon = MonitorFromPoint(pt, MONITOR_DEFAULTTONEAREST);
         MONITORINFO mi = { sizeof(mi) };
-        GetMonitorInfoW(hMon, &mi);
-
-        UINT dpi = DpiHelper::GetDpiForMonitor(hMon);
+        UINT dpi = 0;
+        GetDisplayBoundsAndDpi(pt, mi, dpi);
         if (dpi == 0) dpi = GetDpiForWindow(m_hwnd);
         if (dpi == 0) dpi = 96;
 

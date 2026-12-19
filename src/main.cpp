@@ -4,6 +4,7 @@
 #include "CliParser.h"
 #include "MonitorManager.h"
 #include "Settings.h"
+#include <winrt/Microsoft.Windows.AppLifecycle.h>
 
 #pragma comment(lib, "dwmapi.lib")
 #pragma comment(lib, "dxva2.lib")
@@ -43,9 +44,37 @@ int WINAPI wWinMain(HINSTANCE hInstance, HINSTANCE hPrevInstance, PWSTR pCmdLine
         tryParseSim(fullCmd);
     }
 
-    // Single instance mutex check & message forwarding
-    HANDLE hMutex = CreateMutexW(NULL, TRUE, L"ClickBrightness_v2.0.0_SingleInstance_Mutex");
-    if (GetLastError() == ERROR_ALREADY_EXISTS)
+    // Initialize WinRT apartment early for AppLifecycle single-instance check
+    bool apartmentInitialized = false;
+    try
+    {
+        winrt::init_apartment(winrt::apartment_type::single_threaded);
+        apartmentInitialized = true;
+    }
+    catch (...)
+    {
+    }
+
+    // Single instance check via Windows App SDK AppInstance (with named mutex fallback)
+    HANDLE hMutex = NULL;
+    bool alreadyRunning = false;
+    bool usedAppInstance = false;
+    try
+    {
+        auto mainInstance = winrt::Microsoft::Windows::AppLifecycle::AppInstance::FindOrRegisterForKey(L"ClickBrightness_v2.0.0_SingleInstance");
+        usedAppInstance = true;
+        if (!mainInstance.IsCurrent())
+        {
+            alreadyRunning = true;
+        }
+    }
+    catch (...)
+    {
+        hMutex = CreateMutexW(NULL, TRUE, L"ClickBrightness_v2.0.0_SingleInstance_Mutex");
+        alreadyRunning = (GetLastError() == ERROR_ALREADY_EXISTS);
+    }
+
+    if (alreadyRunning)
     {
         CliCommand cmd = ParseCommandLine(fullCmd);
 
@@ -159,8 +188,10 @@ int WINAPI wWinMain(HINSTANCE hInstance, HINSTANCE hPrevInstance, PWSTR pCmdLine
 
     try
     {
-        // Initialize WinRT apartment
-        winrt::init_apartment(winrt::apartment_type::single_threaded);
+        if (!apartmentInitialized)
+        {
+            winrt::init_apartment(winrt::apartment_type::single_threaded);
+        }
 
         // Start WinUI 3 Application
         winrt::Microsoft::UI::Xaml::Application::Start([](auto&&)

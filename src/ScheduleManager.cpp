@@ -7,6 +7,9 @@
 #include "FlyoutWindow.h"
 #include "TrayIcon.h"
 #include "resource.h"
+#include <winrt/Microsoft.UI.Dispatching.h>
+#include <winrt/Microsoft.Windows.System.Power.h>
+#include <chrono>
 #include <map>
 #include <utility>
 #include <vector>
@@ -15,6 +18,11 @@
 namespace ScheduleManager {
 
 static HWND s_hWnd = NULL;
+static winrt::Microsoft::UI::Dispatching::DispatcherQueueTimer s_tickTimer{ nullptr };
+static winrt::Microsoft::UI::Dispatching::DispatcherQueueTimer s_exactTimer{ nullptr };
+static winrt::event_token s_powerSupplyToken{};
+static winrt::event_token s_energySaverToken{};
+static bool s_powerEventsSubscribed = false;
 static std::map<std::wstring, int> s_lastEvaluatedStates;
 
 struct GradualTransition {
@@ -51,6 +59,11 @@ static bool s_initialMonitorsEvaluated = false;
 
 static bool IsOnBatteryOnly() {
     if (s_hasAcDcOverride) return s_acDcOverride;
+    try {
+        using namespace winrt::Microsoft::Windows::System::Power;
+        return PowerManager::PowerSupplyStatus() == PowerSupplyStatus::NotPresent;
+    } catch (...) {
+    }
     SYSTEM_POWER_STATUS sps = {};
     if (GetSystemPowerStatus(&sps)) {
         return (sps.ACLineStatus == 0);
@@ -60,6 +73,11 @@ static bool IsOnBatteryOnly() {
 
 static bool IsEnergySaverEnabled() {
     if (s_hasEnergySaverOverride) return s_energySaverOverride;
+    try {
+        using namespace winrt::Microsoft::Windows::System::Power;
+        return PowerManager::EnergySaverStatus() == EnergySaverStatus::On;
+    } catch (...) {
+    }
     SYSTEM_POWER_STATUS sps = {};
     if (GetSystemPowerStatus(&sps) && ((sps.SystemStatusFlag & 1) != 0)) {
         return true;
@@ -103,7 +121,44 @@ static void ApplyTargetBrightness(const std::wstring& targetId, int targetB, boo
 void Init(HWND hWnd) {
     s_hWnd = hWnd;
     s_initialMonitorsEvaluated = false;
-    if (s_hWnd) {
+    auto dq = winrt::Microsoft::UI::Dispatching::DispatcherQueue::GetForCurrentThread();
+    if (dq) {
+        if (!s_tickTimer) {
+            s_tickTimer = dq.CreateTimer();
+            s_tickTimer.Interval(std::chrono::milliseconds(15000));
+            s_tickTimer.IsRepeating(true);
+            s_tickTimer.Tick([](auto&&, auto&&) {
+                Tick();
+            });
+        }
+        s_tickTimer.Start();
+        if (!s_exactTimer) {
+            s_exactTimer = dq.CreateTimer();
+            s_exactTimer.IsRepeating(false);
+            s_exactTimer.Tick([](auto&&, auto&&) {
+                Tick();
+            });
+        }
+        if (!s_powerEventsSubscribed) {
+            try {
+                using namespace winrt::Microsoft::Windows::System::Power;
+                s_powerSupplyToken = PowerManager::PowerSupplyStatusChanged([dq](auto&&, auto&&) {
+                    dq.TryEnqueue([]() {
+                        bool onBattery = (PowerManager::PowerSupplyStatus() == PowerSupplyStatus::NotPresent);
+                        OnAcDcBroadcast(onBattery, true, true);
+                    });
+                });
+                s_energySaverToken = PowerManager::EnergySaverStatusChanged([dq](auto&&, auto&&) {
+                    dq.TryEnqueue([]() {
+                        bool enabled = (PowerManager::EnergySaverStatus() == EnergySaverStatus::On);
+                        OnPowerSavingBroadcast(enabled, true);
+                    });
+                });
+                s_powerEventsSubscribed = true;
+            } catch (...) {
+            }
+        }
+    } else if (s_hWnd) {
         SetTimer(s_hWnd, IDT_SCHEDULE_TICK, 15000, NULL);
     }
     Refresh();
@@ -111,8 +166,27 @@ void Init(HWND hWnd) {
 }
 
 void Uninit() {
+    s_gradualTransitions.clear();
+    if (s_powerEventsSubscribed) {
+        try {
+            using namespace winrt::Microsoft::Windows::System::Power;
+            PowerManager::PowerSupplyStatusChanged(s_powerSupplyToken);
+            PowerManager::EnergySaverStatusChanged(s_energySaverToken);
+        } catch (...) {
+        }
+        s_powerSupplyToken = {};
+        s_energySaverToken = {};
+        s_powerEventsSubscribed = false;
+    }
+    if (s_tickTimer) {
+        s_tickTimer.Stop();
+        s_tickTimer = nullptr;
+    }
+    if (s_exactTimer) {
+        s_exactTimer.Stop();
+        s_exactTimer = nullptr;
+    }
     if (s_hWnd) {
-        s_gradualTransitions.clear();
         KillTimer(s_hWnd, IDT_SCHEDULE_TICK);
         KillTimer(s_hWnd, IDT_SCHEDULE_EXACT);
         s_hWnd = NULL;
@@ -280,7 +354,7 @@ int GetDesiredStateForConfig(const MonitorControlConfig& cfg) {
 }
 
 static void ScheduleExactNextSecondIfImminent(const MonitorControlConfig& cfg, const SYSTEMTIME& st) {
-    if (!s_hWnd || cfg.scheduleMode == 0) return;
+    if ((!s_hWnd && !s_exactTimer) || cfg.scheduleMode == 0) return;
     int nowM = st.wHour * 60 + st.wMinute;
     int nextM = (nowM + 1) % 1440;
     bool hit = false;
@@ -304,7 +378,13 @@ static void ScheduleExactNextSecondIfImminent(const MonitorControlConfig& cfg, c
     }
     if (hit) {
         UINT ms = (UINT)((std::max)(1, 60 - (int)st.wSecond)) * 1000u + 50u;
-        SetTimer(s_hWnd, IDT_SCHEDULE_EXACT, ms, NULL);
+        if (s_exactTimer) {
+            s_exactTimer.Stop();
+            s_exactTimer.Interval(std::chrono::milliseconds(ms));
+            s_exactTimer.Start();
+        } else if (s_hWnd) {
+            SetTimer(s_hWnd, IDT_SCHEDULE_EXACT, ms, NULL);
+        }
     }
 }
 

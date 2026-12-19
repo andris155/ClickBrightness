@@ -4,6 +4,8 @@
 #include <dwmapi.h>
 #include <shellapi.h>
 #include <algorithm>
+#include <winrt/Windows.UI.h>
+#include <winrt/Windows.UI.ViewManagement.h>
 
 #pragma comment(lib, "dwmapi.lib")
 
@@ -30,6 +32,12 @@ public:
     }
 
     static bool IsWindowsAppLightTheme() {
+        try {
+            winrt::Windows::UI::ViewManagement::UISettings uiSettings;
+            auto bg = uiSettings.GetColorValue(winrt::Windows::UI::ViewManagement::UIColorType::Background);
+            return ((5 * bg.G) + (2 * bg.R) + bg.B) > (8 * 128);
+        } catch (...) {
+        }
         DWORD val = 1;
         DWORD cb = sizeof(val);
         LONG res = RegGetValueW(
@@ -104,7 +112,20 @@ private:
     static SystemAccentColors QuerySystemAccentColors() {
         SystemAccentColors colors;
 
-        // 1. Primary: Query AccentPalette from Explorer\Accent
+        // 1. Primary: Query via WinRT UISettings API
+        try {
+            winrt::Windows::UI::ViewManagement::UISettings uiSettings;
+            auto base = uiSettings.GetColorValue(winrt::Windows::UI::ViewManagement::UIColorType::Accent);
+            auto light2 = uiSettings.GetColorValue(winrt::Windows::UI::ViewManagement::UIColorType::AccentLight2);
+            auto dark1 = uiSettings.GetColorValue(winrt::Windows::UI::ViewManagement::UIColorType::AccentDark1);
+            colors.baseColor   = RGB(base.R, base.G, base.B);
+            colors.light2Color = RGB(light2.R, light2.G, light2.B);
+            colors.dark1Color  = RGB(dark1.R, dark1.G, dark1.B);
+            return colors;
+        } catch (...) {
+        }
+
+        // 2. Fallback: Query AccentPalette from Explorer\Accent
         // AccentPalette is an 8-color binary array (32 bytes, each color is R, G, B, 0):
         // Index 1 (offset 4): AccentLight2 (used by Windows 11 in dark mode)
         // Index 3 (offset 12): AccentBase (user-chosen base accent color)

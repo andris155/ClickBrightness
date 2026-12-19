@@ -33,6 +33,10 @@
 #include <roerrorapi.h>
 #include <dbt.h>
 #include <wtsapi32.h>
+
+static winrt::Windows::UI::ViewManagement::UISettings s_uiSettings{ nullptr };
+static winrt::event_token s_uiColorChangedToken{};
+static bool s_uiColorChangedSubscribed = false;
 #include <thread>
 #include <atomic>
 
@@ -861,6 +865,13 @@ static LRESULT CALLBACK MainWndProc(HWND hwnd, UINT uMsg, WPARAM wParam, LPARAM 
         g_FlyoutWindow.Destroy();
         WTSUnRegisterSessionNotification(hwnd);
         ScheduleManager::Uninit();
+        if (s_uiColorChangedSubscribed && s_uiSettings)
+        {
+            try { s_uiSettings.ColorValuesChanged(s_uiColorChangedToken); } catch (...) {}
+            s_uiColorChangedToken = {};
+            s_uiColorChangedSubscribed = false;
+        }
+        s_uiSettings = nullptr;
         g_OverlayWindow.Destroy();
         g_MonitorManager.Cleanup();
         PostQuitMessage(0);
@@ -1046,6 +1057,34 @@ namespace winrt::ClickBrightness::implementation
             if (g_hMainWnd)
             {
                 ScheduleManager::Init(g_hMainWnd);
+            }
+
+            if (!s_uiColorChangedSubscribed)
+            {
+                try
+                {
+                    auto dq = winrt::Microsoft::UI::Dispatching::DispatcherQueue::GetForCurrentThread();
+                    s_uiSettings = winrt::Windows::UI::ViewManagement::UISettings();
+                    s_uiColorChangedToken = s_uiSettings.ColorValuesChanged([dq](auto&&, auto&&)
+                    {
+                        if (dq)
+                        {
+                            dq.TryEnqueue([]()
+                            {
+                                if (!g_hMainWnd) return;
+                                ThemeHelper::GetAccentColors(true);
+                                g_OverlayWindow.OnThemeChanged();
+                                g_FlyoutWindow.OnThemeChanged();
+                                g_TrayIcon.OnThemeChanged();
+                                OnSettingsThemeChanged();
+                            });
+                        }
+                    });
+                    s_uiColorChangedSubscribed = true;
+                }
+                catch (...)
+                {
+                }
             }
 
             // Setup IPC named events
