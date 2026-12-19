@@ -221,11 +221,12 @@ ClickBrightness.exe --flyout
      - *C++ (v143 or v145) Universal Windows Platform tools*
      - *MSVC v143/v145 - VS 2022 C++ ARM64 build tools* (if building ARM64)
      - *Windows 10/11 SDK* (10.0.26100.0 or 10.0.22621.0)
-2. **WiX Toolset v5** (only required if building `.msi` installers):
+2. **WiX Toolset v7** (only required if building `.msi` installers):
    ```cmd
-   dotnet tool install --global wix --version 5.0.2
-   wix extension add WixToolset.UI.wixext/5.0.2
-   wix extension add WixToolset.Util.wixext/5.0.2
+   dotnet tool install --global wix --version 7.0.1
+   wix eula accept wix7
+   wix extension add -g WixToolset.UI.wixext/7.0.1
+   wix extension add -g WixToolset.Util.wixext/7.0.1
    ```
 
 ### Building
@@ -263,7 +264,7 @@ build-portable-arm64.bat
 
 *Options:*
 - `build.bat [Release|Debug] [x64|ARM64] [-c|--clean] [--no-pause] [-h|--help]`
-- `build-installer.bat [x64|arm64|all] [--no-pause] [-h|--help]` (auto-installs WiX v5.0.2 & extensions if missing)
+- `build-installer.bat [x64|arm64|all] [--no-pause] [-h|--help]` (auto-installs WiX v7.0.1 & extensions if missing)
 - `build-portable.bat [x64|arm64|all] [--no-pause] [-h|--help]` (defaults to `x64`; `build-portable-arm64.bat` targets `ARM64`)
 
 Outputs are placed in `bin\<Platform>\Release\` (binaries) and `bin\` (`.msi` installers and `-portable.zip` archives).

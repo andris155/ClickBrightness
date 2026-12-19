@@ -2,7 +2,7 @@
 setlocal enabledelayedexpansion
 
 echo ===================================================
-echo Building ClickBrightness MSI Installer (WiX v5)
+echo Building ClickBrightness MSI Installer (WiX v7)
 echo ===================================================
 echo.
 
@@ -12,6 +12,7 @@ cd /d "%~dp0"
 set "ARCH=x64"
 set "NO_PAUSE=0"
 set "VERSION="
+set "WIX_VERSION=7.0.1"
 set "BUILD_ERR=0"
 
 :parse_args
@@ -64,8 +65,8 @@ if "%VERSION%"=="" (
 :: Check if WiX is installed
 where wix >nul 2>&1
 if %ERRORLEVEL% neq 0 (
-    echo [INFO] WiX CLI tool not found. Installing WiX v5.0.2 via dotnet tool...
-    dotnet tool install --global wix --version 5.0.2
+    echo [INFO] WiX CLI tool not found. Installing WiX v%WIX_VERSION% via dotnet tool...
+    dotnet tool install --global wix --version %WIX_VERSION%
     if %ERRORLEVEL% neq 0 (
         echo [ERROR] Failed to install WiX toolset. Please ensure .NET SDK is installed.
         if "%NO_PAUSE%"=="0" pause
@@ -73,17 +74,17 @@ if %ERRORLEVEL% neq 0 (
     )
 )
 
-:: Ensure extensions are present (only install if missing)
-wix extension list -g 2>nul | findstr /i "WixToolset.UI.wixext" >nul
+:: Ensure extensions are present (only install if missing or damaged)
+wix extension list -g -acceptEula wix7 2>nul | findstr /i /c:"WixToolset.UI.wixext %WIX_VERSION%" | findstr /i /v "damaged" >nul
 if %ERRORLEVEL% neq 0 (
-    echo Installing WixToolset.UI.wixext...
-    wix extension add WixToolset.UI.wixext/5.0.2 -g
+    echo Installing WixToolset.UI.wixext/%WIX_VERSION%...
+    wix extension add -g -acceptEula wix7 WixToolset.UI.wixext/%WIX_VERSION%
     if !ERRORLEVEL! neq 0 exit /b !ERRORLEVEL!
 )
-wix extension list -g 2>nul | findstr /i "WixToolset.Util.wixext" >nul
+wix extension list -g -acceptEula wix7 2>nul | findstr /i /c:"WixToolset.Util.wixext %WIX_VERSION%" | findstr /i /v "damaged" >nul
 if %ERRORLEVEL% neq 0 (
-    echo Installing WixToolset.Util.wixext...
-    wix extension add WixToolset.Util.wixext/5.0.2 -g
+    echo Installing WixToolset.Util.wixext/%WIX_VERSION%...
+    wix extension add -g -acceptEula wix7 WixToolset.Util.wixext/%WIX_VERSION%
     if !ERRORLEVEL! neq 0 exit /b !ERRORLEVEL!
 )
 
@@ -132,9 +133,10 @@ if not exist "%SOURCE_DIR%\ClickBrightness.exe" (
 )
 
 wix build "%~dp0installer\Package.wxs" ^
+    -acceptEula wix7 ^
     -arch %LOWER_ARCH% ^
-    -ext WixToolset.UI.wixext ^
-    -ext WixToolset.Util.wixext ^
+    -ext WixToolset.UI.wixext/%WIX_VERSION% ^
+    -ext WixToolset.Util.wixext/%WIX_VERSION% ^
     -d ProjectDir="%~dp0." ^
     -d SourceDir="%SOURCE_DIR%" ^
     -d Version="%VERSION%" ^
