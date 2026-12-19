@@ -724,6 +724,11 @@ namespace winrt::ClickBrightness::implementation
 
         UpdateTitleBarButtons(isDark);
         UpdateScheduleTimeline();
+
+        if (m_hasAvailableUpdate && !m_availableUpdate.releaseNotes.empty())
+        {
+            ShowUpdateAvailableUI(m_availableUpdate);
+        }
     }
 
     UINT SettingsWindow::GetCurrentDpi()
@@ -4427,6 +4432,34 @@ namespace winrt::ClickBrightness::implementation
     {
         winrt::Microsoft::UI::Xaml::Media::Brush TryGetThemeBrush(const wchar_t* key)
         {
+            const bool isDark = ThemeHelper::IsAppInDarkMode(g_Settings.appTheme);
+            auto makeBrush = [](uint8_t a, uint8_t r, uint8_t g, uint8_t b)
+            {
+                return winrt::Microsoft::UI::Xaml::Media::SolidColorBrush(
+                    winrt::Microsoft::UI::ColorHelper::FromArgb(a, r, g, b));
+            };
+
+            if (wcscmp(key, L"TextFillColorPrimaryBrush") == 0)
+            {
+                return isDark ? makeBrush(255, 255, 255, 255) : makeBrush(228, 0, 0, 0);
+            }
+            if (wcscmp(key, L"TextFillColorSecondaryBrush") == 0)
+            {
+                return isDark ? makeBrush(200, 255, 255, 255) : makeBrush(158, 0, 0, 0);
+            }
+            if (wcscmp(key, L"CardBackgroundFillColorDefaultBrush") == 0)
+            {
+                return isDark ? makeBrush(13, 255, 255, 255) : makeBrush(179, 255, 255, 255);
+            }
+            if (wcscmp(key, L"CardStrokeColorDefaultBrush") == 0)
+            {
+                return isDark ? makeBrush(26, 0, 0, 0) : makeBrush(15, 0, 0, 0);
+            }
+            if (wcscmp(key, L"DividerStrokeColorDefaultBrush") == 0)
+            {
+                return isDark ? makeBrush(21, 255, 255, 255) : makeBrush(15, 0, 0, 0);
+            }
+
             try
             {
                 auto res = winrt::Microsoft::UI::Xaml::Application::Current().Resources();

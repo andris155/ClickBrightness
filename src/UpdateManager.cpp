@@ -26,7 +26,7 @@ namespace UpdateManager
     namespace
     {
         constexpr wchar_t GITHUB_API_HOST[] = L"api.github.com";
-        constexpr wchar_t GITHUB_LATEST_PATH[] = L"/repos/andris155/ClickBrightness/releases/latest";
+        constexpr wchar_t GITHUB_RELEASES_PATH[] = L"/repos/andris155/ClickBrightness/releases?per_page=30";
         constexpr wchar_t USER_AGENT[] = L"ClickBrightness-Updater/" APP_VERSION_WSTR;
         constexpr long long AUTO_CHECK_INTERVAL_SEC = 24LL * 60LL * 60LL; // 24 hours
 
@@ -263,6 +263,21 @@ namespace UpdateManager
             return L"";
         }
 
+        bool GetJsonBool(const winrt::Windows::Data::Json::JsonObject& obj, const wchar_t* key, bool defVal = false)
+        {
+            try
+            {
+                if (!obj.HasKey(key)) return defVal;
+                auto val = obj.Lookup(key);
+                if (val.ValueType() == winrt::Windows::Data::Json::JsonValueType::Boolean)
+                {
+                    return val.GetBoolean();
+                }
+            }
+            catch (...) {}
+            return defVal;
+        }
+
         uint64_t GetJsonUint64(const winrt::Windows::Data::Json::JsonObject& obj, const wchar_t* key)
         {
             try
@@ -291,7 +306,7 @@ namespace UpdateManager
             return L"";
         }
 
-        std::wstring TrimReleaseNotes(const std::wstring& body)
+        std::wstring TrimReleaseNotes(const std::wstring& body, size_t maxLen = 8000)
         {
             std::wstring trimmed = body;
             while (!trimmed.empty() && (trimmed.front() == L'\r' || trimmed.front() == L'\n' || trimmed.front() == L' '))
@@ -302,9 +317,9 @@ namespace UpdateManager
             {
                 trimmed.pop_back();
             }
-            if (trimmed.size() > 8000)
+            if (trimmed.size() > maxLen)
             {
-                trimmed.resize(8000);
+                trimmed.resize(maxLen);
                 trimmed += L"...";
             }
             return trimmed;
@@ -484,7 +499,7 @@ namespace UpdateManager
         WinHttpHandle hRequest(WinHttpOpenRequest(
             hConnect,
             L"GET",
-            GITHUB_LATEST_PATH,
+            GITHUB_RELEASES_PATH,
             nullptr,
             WINHTTP_NO_REFERER,
             WINHTTP_DEFAULT_ACCEPT_TYPES,
@@ -551,29 +566,102 @@ namespace UpdateManager
         try
         {
             using namespace winrt::Windows::Data::Json;
-            JsonObject root;
-            if (!JsonObject::TryParse(bodyWide, root))
+            JsonArray releasesArray;
+            if (!JsonArray::TryParse(bodyWide, releasesArray))
             {
                 result.status = CheckStatus::ParseError;
-                result.errorMessage = L"Failed to parse GitHub release metadata.";
+                result.errorMessage = L"Failed to parse GitHub releases metadata.";
                 return result;
             }
+
+            struct ParsedRelease
+            {
+                std::wstring tagName;
+                std::wstring version;
+                std::wstring name;
+                std::wstring body;
+                std::wstring htmlUrl;
+                JsonObject jsonObj{ nullptr };
+            };
+
+            std::vector<ParsedRelease> validReleases;
+            for (uint32_t i = 0; i < releasesArray.Size(); ++i)
+            {
+                auto item = releasesArray.GetAt(i);
+                if (item.ValueType() != JsonValueType::Object) continue;
+                JsonObject obj = item.GetObject();
+                if (GetJsonBool(obj, L"draft", false) || GetJsonBool(obj, L"prerelease", false))
+                {
+                    continue;
+                }
+
+                std::wstring tag = GetJsonString(obj, L"tag_name");
+                int maj = 0, min = 0, pat = 0;
+                if (!ParseSemVer(tag, maj, min, pat)) continue;
+
+                ParsedRelease pr;
+                pr.tagName = std::move(tag);
+                pr.version = std::to_wstring(maj) + L"." + std::to_wstring(min) + L"." + std::to_wstring(pat);
+                pr.name = GetJsonString(obj, L"name");
+                pr.body = TrimReleaseNotes(GetJsonString(obj, L"body"), 8000);
+                pr.htmlUrl = GetJsonString(obj, L"html_url");
+                pr.jsonObj = std::move(obj);
+                validReleases.push_back(std::move(pr));
+            }
+
+            if (validReleases.empty())
+            {
+                result.status = CheckStatus::ParseError;
+                result.errorMessage = L"No valid published releases found.";
+                return result;
+            }
+
+            std::sort(validReleases.begin(), validReleases.end(), [](const ParsedRelease& a, const ParsedRelease& b)
+            {
+                return CompareSemVer(a.version, b.version) > 0;
+            });
+
+            const ParsedRelease& latest = validReleases.front();
+            const std::wstring currentVer = GetEffectiveCurrentVersion();
 
             ReleaseInfo info;
-            info.tagName = GetJsonString(root, L"tag_name");
-            info.releaseName = GetJsonString(root, L"name");
-            info.releaseNotes = TrimReleaseNotes(GetJsonString(root, L"body"));
-            info.htmlUrl = GetJsonString(root, L"html_url");
+            info.tagName = latest.tagName;
+            info.version = latest.version;
+            info.releaseName = latest.name;
+            info.htmlUrl = latest.htmlUrl;
             info.mode = DetectUpdateMode();
 
-            int maj = 0, min = 0, pat = 0;
-            if (!ParseSemVer(info.tagName, maj, min, pat))
+            // Collect release notes for every version strictly newer than currentVer
+            std::vector<const ParsedRelease*> newerReleases;
+            for (const auto& pr : validReleases)
             {
-                result.status = CheckStatus::ParseError;
-                result.errorMessage = L"Invalid version tag in latest release.";
-                return result;
+                if (CompareSemVer(pr.version, currentVer) > 0)
+                {
+                    newerReleases.push_back(&pr);
+                }
             }
-            info.version = std::to_wstring(maj) + L"." + std::to_wstring(min) + L"." + std::to_wstring(pat);
+
+            if (newerReleases.size() <= 1)
+            {
+                info.releaseNotes = latest.body;
+            }
+            else
+            {
+                std::wstring combined;
+                for (const ParsedRelease* pr : newerReleases)
+                {
+                    if (!combined.empty())
+                    {
+                        combined += L"\n\n---\n\n";
+                    }
+                    combined += L"# v" + pr->version;
+                    if (!pr->body.empty())
+                    {
+                        combined += L"\n\n" + pr->body;
+                    }
+                }
+                info.releaseNotes = TrimReleaseNotes(combined, 16000);
+            }
 
             const std::wstring arch = GetBuildArchLower();
             const std::wstring wantSuffix = (info.mode == UpdateMode::PortableZip)
@@ -583,9 +671,9 @@ namespace UpdateManager
                 ? L".zip"
                 : L".msi";
 
-            if (root.HasKey(L"assets"))
+            if (latest.jsonObj.HasKey(L"assets"))
             {
-                auto assetsVal = root.Lookup(L"assets");
+                auto assetsVal = latest.jsonObj.Lookup(L"assets");
                 if (assetsVal.ValueType() == JsonValueType::Array)
                 {
                     auto assets = assetsVal.GetArray();
@@ -622,7 +710,7 @@ namespace UpdateManager
             }
 
             result.release = std::move(info);
-            int cmp = CompareSemVer(result.release.version, GetEffectiveCurrentVersion());
+            int cmp = CompareSemVer(result.release.version, currentVer);
             result.status = (cmp > 0) ? CheckStatus::UpdateAvailable : CheckStatus::UpToDate;
             return result;
         }

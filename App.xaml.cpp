@@ -80,30 +80,11 @@ static bool EnsureAppNotificationsRegistered(winrt::Microsoft::UI::Dispatching::
         if (!AppNotificationManager::IsSupported()) return false;
         auto manager = AppNotificationManager::Default();
         s_appNotificationToken = manager.NotificationInvoked(
-            [dq](AppNotificationManager const&, AppNotificationActivatedEventArgs const& args)
+            [dq](AppNotificationManager const&, AppNotificationActivatedEventArgs const&)
             {
-                std::wstring action;
-                std::wstring version;
-                try
+                dq.TryEnqueue([]()
                 {
-                    auto map = args.Arguments();
-                    if (map.HasKey(L"action")) action = std::wstring(map.Lookup(L"action"));
-                    if (map.HasKey(L"version")) version = std::wstring(map.Lookup(L"version"));
-                }
-                catch (...) {}
-
-                dq.TryEnqueue([action = std::move(action), version = std::move(version)]()
-                {
-                    if (action == L"skip_update" && !version.empty())
-                    {
-                        g_Settings.skippedUpdateVersion = version;
-                        g_Settings.Save();
-                        UpdateManager::ClearPendingBackgroundUpdate();
-                    }
-                    else
-                    {
-                        ShowSettingsAboutPage();
-                    }
+                    ShowSettingsAboutPage();
                 });
             });
         manager.Register();
