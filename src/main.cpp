@@ -4,6 +4,7 @@
 #include "CliParser.h"
 #include "MonitorManager.h"
 #include "Settings.h"
+#include "UpdateManager.h"
 #include "version.h"
 #include <winrt/Microsoft.Windows.AppLifecycle.h>
 
@@ -43,6 +44,30 @@ int WINAPI wWinMain(_In_ HINSTANCE hInstance, _In_opt_ HINSTANCE hPrevInstance, 
             }
         };
         tryParseSim(fullCmd);
+
+        // Parse optional --simulate-version=X.Y.Z / --simulate-version X.Y.Z for updater testing
+        auto tryParseSimVersion = [&](const std::wstring& cmdStr) {
+            std::wstring lower = cmdStr;
+            if (!lower.empty()) CharLowerBuffW(&lower[0], (DWORD)lower.size());
+            const wchar_t* keys[] = { L"--simulate-version=", L"--simulate-version " };
+            for (const wchar_t* k : keys) {
+                size_t pos = lower.find(k);
+                if (pos != std::wstring::npos) {
+                    size_t valPos = pos + wcslen(k);
+                    while (valPos < cmdStr.size() && cmdStr[valPos] == L' ') valPos++;
+                    size_t endPos = valPos;
+                    while (endPos < cmdStr.size() && cmdStr[endPos] != L' ' && cmdStr[endPos] != L'\t' && cmdStr[endPos] != L'"') endPos++;
+                    std::wstring verStr = cmdStr.substr(valPos, endPos - valPos);
+                    if (!verStr.empty() && (verStr[0] == L'v' || verStr[0] == L'V')) verStr.erase(0, 1);
+                    int maj = 0, min = 0, pat = 0;
+                    if (!verStr.empty() && UpdateManager::ParseSemVer(verStr, maj, min, pat)) {
+                        g_Settings.cliSimulateVersionOverride = std::to_wstring(maj) + L"." + std::to_wstring(min) + L"." + std::to_wstring(pat);
+                    }
+                    break;
+                }
+            }
+        };
+        tryParseSimVersion(fullCmd);
     }
 
     // Initialize WinRT apartment early for AppLifecycle single-instance check

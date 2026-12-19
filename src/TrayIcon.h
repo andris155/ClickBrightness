@@ -34,6 +34,7 @@ public:
 
     bool UpdateBrightness(int brightness);
     bool UpdateBrightnessForTarget(const std::wstring& targetMonitorId, int brightness);
+    void ShowBalloonNotification(const std::wstring& title, const std::wstring& message);
     void SyncExtraTrayIcons(bool forceRefresh = false);
     std::wstring GetTargetMonitorByTrayId(UINT uId) const;
     bool ResolveWheelTarget(UINT targetToken, std::wstring& outMonitorId, int& outShowOsdOverride) const;

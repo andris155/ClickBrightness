@@ -2,6 +2,7 @@
 
 #include "SettingsWindow.g.h"
 #include "SettingsWindow.xaml.g.h"
+#include "UpdateManager.h"
 #include <winrt/Microsoft.UI.Dispatching.h>
 #include <winrt/Microsoft.UI.Windowing.h>
 
@@ -13,6 +14,7 @@ namespace winrt::ClickBrightness::implementation
         ~SettingsWindow();
 
         void ShowWindow();
+        void ShowAboutPage();
         void HideWindow();
         void LoadSettingsToUI();
         void ApplyAndSave();
@@ -58,6 +60,9 @@ namespace winrt::ClickBrightness::implementation
 
         void EnsureTrayTabLoaded();
         void EnsureAboutTabLoaded();
+        void StartUpdateCheck(bool userInitiated);
+        void ShowUpdateAvailableUI(const UpdateManager::ReleaseInfo& release);
+        void StartUpdateDownloadAndInstall();
 
         static LRESULT CALLBACK LowLevelKeyboardProc(int nCode, WPARAM wParam, LPARAM lParam);
         static LRESULT CALLBACK SubclassProc(HWND hWnd, UINT uMsg, WPARAM wParam, LPARAM lParam, UINT_PTR uIdSubclass, DWORD_PTR dwRefData);
@@ -90,6 +95,10 @@ namespace winrt::ClickBrightness::implementation
         bool m_isClosing{ false };
         bool m_trayTabLoaded{ false };
         bool m_aboutTabLoaded{ false };
+        bool m_updateCheckInProgress{ false };
+        bool m_updateDownloadInProgress{ false };
+        bool m_hasAvailableUpdate{ false };
+        UpdateManager::ReleaseInfo m_availableUpdate;
         std::vector<std::wstring> m_cachedMonitorIds;
         std::wstring m_selectedConfigMonitorId;
         std::wstring m_pendingMainMonitorId;

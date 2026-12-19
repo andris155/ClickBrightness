@@ -165,6 +165,7 @@ void AppSettings::ResetToDefaults() {
     bool savedStartWithWindows = startWithWindows;
     int savedSimCount = simulateMonitorsCount;
     int savedCliSimOverride = cliSimulateMonitorsOverride;
+    std::wstring savedCliSimVersionOverride = cliSimulateVersionOverride;
     std::wstring savedMainMonitorId = mainMonitorId;
     auto savedConfigs = monitorConfigs;
 
@@ -174,6 +175,7 @@ void AppSettings::ResetToDefaults() {
     startWithWindows = savedStartWithWindows;
     simulateMonitorsCount = savedSimCount;
     cliSimulateMonitorsOverride = savedCliSimOverride;
+    cliSimulateVersionOverride = savedCliSimVersionOverride;
     mainMonitorId = savedMainMonitorId;
     monitorConfigs = std::move(savedConfigs);
 
@@ -236,6 +238,7 @@ bool AppSettings::ImportFromFile(const std::wstring& path) {
     auto applyIni = [&](const IniFile& f, bool importMode) {
         int savedSimCount = simulateMonitorsCount;
         int savedCliSimOverride = cliSimulateMonitorsOverride;
+        std::wstring savedCliSimVersionOverride = cliSimulateVersionOverride;
         bool savedHasPlacement = settingsWindowHasPlacement;
         int savedWinX = settingsWindowX;
         int savedWinY = settingsWindowY;
@@ -331,6 +334,15 @@ bool AppSettings::ImportFromFile(const std::wstring& path) {
         language = f.GetString(L"General", L"Language", L"default");
         if (language.empty()) language = L"default";
 
+        autoCheckUpdates = (f.GetInt(L"General", L"AutoCheckUpdates", 1) != 0);
+        {
+            std::wstring lastCheckStr = f.GetString(L"General", L"LastUpdateCheck", L"0");
+            wchar_t* endPtr = nullptr;
+            long long parsed = _wcstoi64(lastCheckStr.c_str(), &endPtr, 10);
+            lastUpdateCheckUnix = (endPtr != lastCheckStr.c_str() && parsed > 0) ? parsed : 0;
+        }
+        skippedUpdateVersion = f.GetString(L"General", L"SkippedUpdateVersion", L"");
+
         overlayTheme = f.GetInt(L"Overlay", L"Theme", 0);
         if (overlayTheme < 0 || overlayTheme > 2) overlayTheme = 0;
 
@@ -372,6 +384,7 @@ bool AppSettings::ImportFromFile(const std::wstring& path) {
             settingsWindowMaximized = savedWinMax;
             simulateMonitorsCount = savedSimCount;
             cliSimulateMonitorsOverride = savedCliSimOverride;
+            cliSimulateVersionOverride = savedCliSimVersionOverride;
         } else {
             settingsWindowHasPlacement = (f.GetInt(L"State", L"SettingsWindowHasPlacement", 0) != 0);
             settingsWindowX = f.GetInt(L"State", L"SettingsWindowX", 0);
@@ -627,6 +640,9 @@ bool AppSettings::ExportToFile(const std::wstring& path) const {
     addLine(L"AppTheme", std::to_wstring(appTheme));
     addLine(L"TransparencyEnabled", transparencyEnabled ? L"1" : L"0");
     addLine(L"Language", language);
+    addLine(L"AutoCheckUpdates", autoCheckUpdates ? L"1" : L"0");
+    addLine(L"LastUpdateCheck", std::to_wstring(lastUpdateCheckUnix));
+    addLine(L"SkippedUpdateVersion", skippedUpdateVersion);
 
     std::wstring cfgIds;
     for (const auto& kv : monitorConfigs) {

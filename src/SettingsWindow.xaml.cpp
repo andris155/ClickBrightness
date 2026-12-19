@@ -22,6 +22,8 @@
 #include "LocalizationManager.h"
 #include "ScheduleManager.h"
 
+extern void ExitApp();
+
 #include <microsoft.ui.xaml.window.h>
 #include <winrt/Microsoft.UI.Composition.SystemBackdrops.h>
 #include <winrt/Microsoft.UI.Dispatching.h>
@@ -1095,7 +1097,9 @@ namespace winrt::ClickBrightness::implementation
                 { g_Loc.Get(L"Opt_FlyoutButtonDelay", L"Button Clicking Delay").c_str(), catTim, L"flyout button click delay debounce", L"Timings_Flyout", FlyoutButtonDelayToggle() },
                 { g_Loc.Get(L"Opt_FlyoutButtonWaitTime", L"Button Wait Time (ms)").c_str(), catTim, L"flyout button wait time ms", L"Timings_Flyout", FlyoutButtonDelaySlider() },
 
-                { g_Loc.Get(L"About_Title", L"About ClickBrightness").c_str(), g_Loc.Get(L"Nav_About", L"About").c_str(), L"about version info license github open source", L"About", AboutPanel() }
+                { g_Loc.Get(L"About_Title", L"About ClickBrightness").c_str(), g_Loc.Get(L"Nav_About", L"About").c_str(), L"about version info license github open source", L"About", AboutPanel() },
+                { g_Loc.Get(L"Update_AutoCheckTitle", L"Automatically check for updates").c_str(), g_Loc.Get(L"Nav_About", L"About").c_str(), L"update auto check github releases version upgrade", L"About", AutoCheckUpdatesToggle() },
+                { g_Loc.Get(L"Update_CheckTitle", L"Software Updates").c_str(), g_Loc.Get(L"Nav_About", L"About").c_str(), L"update check download install github releases upgrade", L"About", CheckUpdatesButton() }
             };
         };
 
@@ -4234,6 +4238,56 @@ namespace winrt::ClickBrightness::implementation
             }
         });
 
+        // Auto Updater controls
+        AutoCheckUpdatesToggle().Toggled([this](auto&&, auto&&)
+        {
+            if (m_isUpdatingUI) return;
+            bool on = AutoCheckUpdatesToggle().IsOn();
+            g_Settings.autoCheckUpdates = on;
+            AutoCheckUpdatesStatusText().Text(on ? g_Loc.Get(L"Common_On", L"On") : g_Loc.Get(L"Common_Off", L"Off"));
+            g_Settings.Save();
+        });
+
+        UpdateStatusInfoBar().Closed([this](auto&&, auto&&)
+        {
+            UpdateStatusInfoBar().Margin({ 0, 0, 0, 0 });
+        });
+
+        CheckUpdatesButton().Click([this](auto&&, auto&&)
+        {
+            StartUpdateCheck(true);
+        });
+
+        DownloadInstallUpdateButton().Click([this](auto&&, auto&&)
+        {
+            StartUpdateDownloadAndInstall();
+        });
+
+        OpenReleasePageButton().Click([this](auto&&, auto&&)
+        {
+            if (!m_availableUpdate.htmlUrl.empty())
+            {
+                ShellExecuteW(nullptr, L"open", m_availableUpdate.htmlUrl.c_str(), nullptr, nullptr, SW_SHOWNORMAL);
+            }
+            else
+            {
+                ShellExecuteW(nullptr, L"open", L"https://github.com/andris155/ClickBrightness/releases", nullptr, nullptr, SW_SHOWNORMAL);
+            }
+        });
+
+        SkipUpdateButton().Click([this](auto&&, auto&&)
+        {
+            if (!m_availableUpdate.version.empty())
+            {
+                g_Settings.skippedUpdateVersion = m_availableUpdate.version;
+                g_Settings.Save();
+            }
+            UpdateManager::ClearPendingBackgroundUpdate();
+            m_hasAvailableUpdate = false;
+            UpdateAvailableCard().Visibility(Visibility::Collapsed);
+            UpdateStatusInfoBar().IsOpen(false);
+        });
+
         // Confirm Reset All Defaults Button (inside ResetDefaultsButton Flyout)
         ConfirmResetDefaultsButton().Click([this](auto&&, auto&&)
         {
@@ -4304,7 +4358,15 @@ namespace winrt::ClickBrightness::implementation
 
     void SettingsWindow::EnsureAboutTabLoaded()
     {
-        if (m_aboutTabLoaded) return;
+        if (m_aboutTabLoaded)
+        {
+            UpdateManager::ReleaseInfo pending;
+            if (UpdateManager::HasPendingBackgroundUpdate(pending))
+            {
+                ShowUpdateAvailableUI(pending);
+            }
+            return;
+        }
         m_aboutTabLoaded = true;
 
         try
@@ -4338,6 +4400,259 @@ namespace winrt::ClickBrightness::implementation
             }
         }
         catch (...) {}
+
+        UpdateManager::ReleaseInfo pending;
+        if (UpdateManager::HasPendingBackgroundUpdate(pending))
+        {
+            ShowUpdateAvailableUI(pending);
+        }
+    }
+
+    void SettingsWindow::ShowAboutPage()
+    {
+        ShowWindow();
+        EnsureAboutTabLoaded();
+        if (m_isShowingSearchResults)
+        {
+            ExitSearchResults();
+        }
+        NavView().SelectedItem(NavItemAbout());
+    }
+
+    void SettingsWindow::ShowUpdateAvailableUI(const UpdateManager::ReleaseInfo& release)
+    {
+        m_availableUpdate = release;
+        m_hasAvailableUpdate = true;
+
+        std::wstring titleTmpl = g_Loc.Get(L"Update_StatusAvailableTitle", L"Update available: v%s");
+        wchar_t titleBuf[160] = {};
+        swprintf_s(titleBuf, titleTmpl.c_str(), release.version.c_str());
+        UpdateAvailableTitleText().Text(titleBuf);
+
+        std::wstring modeLabel = (release.mode == UpdateManager::UpdateMode::PortableZip)
+            ? g_Loc.Get(L"Update_ModePortable", L"Portable ZIP")
+            : g_Loc.Get(L"Update_ModeInstaller", L"MSI Installer");
+        if (release.downloadUrl.empty())
+        {
+            UpdateAvailableDescText().Text(g_Loc.Get(L"Update_StatusNoAsset", L"No matching package was found for this platform. You can download it from GitHub."));
+            DownloadInstallUpdateButton().Visibility(Visibility::Collapsed);
+        }
+        else
+        {
+            std::wstring descTmpl = g_Loc.Get(L"Update_StatusAvailableDesc", L"A newer version is ready to download from GitHub Releases (%s).");
+            wchar_t descBuf[256] = {};
+            swprintf_s(descBuf, descTmpl.c_str(), modeLabel.c_str());
+            UpdateAvailableDescText().Text(descBuf);
+            DownloadInstallUpdateButton().Visibility(Visibility::Visible);
+        }
+
+        if (!release.releaseNotes.empty())
+        {
+            UpdateReleaseNotesText().Text(release.releaseNotes);
+            UpdateReleaseNotesText().Visibility(Visibility::Visible);
+        }
+        else
+        {
+            UpdateReleaseNotesText().Visibility(Visibility::Collapsed);
+        }
+
+        UpdateDownloadProgressBar().Visibility(Visibility::Collapsed);
+        UpdateDownloadProgressBar().Value(0);
+        DownloadInstallUpdateButton().IsEnabled(true);
+        SkipUpdateButton().IsEnabled(true);
+        DownloadInstallUpdateButtonText().Text(g_Loc.Get(L"Update_BtnDownloadInstall", L"Download & Install"));
+        UpdateAvailableCard().Visibility(Visibility::Visible);
+    }
+
+    void SettingsWindow::StartUpdateCheck(bool userInitiated)
+    {
+        if (m_updateCheckInProgress || m_updateDownloadInProgress) return;
+        m_updateCheckInProgress = true;
+
+        CheckUpdatesButton().IsEnabled(false);
+        CheckUpdatesButtonText().Text(g_Loc.Get(L"Update_BtnChecking", L"Checking..."));
+        if (userInitiated)
+        {
+            UpdateStatusInfoBar().Severity(InfoBarSeverity::Informational);
+            UpdateStatusInfoBar().Title(g_Loc.Get(L"Update_CheckTitle", L"Software Updates"));
+            UpdateStatusInfoBar().Message(g_Loc.Get(L"Update_StatusChecking", L"Checking GitHub Releases for updates..."));
+            UpdateStatusInfoBar().Margin({ 0, 0, 0, 4 });
+            UpdateStatusInfoBar().IsOpen(true);
+        }
+
+        auto dispatcher = DispatcherQueue();
+        auto weakThis = get_weak();
+        UpdateManager::CheckForUpdatesAsync([weakThis, dispatcher, userInitiated](UpdateManager::CheckResult res)
+        {
+            dispatcher.TryEnqueue([weakThis, res = std::move(res), userInitiated]()
+            {
+                auto strong = weakThis.get();
+                if (!strong) return;
+                strong->m_updateCheckInProgress = false;
+                if (strong->m_isAppExiting || strong->m_isClosing) return;
+
+                strong->CheckUpdatesButton().IsEnabled(true);
+                strong->CheckUpdatesButtonText().Text(g_Loc.Get(L"Update_BtnCheck", L"Check for updates"));
+
+                if (res.status == UpdateManager::CheckStatus::UpdateAvailable)
+                {
+                    g_Settings.lastUpdateCheckUnix = UpdateManager::GetCurrentUnixTime();
+                    g_Settings.Save();
+                    UpdateManager::SetPendingBackgroundUpdate(res.release);
+                    strong->UpdateStatusInfoBar().IsOpen(false);
+                    strong->UpdateStatusInfoBar().Margin({ 0, 0, 0, 0 });
+                    strong->ShowUpdateAvailableUI(res.release);
+                }
+                else if (res.status == UpdateManager::CheckStatus::UpToDate)
+                {
+                    g_Settings.lastUpdateCheckUnix = UpdateManager::GetCurrentUnixTime();
+                    g_Settings.Save();
+                    UpdateManager::ClearPendingBackgroundUpdate();
+                    strong->m_hasAvailableUpdate = false;
+                    strong->UpdateAvailableCard().Visibility(Visibility::Collapsed);
+                    if (userInitiated)
+                    {
+                        std::wstring tmpl = g_Loc.Get(L"Update_StatusUpToDate", L"ClickBrightness is up to date (v%s).");
+                        std::wstring curVer = UpdateManager::GetEffectiveCurrentVersion();
+                        wchar_t buf[160] = {};
+                        swprintf_s(buf, tmpl.c_str(), curVer.c_str());
+                        strong->UpdateStatusInfoBar().Severity(InfoBarSeverity::Success);
+                        strong->UpdateStatusInfoBar().Title(g_Loc.Get(L"Update_CheckTitle", L"Software Updates"));
+                        strong->UpdateStatusInfoBar().Message(buf);
+                        strong->UpdateStatusInfoBar().Margin({ 0, 0, 0, 4 });
+                        strong->UpdateStatusInfoBar().IsOpen(true);
+                    }
+                }
+                else if (res.status == UpdateManager::CheckStatus::RateLimited)
+                {
+                    if (userInitiated)
+                    {
+                        strong->UpdateStatusInfoBar().Severity(InfoBarSeverity::Warning);
+                        strong->UpdateStatusInfoBar().Title(g_Loc.Get(L"Update_StatusErrorTitle", L"Update check failed"));
+                        strong->UpdateStatusInfoBar().Message(g_Loc.Get(L"Update_StatusRateLimited", L"GitHub API rate limit reached. Please try again later."));
+                        strong->UpdateStatusInfoBar().Margin({ 0, 0, 0, 4 });
+                        strong->UpdateStatusInfoBar().IsOpen(true);
+                    }
+                }
+                else
+                {
+                    if (userInitiated)
+                    {
+                        strong->UpdateStatusInfoBar().Severity(InfoBarSeverity::Error);
+                        strong->UpdateStatusInfoBar().Title(g_Loc.Get(L"Update_StatusErrorTitle", L"Update check failed"));
+                        strong->UpdateStatusInfoBar().Message(res.errorMessage);
+                        strong->UpdateStatusInfoBar().Margin({ 0, 0, 0, 4 });
+                        strong->UpdateStatusInfoBar().IsOpen(true);
+                    }
+                }
+            });
+        });
+    }
+
+    void SettingsWindow::StartUpdateDownloadAndInstall()
+    {
+        if (!m_hasAvailableUpdate || m_updateDownloadInProgress || m_availableUpdate.downloadUrl.empty()) return;
+        m_updateDownloadInProgress = true;
+
+        DownloadInstallUpdateButton().IsEnabled(false);
+        CheckUpdatesButton().IsEnabled(false);
+        SkipUpdateButton().IsEnabled(false);
+        UpdateDownloadProgressBar().Visibility(Visibility::Visible);
+        UpdateDownloadProgressBar().IsIndeterminate(false);
+        UpdateDownloadProgressBar().Value(0);
+
+        UpdateManager::ReleaseInfo releaseCopy = m_availableUpdate;
+        auto dispatcher = DispatcherQueue();
+        auto weakThis = get_weak();
+        auto lastPct = std::make_shared<int>(-1);
+
+        std::thread([weakThis, dispatcher, releaseCopy, lastPct]()
+        {
+            auto dl = UpdateManager::DownloadReleaseSync(releaseCopy, [weakThis, dispatcher, lastPct](uint64_t downloaded, uint64_t total) -> bool
+            {
+                if (auto s = weakThis.get())
+                {
+                    if (s->m_isAppExiting) return false;
+                }
+                if (total > 0)
+                {
+                    int pct = static_cast<int>((downloaded * 100ULL) / total);
+                    if (pct > 100) pct = 100;
+                    if (pct != *lastPct)
+                    {
+                        *lastPct = pct;
+                        dispatcher.TryEnqueue([weakThis, pct]()
+                        {
+                            auto strong = weakThis.get();
+                            if (!strong || strong->m_isAppExiting || strong->m_isClosing) return;
+                            strong->UpdateDownloadProgressBar().IsIndeterminate(false);
+                            strong->UpdateDownloadProgressBar().Value(static_cast<double>(pct));
+                            std::wstring tmpl = g_Loc.Get(L"Update_StatusDownloading", L"Downloading update... %d%%");
+                            wchar_t buf[160] = {};
+                            swprintf_s(buf, tmpl.c_str(), pct);
+                            strong->DownloadInstallUpdateButtonText().Text(buf);
+                        });
+                    }
+                }
+                return true;
+            });
+
+            if (!dl.success)
+            {
+                dispatcher.TryEnqueue([weakThis, err = dl.errorMessage]()
+                {
+                    auto strong = weakThis.get();
+                    if (!strong) return;
+                    strong->m_updateDownloadInProgress = false;
+                    if (strong->m_isAppExiting || strong->m_isClosing) return;
+                    strong->UpdateDownloadProgressBar().Visibility(Visibility::Collapsed);
+                    strong->DownloadInstallUpdateButton().IsEnabled(true);
+                    strong->CheckUpdatesButton().IsEnabled(true);
+                    strong->SkipUpdateButton().IsEnabled(true);
+                    strong->DownloadInstallUpdateButtonText().Text(g_Loc.Get(L"Update_BtnDownloadInstall", L"Download & Install"));
+                    strong->UpdateStatusInfoBar().Severity(InfoBarSeverity::Error);
+                    strong->UpdateStatusInfoBar().Title(g_Loc.Get(L"Update_StatusErrorTitle", L"Update check failed"));
+                    strong->UpdateStatusInfoBar().Message(err);
+                    strong->UpdateStatusInfoBar().Margin({ 0, 0, 0, 4 });
+                    strong->UpdateStatusInfoBar().IsOpen(true);
+                });
+                return;
+            }
+
+            dispatcher.TryEnqueue([weakThis]()
+            {
+                auto strong = weakThis.get();
+                if (!strong || strong->m_isAppExiting || strong->m_isClosing) return;
+                strong->UpdateDownloadProgressBar().IsIndeterminate(true);
+                strong->DownloadInstallUpdateButtonText().Text(g_Loc.Get(L"Update_StatusApplying", L"Preparing update and restarting ClickBrightness..."));
+            });
+
+            auto installRes = UpdateManager::ApplyUpdateSync(releaseCopy, dl.filePath);
+            dispatcher.TryEnqueue([weakThis, installRes = std::move(installRes)]()
+            {
+                auto strong = weakThis.get();
+                if (installRes.success && installRes.shouldExitApp)
+                {
+                    if (strong) strong->m_updateDownloadInProgress = false;
+                    ExitApp();
+                    return;
+                }
+                if (!strong) return;
+                strong->m_updateDownloadInProgress = false;
+                if (strong->m_isAppExiting || strong->m_isClosing) return;
+                strong->UpdateDownloadProgressBar().IsIndeterminate(false);
+                strong->UpdateDownloadProgressBar().Visibility(Visibility::Collapsed);
+                strong->DownloadInstallUpdateButton().IsEnabled(true);
+                strong->CheckUpdatesButton().IsEnabled(true);
+                strong->SkipUpdateButton().IsEnabled(true);
+                strong->DownloadInstallUpdateButtonText().Text(g_Loc.Get(L"Update_BtnDownloadInstall", L"Download & Install"));
+                strong->UpdateStatusInfoBar().Severity(InfoBarSeverity::Error);
+                strong->UpdateStatusInfoBar().Title(g_Loc.Get(L"Update_StatusErrorTitle", L"Update check failed"));
+                strong->UpdateStatusInfoBar().Message(installRes.errorMessage);
+                strong->UpdateStatusInfoBar().Margin({ 0, 0, 0, 4 });
+                strong->UpdateStatusInfoBar().IsOpen(true);
+            });
+        }).detach();
     }
 
     void SettingsWindow::ShowWindow()
@@ -5441,6 +5756,24 @@ namespace winrt::ClickBrightness::implementation
         AboutLicenseTitleText().Text(g_Loc.Get(L"About_LicenseTitle", L"License"));
         AboutLicenseContentText().Text(g_Loc.Get(L"About_License", L"Free and Open Source under the MIT License."));
 
+        // Updates
+        UpdatesSectionTitle().Text(g_Loc.Get(L"Update_SectionTitle", L"Updates"));
+        AutoCheckUpdatesTitleText().Text(g_Loc.Get(L"Update_AutoCheckTitle", L"Automatically check for updates"));
+        AutoCheckUpdatesDescText().Text(g_Loc.Get(L"Update_AutoCheckDesc", L"Periodically check GitHub Releases for new versions in the background"));
+        AutoCheckUpdatesStatusText().Text(AutoCheckUpdatesToggle().IsOn() ? g_Loc.Get(L"Common_On", L"On") : g_Loc.Get(L"Common_Off", L"Off"));
+        UpdateCheckTitleText().Text(g_Loc.Get(L"Update_CheckTitle", L"Software Updates"));
+        UpdateCheckDescText().Text(g_Loc.Get(L"Update_CheckDesc", L"Check GitHub Releases for the latest version of ClickBrightness"));
+        if (!m_updateCheckInProgress)
+        {
+            CheckUpdatesButtonText().Text(g_Loc.Get(L"Update_BtnCheck", L"Check for updates"));
+        }
+        if (!m_updateDownloadInProgress)
+        {
+            DownloadInstallUpdateButtonText().Text(g_Loc.Get(L"Update_BtnDownloadInstall", L"Download & Install"));
+        }
+        OpenReleasePageButtonText().Text(g_Loc.Get(L"Update_BtnOpenRelease", L"View on GitHub"));
+        SkipUpdateButtonText().Text(g_Loc.Get(L"Update_BtnSkip", L"Skip version"));
+
         m_isUpdatingUI = prevUpdating;
     }
 
@@ -5769,6 +6102,10 @@ namespace winrt::ClickBrightness::implementation
         // Transparency Effects
         TransparencyEffectsToggle().IsOn(g_Settings.transparencyEnabled);
         TransparencyEffectsStatusText().Text(g_Settings.transparencyEnabled ? g_Loc.Get(L"Common_On", L"On") : g_Loc.Get(L"Common_Off", L"Off"));
+
+        // Auto Updater
+        AutoCheckUpdatesToggle().IsOn(g_Settings.autoCheckUpdates);
+        AutoCheckUpdatesStatusText().Text(g_Settings.autoCheckUpdates ? g_Loc.Get(L"Common_On", L"On") : g_Loc.Get(L"Common_Off", L"Off"));
 
         // Hotkey Adjust Toggle & Cards
         HotkeyAdjustToggle().IsOn(g_Settings.hotkeyAdjustEnabled);
@@ -6754,6 +7091,19 @@ void ShowSettingsWindow()
     {
         impl->ShowWindow();
         g_MonitorManager.RefreshExternalPowerStatesAsync();
+    }
+}
+
+void ShowSettingsAboutPage()
+{
+    ShowSettingsWindow();
+    if (s_settingsWindow)
+    {
+        auto impl = winrt::get_self<winrt::ClickBrightness::implementation::SettingsWindow>(s_settingsWindow);
+        if (impl)
+        {
+            impl->ShowAboutPage();
+        }
     }
 }
 

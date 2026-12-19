@@ -1,0 +1,966 @@
+#include "pch.h"
+#include "UpdateManager.h"
+#include "Settings.h"
+#include "version.h"
+
+#include <winhttp.h>
+#include <bcrypt.h>
+#include <shellapi.h>
+#include <winrt/Windows.Data.Json.h>
+
+#include <algorithm>
+#include <chrono>
+#include <cwctype>
+#include <filesystem>
+#include <fstream>
+#include <mutex>
+#include <sstream>
+#include <thread>
+#include <vector>
+
+#pragma comment(lib, "winhttp.lib")
+#pragma comment(lib, "bcrypt.lib")
+
+namespace UpdateManager
+{
+    namespace
+    {
+        constexpr wchar_t GITHUB_API_HOST[] = L"api.github.com";
+        constexpr wchar_t GITHUB_LATEST_PATH[] = L"/repos/andris155/ClickBrightness/releases/latest";
+        constexpr wchar_t USER_AGENT[] = L"ClickBrightness-Updater/" APP_VERSION_WSTR;
+        constexpr long long AUTO_CHECK_INTERVAL_SEC = 24LL * 60LL * 60LL; // 24 hours
+
+        std::mutex g_pendingMutex;
+        bool g_hasPendingUpdate = false;
+        ReleaseInfo g_pendingUpdate;
+
+        struct WinHttpHandle
+        {
+            HINTERNET handle = nullptr;
+            explicit WinHttpHandle(HINTERNET h = nullptr) : handle(h) {}
+            ~WinHttpHandle()
+            {
+                if (handle)
+                {
+                    WinHttpCloseHandle(handle);
+                }
+            }
+            WinHttpHandle(const WinHttpHandle&) = delete;
+            WinHttpHandle& operator=(const WinHttpHandle&) = delete;
+            operator HINTERNET() const { return handle; }
+            explicit operator bool() const { return handle != nullptr; }
+        };
+
+        std::wstring ToLower(std::wstring s)
+        {
+            for (wchar_t& ch : s)
+            {
+                ch = static_cast<wchar_t>(std::towlower(ch));
+            }
+            return s;
+        }
+
+        bool EndsWithInsensitive(const std::wstring& value, const std::wstring& suffix)
+        {
+            if (suffix.size() > value.size()) return false;
+            return _wcsicmp(value.c_str() + (value.size() - suffix.size()), suffix.c_str()) == 0;
+        }
+
+        std::wstring GetBuildArchLower()
+        {
+#if defined(_M_ARM64)
+            return L"arm64";
+#elif defined(_M_X64)
+            return L"x64";
+#else
+            return L"x86";
+#endif
+        }
+
+        std::wstring GetExePath()
+        {
+            wchar_t buf[MAX_PATH] = {};
+            DWORD len = GetModuleFileNameW(nullptr, buf, MAX_PATH);
+            if (len == 0 || len >= MAX_PATH) return L"";
+            return std::wstring(buf, len);
+        }
+
+        std::filesystem::path GetUpdateTempDir()
+        {
+            wchar_t tempPath[MAX_PATH] = {};
+            DWORD len = GetTempPathW(MAX_PATH, tempPath);
+            if (len == 0 || len >= MAX_PATH)
+            {
+                return std::filesystem::temp_directory_path() / L"ClickBrightnessUpdate";
+            }
+            return std::filesystem::path(tempPath) / L"ClickBrightnessUpdate";
+        }
+
+        std::wstring Utf8ToWide(const std::string& utf8)
+        {
+            if (utf8.empty()) return L"";
+            int len = MultiByteToWideChar(CP_UTF8, 0, utf8.data(), static_cast<int>(utf8.size()), nullptr, 0);
+            if (len <= 0) return L"";
+            std::wstring out(static_cast<size_t>(len), L'\0');
+            MultiByteToWideChar(CP_UTF8, 0, utf8.data(), static_cast<int>(utf8.size()), out.data(), len);
+            return out;
+        }
+
+        std::string WideToUtf8(const std::wstring& wide)
+        {
+            if (wide.empty()) return "";
+            int len = WideCharToMultiByte(CP_UTF8, 0, wide.data(), static_cast<int>(wide.size()), nullptr, 0, nullptr, nullptr);
+            if (len <= 0) return "";
+            std::string out(static_cast<size_t>(len), '\0');
+            WideCharToMultiByte(CP_UTF8, 0, wide.data(), static_cast<int>(wide.size()), out.data(), len, nullptr, nullptr);
+            return out;
+        }
+
+        bool IsAllowedGitHubHost(const std::wstring& host)
+        {
+            std::wstring lower = ToLower(host);
+            return lower == L"github.com" ||
+                   EndsWithInsensitive(lower, L".github.com") ||
+                   lower == L"githubusercontent.com" ||
+                   EndsWithInsensitive(lower, L".githubusercontent.com");
+        }
+
+        bool CrackHttpsUrl(const std::wstring& url, std::wstring& outHost, std::wstring& outPath, INTERNET_PORT& outPort)
+        {
+            URL_COMPONENTS uc{};
+            uc.dwStructSize = sizeof(uc);
+            wchar_t hostBuf[256] = {};
+            wchar_t pathBuf[2048] = {};
+            wchar_t extraBuf[1024] = {};
+            uc.lpszHostName = hostBuf;
+            uc.dwHostNameLength = static_cast<DWORD>(std::size(hostBuf));
+            uc.lpszUrlPath = pathBuf;
+            uc.dwUrlPathLength = static_cast<DWORD>(std::size(pathBuf));
+            uc.lpszExtraInfo = extraBuf;
+            uc.dwExtraInfoLength = static_cast<DWORD>(std::size(extraBuf));
+
+            if (!WinHttpCrackUrl(url.c_str(), static_cast<DWORD>(url.size()), 0, &uc))
+            {
+                return false;
+            }
+            if (uc.nScheme != INTERNET_SCHEME_HTTPS)
+            {
+                return false;
+            }
+            outHost.assign(uc.lpszHostName, uc.dwHostNameLength);
+            outPath.assign(uc.lpszUrlPath, uc.dwUrlPathLength);
+            if (uc.dwExtraInfoLength > 0)
+            {
+                outPath.append(uc.lpszExtraInfo, uc.dwExtraInfoLength);
+            }
+            if (outPath.empty()) outPath = L"/";
+            outPort = uc.nPort ? uc.nPort : INTERNET_DEFAULT_HTTPS_PORT;
+            return IsAllowedGitHubHost(outHost);
+        }
+
+        std::wstring ComputeFileSha256Hex(const std::wstring& filePath)
+        {
+            BCRYPT_ALG_HANDLE hAlg = nullptr;
+            if (!BCRYPT_SUCCESS(BCryptOpenAlgorithmProvider(&hAlg, BCRYPT_SHA256_ALGORITHM, nullptr, 0)))
+            {
+                return L"";
+            }
+
+            DWORD hashObjSize = 0;
+            DWORD cbData = 0;
+            if (!BCRYPT_SUCCESS(BCryptGetProperty(hAlg, BCRYPT_OBJECT_LENGTH, reinterpret_cast<PUCHAR>(&hashObjSize), sizeof(hashObjSize), &cbData, 0)))
+            {
+                BCryptCloseAlgorithmProvider(hAlg, 0);
+                return L"";
+            }
+
+            DWORD hashLen = 0;
+            if (!BCRYPT_SUCCESS(BCryptGetProperty(hAlg, BCRYPT_HASH_LENGTH, reinterpret_cast<PUCHAR>(&hashLen), sizeof(hashLen), &cbData, 0)))
+            {
+                BCryptCloseAlgorithmProvider(hAlg, 0);
+                return L"";
+            }
+
+            std::vector<UCHAR> hashObj(hashObjSize);
+            std::vector<UCHAR> hashVal(hashLen);
+
+            BCRYPT_HASH_HANDLE hHash = nullptr;
+            if (!BCRYPT_SUCCESS(BCryptCreateHash(hAlg, &hHash, hashObj.data(), hashObjSize, nullptr, 0, 0)))
+            {
+                BCryptCloseAlgorithmProvider(hAlg, 0);
+                return L"";
+            }
+
+            HANDLE hFile = CreateFileW(filePath.c_str(), GENERIC_READ, FILE_SHARE_READ, nullptr, OPEN_EXISTING, FILE_FLAG_SEQUENTIAL_SCAN, nullptr);
+            if (hFile == INVALID_HANDLE_VALUE)
+            {
+                BCryptDestroyHash(hHash);
+                BCryptCloseAlgorithmProvider(hAlg, 0);
+                return L"";
+            }
+
+            std::vector<UCHAR> buffer(64 * 1024);
+            DWORD bytesRead = 0;
+            bool ok = true;
+            while (ReadFile(hFile, buffer.data(), static_cast<DWORD>(buffer.size()), &bytesRead, nullptr))
+            {
+                if (bytesRead == 0) break;
+                if (!BCRYPT_SUCCESS(BCryptHashData(hHash, buffer.data(), bytesRead, 0)))
+                {
+                    ok = false;
+                    break;
+                }
+            }
+            CloseHandle(hFile);
+
+            std::wstring hex;
+            if (ok && BCRYPT_SUCCESS(BCryptFinishHash(hHash, hashVal.data(), hashLen, 0)))
+            {
+                static constexpr wchar_t kHex[] = L"0123456789abcdef";
+                hex.reserve(static_cast<size_t>(hashLen) * 2);
+                for (UCHAR b : hashVal)
+                {
+                    hex.push_back(kHex[(b >> 4) & 0x0F]);
+                    hex.push_back(kHex[b & 0x0F]);
+                }
+            }
+
+            BCryptDestroyHash(hHash);
+            BCryptCloseAlgorithmProvider(hAlg, 0);
+            return hex;
+        }
+
+        std::wstring EscapePowerShellSingleQuoted(const std::wstring& s)
+        {
+            std::wstring out;
+            out.reserve(s.size() + 8);
+            for (wchar_t ch : s)
+            {
+                if (ch == L'\'')
+                {
+                    out.append(L"''");
+                }
+                else
+                {
+                    out.push_back(ch);
+                }
+            }
+            return out;
+        }
+
+        std::wstring GetJsonString(const winrt::Windows::Data::Json::JsonObject& obj, const wchar_t* key)
+        {
+            try
+            {
+                if (!obj.HasKey(key)) return L"";
+                auto val = obj.Lookup(key);
+                if (val.ValueType() == winrt::Windows::Data::Json::JsonValueType::String)
+                {
+                    return std::wstring(val.GetString());
+                }
+            }
+            catch (...) {}
+            return L"";
+        }
+
+        uint64_t GetJsonUint64(const winrt::Windows::Data::Json::JsonObject& obj, const wchar_t* key)
+        {
+            try
+            {
+                if (!obj.HasKey(key)) return 0;
+                auto val = obj.Lookup(key);
+                if (val.ValueType() == winrt::Windows::Data::Json::JsonValueType::Number)
+                {
+                    double num = val.GetNumber();
+                    return (num > 0.0) ? static_cast<uint64_t>(num) : 0;
+                }
+            }
+            catch (...) {}
+            return 0;
+        }
+
+        std::wstring NormalizeDigestSha256(const std::wstring& digest)
+        {
+            std::wstring lower = ToLower(digest);
+            const std::wstring prefix = L"sha256:";
+            if (lower.rfind(prefix, 0) == 0)
+            {
+                std::wstring hex = lower.substr(prefix.size());
+                if (hex.size() == 64) return hex;
+            }
+            return L"";
+        }
+
+        std::wstring TrimReleaseNotes(const std::wstring& body)
+        {
+            std::wstring trimmed = body;
+            while (!trimmed.empty() && (trimmed.front() == L'\r' || trimmed.front() == L'\n' || trimmed.front() == L' '))
+            {
+                trimmed.erase(trimmed.begin());
+            }
+            while (!trimmed.empty() && (trimmed.back() == L'\r' || trimmed.back() == L'\n' || trimmed.back() == L' '))
+            {
+                trimmed.pop_back();
+            }
+            if (trimmed.size() > 1500)
+            {
+                trimmed.resize(1500);
+                trimmed += L"...";
+            }
+            return trimmed;
+        }
+
+        bool RunHiddenProcessAndWait(const std::wstring& cmdLine, DWORD timeoutMs, DWORD& outExitCode)
+        {
+            outExitCode = 1;
+            std::wstring mutableCmd = cmdLine;
+            STARTUPINFOW si{};
+            si.cb = sizeof(si);
+            si.dwFlags = STARTF_USESHOWWINDOW;
+            si.wShowWindow = SW_HIDE;
+            PROCESS_INFORMATION pi{};
+
+            if (!CreateProcessW(nullptr, mutableCmd.data(), nullptr, nullptr, FALSE, CREATE_NO_WINDOW, nullptr, nullptr, &si, &pi))
+            {
+                return false;
+            }
+
+            DWORD waitRes = WaitForSingleObject(pi.hProcess, timeoutMs);
+            if (waitRes == WAIT_OBJECT_0)
+            {
+                GetExitCodeProcess(pi.hProcess, &outExitCode);
+                CloseHandle(pi.hThread);
+                CloseHandle(pi.hProcess);
+                return true;
+            }
+
+            TerminateProcess(pi.hProcess, 1);
+            CloseHandle(pi.hThread);
+            CloseHandle(pi.hProcess);
+            return false;
+        }
+    } // namespace
+
+    UpdateMode DetectUpdateMode()
+    {
+        std::wstring exePath = GetExePath();
+        if (!exePath.empty())
+        {
+            std::filesystem::path exeDir = std::filesystem::path(exePath).parent_path();
+            std::error_code ec;
+            if (std::filesystem::exists(exeDir / L"portable.txt", ec))
+            {
+                return UpdateMode::PortableZip;
+            }
+            if (!AppSettings::IsInstalledInProgramFiles() &&
+                (std::filesystem::exists(exeDir / L"settings.ini", ec) ||
+                 std::filesystem::exists(exeDir / L"simulated_settings.ini", ec)))
+            {
+                return UpdateMode::PortableZip;
+            }
+        }
+        return UpdateMode::InstallerMsi;
+    }
+
+    bool ParseSemVer(const std::wstring& versionStr, int& major, int& minor, int& patch)
+    {
+        major = 0;
+        minor = 0;
+        patch = 0;
+
+        size_t pos = 0;
+        while (pos < versionStr.size() && std::iswspace(versionStr[pos])) pos++;
+        if (pos < versionStr.size() && (versionStr[pos] == L'v' || versionStr[pos] == L'V')) pos++;
+
+        auto readNumber = [&](int& outVal) -> bool
+        {
+            if (pos >= versionStr.size() || !std::iswdigit(versionStr[pos])) return false;
+            long long acc = 0;
+            while (pos < versionStr.size() && std::iswdigit(versionStr[pos]))
+            {
+                acc = acc * 10 + (versionStr[pos] - L'0');
+                if (acc > 999999) return false;
+                pos++;
+            }
+            outVal = static_cast<int>(acc);
+            return true;
+        };
+
+        if (!readNumber(major)) return false;
+        if (pos < versionStr.size() && versionStr[pos] == L'.')
+        {
+            pos++;
+            if (!readNumber(minor)) return false;
+            if (pos < versionStr.size() && versionStr[pos] == L'.')
+            {
+                pos++;
+                if (!readNumber(patch)) return false;
+            }
+        }
+        return true;
+    }
+
+    std::wstring GetEffectiveCurrentVersion()
+    {
+        if (!g_Settings.cliSimulateVersionOverride.empty())
+        {
+            return g_Settings.cliSimulateVersionOverride;
+        }
+        return APP_VERSION_WSTR;
+    }
+
+    int CompareSemVer(const std::wstring& a, const std::wstring& b)
+    {
+        int aMaj = 0, aMin = 0, aPat = 0;
+        int bMaj = 0, bMin = 0, bPat = 0;
+        ParseSemVer(a, aMaj, aMin, aPat);
+        ParseSemVer(b, bMaj, bMin, bPat);
+        if (aMaj != bMaj) return (aMaj > bMaj) ? 1 : -1;
+        if (aMin != bMin) return (aMin > bMin) ? 1 : -1;
+        if (aPat != bPat) return (aPat > bPat) ? 1 : -1;
+        return 0;
+    }
+
+    long long GetCurrentUnixTime()
+    {
+        auto now = std::chrono::system_clock::now();
+        return std::chrono::duration_cast<std::chrono::seconds>(now.time_since_epoch()).count();
+    }
+
+    bool ShouldAutoCheckNow()
+    {
+        if (!g_Settings.autoCheckUpdates) return false;
+        if (!g_Settings.cliSimulateVersionOverride.empty()) return true;
+        if (g_Settings.IsSimulatedMode()) return false;
+        long long now = GetCurrentUnixTime();
+        if (g_Settings.lastUpdateCheckUnix <= 0) return true;
+        return (now - g_Settings.lastUpdateCheckUnix) >= AUTO_CHECK_INTERVAL_SEC;
+    }
+
+    bool HasPendingBackgroundUpdate(ReleaseInfo& outRelease)
+    {
+        std::lock_guard<std::mutex> lock(g_pendingMutex);
+        if (!g_hasPendingUpdate) return false;
+        outRelease = g_pendingUpdate;
+        return true;
+    }
+
+    void SetPendingBackgroundUpdate(const ReleaseInfo& release)
+    {
+        std::lock_guard<std::mutex> lock(g_pendingMutex);
+        g_pendingUpdate = release;
+        g_hasPendingUpdate = true;
+    }
+
+    void ClearPendingBackgroundUpdate()
+    {
+        std::lock_guard<std::mutex> lock(g_pendingMutex);
+        g_pendingUpdate = ReleaseInfo{};
+        g_hasPendingUpdate = false;
+    }
+
+    CheckResult CheckForUpdatesSync()
+    {
+        CheckResult result;
+
+        WinHttpHandle hSession(WinHttpOpen(USER_AGENT, WINHTTP_ACCESS_TYPE_DEFAULT_PROXY, WINHTTP_NO_PROXY_NAME, WINHTTP_NO_PROXY_BYPASS, 0));
+        if (!hSession)
+        {
+            result.status = CheckStatus::NetworkError;
+            result.errorMessage = L"Failed to initialize HTTP session.";
+            return result;
+        }
+
+        WinHttpSetTimeouts(hSession, 10000, 10000, 15000, 15000);
+
+        WinHttpHandle hConnect(WinHttpConnect(hSession, GITHUB_API_HOST, INTERNET_DEFAULT_HTTPS_PORT, 0));
+        if (!hConnect)
+        {
+            result.status = CheckStatus::NetworkError;
+            result.errorMessage = L"Failed to connect to GitHub API.";
+            return result;
+        }
+
+        WinHttpHandle hRequest(WinHttpOpenRequest(
+            hConnect,
+            L"GET",
+            GITHUB_LATEST_PATH,
+            nullptr,
+            WINHTTP_NO_REFERER,
+            WINHTTP_DEFAULT_ACCEPT_TYPES,
+            WINHTTP_FLAG_SECURE));
+        if (!hRequest)
+        {
+            result.status = CheckStatus::NetworkError;
+            result.errorMessage = L"Failed to create HTTP request.";
+            return result;
+        }
+
+        const wchar_t* headers = L"Accept: application/vnd.github+json\r\nX-GitHub-Api-Version: 2022-11-28\r\n";
+        if (!WinHttpSendRequest(hRequest, headers, static_cast<DWORD>(-1L), WINHTTP_NO_REQUEST_DATA, 0, 0, 0) ||
+            !WinHttpReceiveResponse(hRequest, nullptr))
+        {
+            result.status = CheckStatus::NetworkError;
+            result.errorMessage = L"Could not reach GitHub Releases.";
+            return result;
+        }
+
+        DWORD statusCode = 0;
+        DWORD statusSize = sizeof(statusCode);
+        WinHttpQueryHeaders(hRequest, WINHTTP_QUERY_STATUS_CODE | WINHTTP_QUERY_FLAG_NUMBER, WINHTTP_HEADER_NAME_BY_INDEX, &statusCode, &statusSize, WINHTTP_NO_HEADER_INDEX);
+        result.httpStatus = statusCode;
+
+        if (statusCode == 403 || statusCode == 429)
+        {
+            result.status = CheckStatus::RateLimited;
+            result.errorMessage = L"GitHub API rate limit reached. Please try again later.";
+            return result;
+        }
+
+        if (statusCode != 200)
+        {
+            result.status = CheckStatus::NetworkError;
+            result.errorMessage = L"GitHub API returned HTTP " + std::to_wstring(statusCode) + L".";
+            return result;
+        }
+
+        std::string bodyUtf8;
+        constexpr DWORD kMaxBodySize = 2 * 1024 * 1024;
+        std::vector<char> chunk(8192);
+        DWORD bytesRead = 0;
+        while (WinHttpReadData(hRequest, chunk.data(), static_cast<DWORD>(chunk.size()), &bytesRead))
+        {
+            if (bytesRead == 0) break;
+            if (bodyUtf8.size() + bytesRead > kMaxBodySize)
+            {
+                result.status = CheckStatus::ParseError;
+                result.errorMessage = L"Release response was unexpectedly large.";
+                return result;
+            }
+            bodyUtf8.append(chunk.data(), bytesRead);
+        }
+
+        std::wstring bodyWide = Utf8ToWide(bodyUtf8);
+        if (bodyWide.empty())
+        {
+            result.status = CheckStatus::ParseError;
+            result.errorMessage = L"Empty response from GitHub Releases.";
+            return result;
+        }
+
+        try
+        {
+            using namespace winrt::Windows::Data::Json;
+            JsonObject root;
+            if (!JsonObject::TryParse(bodyWide, root))
+            {
+                result.status = CheckStatus::ParseError;
+                result.errorMessage = L"Failed to parse GitHub release metadata.";
+                return result;
+            }
+
+            ReleaseInfo info;
+            info.tagName = GetJsonString(root, L"tag_name");
+            info.releaseName = GetJsonString(root, L"name");
+            info.releaseNotes = TrimReleaseNotes(GetJsonString(root, L"body"));
+            info.htmlUrl = GetJsonString(root, L"html_url");
+            info.mode = DetectUpdateMode();
+
+            int maj = 0, min = 0, pat = 0;
+            if (!ParseSemVer(info.tagName, maj, min, pat))
+            {
+                result.status = CheckStatus::ParseError;
+                result.errorMessage = L"Invalid version tag in latest release.";
+                return result;
+            }
+            info.version = std::to_wstring(maj) + L"." + std::to_wstring(min) + L"." + std::to_wstring(pat);
+
+            const std::wstring arch = GetBuildArchLower();
+            const std::wstring wantSuffix = (info.mode == UpdateMode::PortableZip)
+                ? (L"-" + arch + L"-portable.zip")
+                : (L"-" + arch + L".msi");
+            const std::wstring fallbackSuffix = (info.mode == UpdateMode::PortableZip)
+                ? L".zip"
+                : L".msi";
+
+            if (root.HasKey(L"assets"))
+            {
+                auto assetsVal = root.Lookup(L"assets");
+                if (assetsVal.ValueType() == JsonValueType::Array)
+                {
+                    auto assets = assetsVal.GetArray();
+                    bool foundExact = false;
+                    for (uint32_t i = 0; i < assets.Size(); ++i)
+                    {
+                        auto item = assets.GetAt(i);
+                        if (item.ValueType() != JsonValueType::Object) continue;
+                        JsonObject asset = item.GetObject();
+                        std::wstring name = GetJsonString(asset, L"name");
+                        std::wstring lowerName = ToLower(name);
+                        std::wstring url = GetJsonString(asset, L"browser_download_url");
+                        if (name.empty() || url.empty()) continue;
+
+                        bool isExact = EndsWithInsensitive(lowerName, wantSuffix);
+                        bool isFallback = !foundExact &&
+                                          EndsWithInsensitive(lowerName, fallbackSuffix) &&
+                                          lowerName.find(arch) != std::wstring::npos;
+
+                        if (isExact || isFallback)
+                        {
+                            info.assetName = name;
+                            info.downloadUrl = url;
+                            info.assetSize = GetJsonUint64(asset, L"size");
+                            info.expectedSha256 = NormalizeDigestSha256(GetJsonString(asset, L"digest"));
+                            if (isExact)
+                            {
+                                foundExact = true;
+                                break;
+                            }
+                        }
+                    }
+                }
+            }
+
+            result.release = std::move(info);
+            int cmp = CompareSemVer(result.release.version, GetEffectiveCurrentVersion());
+            result.status = (cmp > 0) ? CheckStatus::UpdateAvailable : CheckStatus::UpToDate;
+            return result;
+        }
+        catch (...)
+        {
+            result.status = CheckStatus::ParseError;
+            result.errorMessage = L"Unexpected error while parsing release info.";
+            return result;
+        }
+    }
+
+    void CheckForUpdatesAsync(std::function<void(CheckResult)> callback)
+    {
+        std::thread([cb = std::move(callback)]()
+        {
+            CheckResult res = CheckForUpdatesSync();
+            if (cb) cb(std::move(res));
+        }).detach();
+    }
+
+    DownloadResult DownloadReleaseSync(
+        const ReleaseInfo& release,
+        const std::function<bool(uint64_t, uint64_t)>& progressCallback)
+    {
+        DownloadResult result;
+        if (release.downloadUrl.empty() || release.assetName.empty())
+        {
+            result.errorMessage = L"No downloadable package found for this release.";
+            return result;
+        }
+
+        // Prevent path traversal in asset filename
+        std::wstring safeName = std::filesystem::path(release.assetName).filename().wstring();
+        if (safeName.empty() || safeName != release.assetName)
+        {
+            result.errorMessage = L"Invalid asset filename.";
+            return result;
+        }
+
+        std::wstring host, path;
+        INTERNET_PORT port = INTERNET_DEFAULT_HTTPS_PORT;
+        if (!CrackHttpsUrl(release.downloadUrl, host, path, port))
+        {
+            result.errorMessage = L"Blocked untrusted download URL.";
+            return result;
+        }
+
+        std::filesystem::path tempDir = GetUpdateTempDir();
+        std::error_code ec;
+        std::filesystem::create_directories(tempDir, ec);
+        if (ec)
+        {
+            result.errorMessage = L"Failed to create temporary update directory.";
+            return result;
+        }
+
+        std::filesystem::path targetPath = tempDir / safeName;
+        std::filesystem::path partPath = targetPath;
+        partPath += L".part";
+        std::filesystem::remove(partPath, ec);
+
+        WinHttpHandle hSession(WinHttpOpen(USER_AGENT, WINHTTP_ACCESS_TYPE_DEFAULT_PROXY, WINHTTP_NO_PROXY_NAME, WINHTTP_NO_PROXY_BYPASS, 0));
+        if (!hSession)
+        {
+            result.errorMessage = L"Failed to initialize HTTP session.";
+            return result;
+        }
+        WinHttpSetTimeouts(hSession, 15000, 15000, 30000, 60000);
+
+        WinHttpHandle hConnect(WinHttpConnect(hSession, host.c_str(), port, 0));
+        if (!hConnect)
+        {
+            result.errorMessage = L"Failed to connect to download server.";
+            return result;
+        }
+
+        WinHttpHandle hRequest(WinHttpOpenRequest(
+            hConnect,
+            L"GET",
+            path.c_str(),
+            nullptr,
+            WINHTTP_NO_REFERER,
+            WINHTTP_DEFAULT_ACCEPT_TYPES,
+            WINHTTP_FLAG_SECURE));
+        if (!hRequest)
+        {
+            result.errorMessage = L"Failed to create download request.";
+            return result;
+        }
+
+        DWORD redirectPolicy = WINHTTP_OPTION_REDIRECT_POLICY_ALWAYS;
+        WinHttpSetOption(hRequest, WINHTTP_OPTION_REDIRECT_POLICY, &redirectPolicy, sizeof(redirectPolicy));
+
+        if (!WinHttpSendRequest(hRequest, WINHTTP_NO_ADDITIONAL_HEADERS, 0, WINHTTP_NO_REQUEST_DATA, 0, 0, 0) ||
+            !WinHttpReceiveResponse(hRequest, nullptr))
+        {
+            result.errorMessage = L"Failed to start download.";
+            return result;
+        }
+
+        DWORD statusCode = 0;
+        DWORD statusSize = sizeof(statusCode);
+        WinHttpQueryHeaders(hRequest, WINHTTP_QUERY_STATUS_CODE | WINHTTP_QUERY_FLAG_NUMBER, WINHTTP_HEADER_NAME_BY_INDEX, &statusCode, &statusSize, WINHTTP_NO_HEADER_INDEX);
+        if (statusCode != 200)
+        {
+            result.errorMessage = L"Download failed with HTTP " + std::to_wstring(statusCode) + L".";
+            return result;
+        }
+
+        uint64_t totalBytes = release.assetSize;
+        wchar_t contentLengthBuf[64] = {};
+        DWORD contentLengthSize = sizeof(contentLengthBuf);
+        if (WinHttpQueryHeaders(hRequest, WINHTTP_QUERY_CONTENT_LENGTH, WINHTTP_HEADER_NAME_BY_INDEX, contentLengthBuf, &contentLengthSize, WINHTTP_NO_HEADER_INDEX))
+        {
+            wchar_t* endPtr = nullptr;
+            unsigned long long parsed = wcstoull(contentLengthBuf, &endPtr, 10);
+            if (endPtr != contentLengthBuf && parsed > 0)
+            {
+                totalBytes = static_cast<uint64_t>(parsed);
+            }
+        }
+
+        HANDLE hFile = CreateFileW(partPath.c_str(), GENERIC_WRITE, 0, nullptr, CREATE_ALWAYS, FILE_ATTRIBUTE_NORMAL, nullptr);
+        if (hFile == INVALID_HANDLE_VALUE)
+        {
+            result.errorMessage = L"Failed to create temporary download file.";
+            return result;
+        }
+
+        std::vector<char> buffer(64 * 1024);
+        DWORD bytesRead = 0;
+        uint64_t downloaded = 0;
+        bool cancelled = false;
+        bool writeOk = true;
+
+        while (WinHttpReadData(hRequest, buffer.data(), static_cast<DWORD>(buffer.size()), &bytesRead))
+        {
+            if (bytesRead == 0) break;
+            DWORD bytesWritten = 0;
+            if (!WriteFile(hFile, buffer.data(), bytesRead, &bytesWritten, nullptr) || bytesWritten != bytesRead)
+            {
+                writeOk = false;
+                break;
+            }
+            downloaded += bytesWritten;
+            if (progressCallback && !progressCallback(downloaded, totalBytes))
+            {
+                cancelled = true;
+                break;
+            }
+        }
+        CloseHandle(hFile);
+
+        if (cancelled)
+        {
+            std::filesystem::remove(partPath, ec);
+            result.errorMessage = L"Download cancelled.";
+            return result;
+        }
+
+        if (!writeOk || downloaded == 0 || (totalBytes > 0 && downloaded != totalBytes))
+        {
+            std::filesystem::remove(partPath, ec);
+            result.errorMessage = L"Download was incomplete or interrupted.";
+            return result;
+        }
+
+        if (!release.expectedSha256.empty())
+        {
+            std::wstring actualSha = ComputeFileSha256Hex(partPath.wstring());
+            if (actualSha.empty() || _wcsicmp(actualSha.c_str(), release.expectedSha256.c_str()) != 0)
+            {
+                std::filesystem::remove(partPath, ec);
+                result.errorMessage = L"Downloaded file failed SHA-256 verification.";
+                return result;
+            }
+        }
+
+        std::filesystem::remove(targetPath, ec);
+        std::filesystem::rename(partPath, targetPath, ec);
+        if (ec)
+        {
+            std::filesystem::remove(partPath, ec);
+            result.errorMessage = L"Failed to finalize downloaded file.";
+            return result;
+        }
+
+        result.success = true;
+        result.filePath = targetPath.wstring();
+        return result;
+    }
+
+    InstallResult ApplyUpdateSync(const ReleaseInfo& release, const std::wstring& downloadedPath)
+    {
+        InstallResult result;
+        std::error_code ec;
+        if (downloadedPath.empty() || !std::filesystem::exists(downloadedPath, ec))
+        {
+            result.errorMessage = L"Downloaded update package was not found.";
+            return result;
+        }
+
+        std::wstring exePath = GetExePath();
+        if (exePath.empty())
+        {
+            result.errorMessage = L"Could not determine current executable path.";
+            return result;
+        }
+
+        if (release.mode == UpdateMode::InstallerMsi)
+        {
+            // Launch a tiny detached cmd helper that waits briefly, runs msiexec /passive (which triggers UAC if needed),
+            // and relaunches ClickBrightness once the upgrade succeeds.
+            std::filesystem::path tempDir = GetUpdateTempDir();
+            std::filesystem::create_directories(tempDir, ec);
+            std::filesystem::path scriptPath = tempDir / L"apply_msi_update.cmd";
+            DWORD pid = GetCurrentProcessId();
+
+            std::wstringstream ss;
+            ss << L"@echo off\r\n"
+               << L"chcp 65001 >nul\r\n"
+               << L"setlocal\r\n"
+               << L":wait\r\n"
+               << L"tasklist /FI \"PID eq " << pid << L"\" 2>NUL | find \"" << pid << L"\" >NUL\r\n"
+               << L"if not errorlevel 1 (\r\n"
+               << L"  ping -n 2 127.0.0.1 >NUL\r\n"
+               << L"  goto wait\r\n"
+               << L")\r\n"
+               << L"msiexec.exe /i \"" << downloadedPath << L"\" /passive /norestart\r\n"
+               << L"set \"ERR=%ERRORLEVEL%\"\r\n"
+               << L"if \"%ERR%\"==\"0\" start \"\" \"" << exePath << L"\"\r\n"
+               << L"if \"%ERR%\"==\"3010\" start \"\" \"" << exePath << L"\"\r\n"
+               << L"del /q \"" << downloadedPath << L"\" >NUL 2>&1\r\n"
+               << L"(goto) 2>nul & del \"%~f0\"\r\n";
+
+            std::ofstream out(scriptPath, std::ios::binary | std::ios::trunc);
+            if (!out)
+            {
+                result.errorMessage = L"Failed to create updater helper script.";
+                return result;
+            }
+            std::string scriptUtf8 = WideToUtf8(ss.str());
+            out.write(scriptUtf8.data(), static_cast<std::streamsize>(scriptUtf8.size()));
+            out.close();
+
+            std::wstring scriptParams = L"/c \"" + scriptPath.wstring() + L"\"";
+            SHELLEXECUTEINFOW sei{};
+            sei.cbSize = sizeof(sei);
+            sei.lpVerb = L"open";
+            sei.lpFile = L"cmd.exe";
+            sei.lpParameters = scriptParams.c_str();
+            sei.nShow = SW_HIDE;
+            if (!ShellExecuteExW(&sei))
+            {
+                result.errorMessage = L"Failed to launch installer.";
+                return result;
+            }
+
+            result.success = true;
+            result.shouldExitApp = true;
+            return result;
+        }
+        else
+        {
+            // Portable ZIP: extract FIRST before closing the running app.
+            std::filesystem::path tempDir = GetUpdateTempDir();
+            std::filesystem::path extractDir = tempDir / L"extracted";
+            std::filesystem::remove_all(extractDir, ec);
+            std::filesystem::create_directories(extractDir, ec);
+
+            std::wstring psCmd = L"powershell.exe -NoProfile -NonInteractive -ExecutionPolicy Bypass -Command \"Expand-Archive -LiteralPath '"
+                + EscapePowerShellSingleQuoted(downloadedPath)
+                + L"' -DestinationPath '"
+                + EscapePowerShellSingleQuoted(extractDir.wstring())
+                + L"' -Force\"";
+
+            DWORD exitCode = 1;
+            if (!RunHiddenProcessAndWait(psCmd, 120000, exitCode) || exitCode != 0)
+            {
+                std::filesystem::remove_all(extractDir, ec);
+                result.errorMessage = L"Failed to extract portable update archive.";
+                return result;
+            }
+
+            std::filesystem::path extractedExe = extractDir / L"ClickBrightness.exe";
+            if (!std::filesystem::exists(extractedExe, ec))
+            {
+                std::filesystem::remove_all(extractDir, ec);
+                result.errorMessage = L"Portable archive did not contain ClickBrightness.exe.";
+                return result;
+            }
+
+            std::filesystem::path appDir = std::filesystem::path(exePath).parent_path();
+            std::filesystem::path scriptPath = tempDir / L"apply_portable_update.cmd";
+            DWORD pid = GetCurrentProcessId();
+
+            std::wstringstream ss;
+            ss << L"@echo off\r\n"
+               << L"chcp 65001 >nul\r\n"
+               << L"setlocal\r\n"
+               << L":wait\r\n"
+               << L"tasklist /FI \"PID eq " << pid << L"\" 2>NUL | find \"" << pid << L"\" >NUL\r\n"
+               << L"if not errorlevel 1 (\r\n"
+               << L"  ping -n 2 127.0.0.1 >NUL\r\n"
+               << L"  goto wait\r\n"
+               << L")\r\n"
+               << L"robocopy \"" << extractDir.wstring() << L"\" \"" << appDir.wstring() << L"\" /E /IS /IT /R:5 /W:1 /XF settings.ini simulated_settings.ini *.log >NUL\r\n"
+               << L"start \"\" \"" << exePath << L"\"\r\n"
+               << L"rmdir /s /q \"" << extractDir.wstring() << L"\" >NUL 2>&1\r\n"
+               << L"del /q \"" << downloadedPath << L"\" >NUL 2>&1\r\n"
+               << L"(goto) 2>nul & del \"%~f0\"\r\n";
+
+            std::ofstream out(scriptPath, std::ios::binary | std::ios::trunc);
+            if (!out)
+            {
+                result.errorMessage = L"Failed to create portable update helper script.";
+                return result;
+            }
+            std::string scriptUtf8 = WideToUtf8(ss.str());
+            out.write(scriptUtf8.data(), static_cast<std::streamsize>(scriptUtf8.size()));
+            out.close();
+
+            std::wstring scriptParams = L"/c \"" + scriptPath.wstring() + L"\"";
+            SHELLEXECUTEINFOW sei{};
+            sei.cbSize = sizeof(sei);
+            sei.lpVerb = L"open";
+            sei.lpFile = L"cmd.exe";
+            sei.lpParameters = scriptParams.c_str();
+            sei.nShow = SW_HIDE;
+            if (!ShellExecuteExW(&sei))
+            {
+                result.errorMessage = L"Failed to launch portable update helper.";
+                return result;
+            }
+
+            result.success = true;
+            result.shouldExitApp = true;
+            return result;
+        }
+    }
+}

@@ -315,9 +315,15 @@ struct AppSettings {
     // Start with Windows (Startup Registry)
     bool startWithWindows = false;
 
+    // Auto Updater (GitHub Releases)
+    bool autoCheckUpdates = true;
+    long long lastUpdateCheckUnix = 0;
+    std::wstring skippedUpdateVersion;
+
     // Debug / Simulation Mode (0 = disabled, 1-16 = simulated monitors)
     int simulateMonitorsCount = 0;
     int cliSimulateMonitorsOverride = -1;
+    std::wstring cliSimulateVersionOverride;
 
     bool IsSimulatedMode() const {
         int count = (cliSimulateMonitorsOverride >= 0) ? cliSimulateMonitorsOverride : simulateMonitorsCount;

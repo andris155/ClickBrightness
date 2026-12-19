@@ -257,6 +257,7 @@
     <ClInclude Include="src\OverlayWindow.h" />
     <ClInclude Include="src\DpiHelper.h" />
     <ClInclude Include="src\ThemeHelper.h" />
+    <ClInclude Include="src\UpdateManager.h" />
     <ClInclude Include="resources\resource.h" />
   </ItemGroup>
   <ItemGroup>
@@ -284,6 +285,7 @@
     <ClCompile Include="src\TrayIcon.cpp" />
     <ClCompile Include="src\FlyoutWindow.cpp" />
     <ClCompile Include="src\OverlayWindow.cpp" />
+    <ClCompile Include="src\UpdateManager.cpp" />
   </ItemGroup>
   <ItemGroup>
     <ResourceCompile Include="resources\app.rc" />
