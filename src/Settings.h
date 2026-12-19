@@ -316,6 +316,8 @@ struct AppSettings {
     void Load();
     void ResetToDefaults();
     void Save() const;
+    bool ExportToFile(const std::wstring& path) const;
+    bool ImportFromFile(const std::wstring& path);
     static const std::wstring& GetIniFilePath();
 
     static bool IsStartWithWindowsEnabled();

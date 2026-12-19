@@ -218,10 +218,44 @@
                                 </Grid>
                             </Border>
 
+                            <!-- Import & Export Settings -->
+                            <Border Background="{ThemeResource CardBackgroundFillColorDefaultBrush}"
+                                    BorderBrush="{ThemeResource CardStrokeColorDefaultBrush}"
+                                    BorderThickness="1" CornerRadius="4" Padding="16,12,16,12" Margin="0,0,0,4">
+                                <Grid>
+                                    <Grid.ColumnDefinitions>
+                                        <ColumnDefinition Width="Auto"/>
+                                        <ColumnDefinition Width="*"/>
+                                        <ColumnDefinition Width="Auto"/>
+                                    </Grid.ColumnDefinitions>
+                                    <FontIcon Glyph="&#xE74E;" FontSize="16" Width="20" Height="20" Margin="0,0,16,0" VerticalAlignment="Center" Foreground="{ThemeResource TextFillColorSecondaryBrush}"/>
+                                    <StackPanel Grid.Column="1" VerticalAlignment="Center" Margin="0,0,16,0">
+                                        <TextBlock x:Name="ImportExportTitleText" Text="Import &amp; Export Settings" FontSize="14" FontWeight="Normal"/>
+                                        <TextBlock x:Name="ImportExportDescText" Text="Export your settings to an .ini file or import a previously saved configuration" FontSize="12" Foreground="{ThemeResource TextFillColorSecondaryBrush}" TextWrapping="Wrap"/>
+                                    </StackPanel>
+                                    <StackPanel Grid.Column="2" Orientation="Horizontal" Spacing="8" VerticalAlignment="Center">
+                                        <Button x:Name="ImportSettingsButton" VerticalAlignment="Center" ToolTipService.ToolTip="Import settings from an .ini file">
+                                            <StackPanel Orientation="Horizontal" Spacing="6">
+                                                <FontIcon Glyph="&#xE896;" FontSize="14"/>
+                                                <TextBlock x:Name="ImportSettingsButtonText" Text="Import"/>
+                                            </StackPanel>
+                                        </Button>
+                                        <Button x:Name="ExportSettingsButton" VerticalAlignment="Center" ToolTipService.ToolTip="Export current settings to an .ini file">
+                                            <StackPanel Orientation="Horizontal" Spacing="6">
+                                                <FontIcon Glyph="&#xE898;" FontSize="14"/>
+                                                <TextBlock x:Name="ExportSettingsButtonText" Text="Export"/>
+                                            </StackPanel>
+                                        </Button>
+                                    </StackPanel>
+                                </Grid>
+                            </Border>
+
+                            <InfoBar x:Name="ImportExportInfoBar" IsOpen="False" IsClosable="True" Margin="0"/>
+
                             <!-- Reset Defaults -->
                             <Border Background="{ThemeResource CardBackgroundFillColorDefaultBrush}"
                                     BorderBrush="{ThemeResource CardStrokeColorDefaultBrush}"
-                                    BorderThickness="1" CornerRadius="4" Padding="16,12,16,12" Margin="0,12,0,4">
+                                    BorderThickness="1" CornerRadius="4" Padding="16,12,16,12" Margin="0,0,0,4">
                                 <Grid>
                                     <Grid.ColumnDefinitions>
                                         <ColumnDefinition Width="Auto"/>

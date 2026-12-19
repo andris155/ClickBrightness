@@ -85,6 +85,10 @@ struct IniFile {
         return true;
     }
 
+    bool HasSection(const wchar_t* sec) const {
+        return sections.find(ToLower(sec)) != sections.end();
+    }
+
     int GetInt(const wchar_t* sec, const wchar_t* key, int defVal) const {
         auto sit = sections.find(ToLower(sec));
         if (sit == sections.end()) return defVal;
@@ -194,144 +198,197 @@ void AppSettings::Load() {
         return;
     }
 
-    IniFile iniFile;
-    if (!iniFile.LoadFromFile(ini)) {
+    if (!ImportFromFile(ini)) {
+        // Fallback when normal ini is empty/corrupt on startup
         ResetToDefaults();
         startWithWindows = IsStartWithWindowsEnabled();
         Save();
-        return;
+    }
+}
+
+bool AppSettings::ImportFromFile(const std::wstring& path) {
+    if (path.empty() || GetFileAttributesW(path.c_str()) == INVALID_FILE_ATTRIBUTES) {
+        return false;
     }
 
-    hotkeyAdjustEnabled = (iniFile.GetInt(L"Hotkeys", L"AdjustEnabled", 0) != 0);
-    hotkeyAdjustShowOsd = (iniFile.GetInt(L"Hotkeys", L"AdjustShowOsd", 1) != 0);
-    hotkeyUpKey = iniFile.GetInt(L"Hotkeys", L"KeyUp", VK_F14);
-    hotkeyUpMods = iniFile.GetInt(L"Hotkeys", L"ModsUp", 0);
+    IniFile iniFile;
+    if (!iniFile.LoadFromFile(path)) {
+        return false;
+    }
 
-    hotkeyDownKey = iniFile.GetInt(L"Hotkeys", L"KeyDown", VK_F13);
-    hotkeyDownMods = iniFile.GetInt(L"Hotkeys", L"ModsDown", 0);
+    const bool isImport = (_wcsicmp(path.c_str(), GetIniFilePath().c_str()) != 0);
+    if (isImport) {
+        bool hasKnownSection =
+            iniFile.HasSection(L"General") ||
+            iniFile.HasSection(L"Monitors") ||
+            iniFile.HasSection(L"Hotkeys") ||
+            iniFile.HasSection(L"Delay") ||
+            iniFile.HasSection(L"Overlay") ||
+            iniFile.HasSection(L"Tray") ||
+            iniFile.HasSection(L"Flyout") ||
+            iniFile.HasSection(L"State");
+        if (!hasKnownSection) {
+            return false;
+        }
+    }
 
-    hotkeyPresetsEnabled = (iniFile.GetInt(L"Hotkeys", L"PresetsEnabled", 0) != 0);
-    hotkeyPresetsShowOsd = (iniFile.GetInt(L"Hotkeys", L"PresetsShowOsd", 1) != 0);
-    hotkeyPreset1Key = iniFile.GetInt(L"Hotkeys", L"KeyPreset1", VK_F15);
-    hotkeyPreset1Mods = iniFile.GetInt(L"Hotkeys", L"ModsPreset1", 0);
-    hotkeyPreset1Brightness = (std::clamp)(iniFile.GetInt(L"Hotkeys", L"Preset1Brightness", 30), 0, 100);
+    const std::wstring& ini = path;
+    auto applyIni = [&](const IniFile& f, bool importMode) {
+        int savedSimCount = simulateMonitorsCount;
+        int savedCliSimOverride = cliSimulateMonitorsOverride;
+        bool savedHasPlacement = settingsWindowHasPlacement;
+        int savedWinX = settingsWindowX;
+        int savedWinY = settingsWindowY;
+        int savedWinW = settingsWindowWidth;
+        int savedWinH = settingsWindowHeight;
+        bool savedWinMax = settingsWindowMaximized;
 
-    hotkeyPreset2Key = iniFile.GetInt(L"Hotkeys", L"KeyPreset2", VK_F16);
-    hotkeyPreset2Mods = iniFile.GetInt(L"Hotkeys", L"ModsPreset2", 0);
-    hotkeyPreset2Brightness = (std::clamp)(iniFile.GetInt(L"Hotkeys", L"Preset2Brightness", 80), 0, 100);
+        hotkeyAdjustEnabled = (f.GetInt(L"Hotkeys", L"AdjustEnabled", 0) != 0);
+        hotkeyAdjustShowOsd = (f.GetInt(L"Hotkeys", L"AdjustShowOsd", 1) != 0);
+        hotkeyUpKey = f.GetInt(L"Hotkeys", L"KeyUp", VK_F14);
+        hotkeyUpMods = f.GetInt(L"Hotkeys", L"ModsUp", 0);
 
-    hotkeyPresetToggleEnabled = (iniFile.GetInt(L"Hotkeys", L"PresetToggleEnabled", 0) != 0);
-    hotkeyPresetToggleShowOsd = (iniFile.GetInt(L"Hotkeys", L"PresetToggleShowOsd", 1) != 0);
-    hotkeyPresetToggleKey = iniFile.GetInt(L"Hotkeys", L"KeyPresetToggle", VK_F17);
-    hotkeyPresetToggleMods = iniFile.GetInt(L"Hotkeys", L"ModsPresetToggle", 0);
-    hotkeyPresetToggle1Brightness = (std::clamp)(iniFile.GetInt(L"Hotkeys", L"PresetToggle1Brightness", 30), 0, 100);
-    hotkeyPresetToggle2Brightness = (std::clamp)(iniFile.GetInt(L"Hotkeys", L"PresetToggle2Brightness", 80), 0, 100);
+        hotkeyDownKey = f.GetInt(L"Hotkeys", L"KeyDown", VK_F13);
+        hotkeyDownMods = f.GetInt(L"Hotkeys", L"ModsDown", 0);
 
-    hotkeyStep = iniFile.GetInt(L"Hotkeys", L"Step", 5);
-    if (hotkeyStep < 1 || hotkeyStep > 50) hotkeyStep = 5;
+        hotkeyPresetsEnabled = (f.GetInt(L"Hotkeys", L"PresetsEnabled", 0) != 0);
+        hotkeyPresetsShowOsd = (f.GetInt(L"Hotkeys", L"PresetsShowOsd", 1) != 0);
+        hotkeyPreset1Key = f.GetInt(L"Hotkeys", L"KeyPreset1", VK_F15);
+        hotkeyPreset1Mods = f.GetInt(L"Hotkeys", L"ModsPreset1", 0);
+        hotkeyPreset1Brightness = (std::clamp)(f.GetInt(L"Hotkeys", L"Preset1Brightness", 30), 0, 100);
 
-    hotkeyRepeatIntervalMs = iniFile.GetInt(L"Hotkeys", L"RepeatIntervalMs", 90);
-    if (hotkeyRepeatIntervalMs < 20 || hotkeyRepeatIntervalMs > 500) hotkeyRepeatIntervalMs = 90;
+        hotkeyPreset2Key = f.GetInt(L"Hotkeys", L"KeyPreset2", VK_F16);
+        hotkeyPreset2Mods = f.GetInt(L"Hotkeys", L"ModsPreset2", 0);
+        hotkeyPreset2Brightness = (std::clamp)(f.GetInt(L"Hotkeys", L"Preset2Brightness", 80), 0, 100);
 
-    hotkeyDelayEnabled = (iniFile.GetInt(L"Delay", L"Enabled", 1) != 0);
-    hotkeyDelayMs = iniFile.GetInt(L"Delay", L"WaitTimeMs", 1000);
-    if (hotkeyDelayMs < 100 || hotkeyDelayMs > 3000) hotkeyDelayMs = 1000;
-    disableWmiDelayLimits = (iniFile.GetInt(L"Delay", L"DisableWmiLimits", 0) != 0);
+        hotkeyPresetToggleEnabled = (f.GetInt(L"Hotkeys", L"PresetToggleEnabled", 0) != 0);
+        hotkeyPresetToggleShowOsd = (f.GetInt(L"Hotkeys", L"PresetToggleShowOsd", 1) != 0);
+        hotkeyPresetToggleKey = f.GetInt(L"Hotkeys", L"KeyPresetToggle", VK_F17);
+        hotkeyPresetToggleMods = f.GetInt(L"Hotkeys", L"ModsPresetToggle", 0);
+        hotkeyPresetToggle1Brightness = (std::clamp)(f.GetInt(L"Hotkeys", L"PresetToggle1Brightness", 30), 0, 100);
+        hotkeyPresetToggle2Brightness = (std::clamp)(f.GetInt(L"Hotkeys", L"PresetToggle2Brightness", 80), 0, 100);
 
-    int pctMode = iniFile.GetInt(L"Tray", L"PercentageMode", 0);
-    trayPercentageMode = (pctMode >= 0 && pctMode <= 4) ? pctMode : 0;
+        hotkeyStep = f.GetInt(L"Hotkeys", L"Step", 5);
+        if (hotkeyStep < 1 || hotkeyStep > 50) hotkeyStep = 5;
 
-    trayIconColor = ParseColor(iniFile.GetString(L"Tray", L"IconColor", L"#0078D4"), RGB(0, 120, 212));
-    trayIconUseDualColors = (iniFile.GetInt(L"Tray", L"UseDualColors", 0) != 0);
-    trayIconColorDark = ParseColor(iniFile.GetString(L"Tray", L"IconColorDark", L"#60CDFF"), RGB(96, 205, 255));
+        hotkeyRepeatIntervalMs = f.GetInt(L"Hotkeys", L"RepeatIntervalMs", 90);
+        if (hotkeyRepeatIntervalMs < 20 || hotkeyRepeatIntervalMs > 500) hotkeyRepeatIntervalMs = 90;
 
-    trayIconUseDualCustomIcons = (iniFile.GetInt(L"Tray", L"UseDualCustomIcons", 0) != 0);
-    trayCustomIcon = iniFile.GetString(L"Tray", L"CustomIcon", L"preset:sun-blue");
-    if (trayCustomIcon.empty()) trayCustomIcon = L"preset:sun-blue";
-    trayCustomIconDark = iniFile.GetString(L"Tray", L"CustomIconDark", L"preset:sun-green");
-    if (trayCustomIconDark.empty()) trayCustomIconDark = L"preset:sun-green";
+        hotkeyDelayEnabled = (f.GetInt(L"Delay", L"Enabled", 1) != 0);
+        hotkeyDelayMs = f.GetInt(L"Delay", L"WaitTimeMs", 1000);
+        if (hotkeyDelayMs < 100 || hotkeyDelayMs > 3000) hotkeyDelayMs = 1000;
+        disableWmiDelayLimits = (f.GetInt(L"Delay", L"DisableWmiLimits", 0) != 0);
 
-    trayFont = iniFile.GetString(L"Tray", L"Font", L"Segoe UI Variable Text");
-    if (trayFont.empty()) trayFont = L"Segoe UI Variable Text";
+        int pctMode = f.GetInt(L"Tray", L"PercentageMode", 0);
+        trayPercentageMode = (pctMode >= 0 && pctMode <= 4) ? pctMode : 0;
 
-    int loadedWeight = iniFile.GetInt(L"Tray", L"FontWeight", 375);
-    trayFontWeight = (loadedWeight >= 100 && loadedWeight <= 900) ? loadedWeight : 375;
+        trayIconColor = ParseColor(f.GetString(L"Tray", L"IconColor", L"#0078D4"), RGB(0, 120, 212));
+        trayIconUseDualColors = (f.GetInt(L"Tray", L"UseDualColors", 0) != 0);
+        trayIconColorDark = ParseColor(f.GetString(L"Tray", L"IconColorDark", L"#60CDFF"), RGB(96, 205, 255));
 
-    trayFontSize = iniFile.GetInt(L"Tray", L"FontSize", 102);
-    if (trayFontSize < 40 || trayFontSize > 150) trayFontSize = 102;
+        trayIconUseDualCustomIcons = (f.GetInt(L"Tray", L"UseDualCustomIcons", 0) != 0);
+        trayCustomIcon = f.GetString(L"Tray", L"CustomIcon", L"preset:sun-blue");
+        if (trayCustomIcon.empty()) trayCustomIcon = L"preset:sun-blue";
+        trayCustomIconDark = f.GetString(L"Tray", L"CustomIconDark", L"preset:sun-green");
+        if (trayCustomIconDark.empty()) trayCustomIconDark = L"preset:sun-green";
 
-    trayFontSize100 = iniFile.GetInt(L"Tray", L"FontSize100", 63);
-    if (trayFontSize100 < 30 || trayFontSize100 > 130) trayFontSize100 = 63;
+        trayFont = f.GetString(L"Tray", L"Font", L"Segoe UI Variable Text");
+        if (trayFont.empty()) trayFont = L"Segoe UI Variable Text";
 
-    trayYOffset = ParseYOffset(iniFile.GetString(L"Tray", L"YOffset", L"-0.5"), &trayYOffsetUseComma);
+        int loadedWeight = f.GetInt(L"Tray", L"FontWeight", 375);
+        trayFontWeight = (loadedWeight >= 100 && loadedWeight <= 900) ? loadedWeight : 375;
 
-    trayWheelEnabled = (iniFile.GetInt(L"Tray", L"WheelEnabled", 0) != 0);
-    trayWheelStep = iniFile.GetInt(L"Tray", L"WheelStep", 5);
-    if (trayWheelStep < 1 || trayWheelStep > 50) trayWheelStep = 5;
-    trayWheelShowOsd = (iniFile.GetInt(L"Tray", L"WheelShowOsd", 1) != 0);
-    trayWheelDelayEnabled = (iniFile.GetInt(L"Tray", L"WheelDelayEnabled", 1) != 0);
-    trayWheelDelayMs = iniFile.GetInt(L"Tray", L"WheelWaitTimeMs", 1000);
-    if (trayWheelDelayMs < 100 || trayWheelDelayMs > 3000) trayWheelDelayMs = 1000;
+        trayFontSize = f.GetInt(L"Tray", L"FontSize", 102);
+        if (trayFontSize < 40 || trayFontSize > 150) trayFontSize = 102;
 
-    trayMiddleClickEnabled = (iniFile.GetInt(L"Tray", L"MiddleClickEnabled", 0) != 0);
-    trayMiddleClickShowOsd = (iniFile.GetInt(L"Tray", L"MiddleClickShowOsd", 1) != 0);
-    trayMiddleClickBrightness = (std::clamp)(iniFile.GetInt(L"Tray", L"MiddleClickBrightness", 50), 0, 100);
+        trayFontSize100 = f.GetInt(L"Tray", L"FontSize100", 63);
+        if (trayFontSize100 < 30 || trayFontSize100 > 130) trayFontSize100 = 63;
 
-    appTheme = iniFile.GetInt(L"General", L"AppTheme", 0);
-    if (appTheme < 0 || appTheme > 2) appTheme = 0;
+        trayYOffset = ParseYOffset(f.GetString(L"Tray", L"YOffset", L"-0.5"), &trayYOffsetUseComma);
 
-    transparencyEnabled = (iniFile.GetInt(L"General", L"TransparencyEnabled", 1) != 0);
+        trayWheelEnabled = (f.GetInt(L"Tray", L"WheelEnabled", 0) != 0);
+        trayWheelStep = f.GetInt(L"Tray", L"WheelStep", 5);
+        if (trayWheelStep < 1 || trayWheelStep > 50) trayWheelStep = 5;
+        trayWheelShowOsd = (f.GetInt(L"Tray", L"WheelShowOsd", 1) != 0);
+        trayWheelDelayEnabled = (f.GetInt(L"Tray", L"WheelDelayEnabled", 1) != 0);
+        trayWheelDelayMs = f.GetInt(L"Tray", L"WheelWaitTimeMs", 1000);
+        if (trayWheelDelayMs < 100 || trayWheelDelayMs > 3000) trayWheelDelayMs = 1000;
 
-    language = iniFile.GetString(L"General", L"Language", L"default");
-    if (language.empty()) language = L"default";
+        trayMiddleClickEnabled = (f.GetInt(L"Tray", L"MiddleClickEnabled", 0) != 0);
+        trayMiddleClickShowOsd = (f.GetInt(L"Tray", L"MiddleClickShowOsd", 1) != 0);
+        trayMiddleClickBrightness = (std::clamp)(f.GetInt(L"Tray", L"MiddleClickBrightness", 50), 0, 100);
 
-    overlayTheme = iniFile.GetInt(L"Overlay", L"Theme", 0);
-    if (overlayTheme < 0 || overlayTheme > 2) overlayTheme = 0;
+        appTheme = f.GetInt(L"General", L"AppTheme", 0);
+        if (appTheme < 0 || appTheme > 2) appTheme = 0;
 
-    overlayTimeoutMs = (std::clamp)(iniFile.GetInt(L"Overlay", L"TimeoutMs", 2000), 500, 10000);
-    osdSuppressOnDnd = (iniFile.GetInt(L"Overlay", L"SuppressOnDnd", 0) != 0);
-    osdShowAnimation = (iniFile.GetInt(L"Overlay", L"ShowAnimation", 1) != 0);
+        transparencyEnabled = (f.GetInt(L"General", L"TransparencyEnabled", 1) != 0);
 
-    overlayUseWindowsAccent = (iniFile.GetInt(L"Overlay", L"UseWindowsAccent", 1) != 0);
-    overlayAccentColor = ParseColor(iniFile.GetString(L"Overlay", L"AccentColor", L"#0078D4"), RGB(0, 120, 212));
-    overlayUseDualColors = (iniFile.GetInt(L"Overlay", L"UseDualColors", 0) != 0);
-    overlayAccentColorDark = ParseColor(iniFile.GetString(L"Overlay", L"AccentColorDark", L"#60CDFF"), RGB(96, 205, 255));
+        language = f.GetString(L"General", L"Language", L"default");
+        if (language.empty()) language = L"default";
 
-    flyoutUseWindowsAccent = (iniFile.GetInt(L"Flyout", L"UseWindowsAccent", 1) != 0);
-    flyoutAccentColor = ParseColor(iniFile.GetString(L"Flyout", L"AccentColor", L"#0078D4"), RGB(0, 120, 212));
-    flyoutUseDualColors = (iniFile.GetInt(L"Flyout", L"UseDualColors", 0) != 0);
-    flyoutAccentColorDark = ParseColor(iniFile.GetString(L"Flyout", L"AccentColorDark", L"#60CDFF"), RGB(96, 205, 255));
+        overlayTheme = f.GetInt(L"Overlay", L"Theme", 0);
+        if (overlayTheme < 0 || overlayTheme > 2) overlayTheme = 0;
 
-    flyoutScrollEnabled = (iniFile.GetInt(L"Flyout", L"ScrollEnabled", 1) != 0);
-    flyoutScrollStep = iniFile.GetInt(L"Flyout", L"ScrollStep", 5);
-    if (flyoutScrollStep < 1 || flyoutScrollStep > 50) flyoutScrollStep = 5;
+        overlayTimeoutMs = (std::clamp)(f.GetInt(L"Overlay", L"TimeoutMs", 2000), 500, 10000);
+        osdSuppressOnDnd = (f.GetInt(L"Overlay", L"SuppressOnDnd", 0) != 0);
+        osdShowAnimation = (f.GetInt(L"Overlay", L"ShowAnimation", 1) != 0);
 
-    flyoutKeyboardEnabled = (iniFile.GetInt(L"Flyout", L"KeyboardEnabled", 0) != 0);
+        overlayUseWindowsAccent = (f.GetInt(L"Overlay", L"UseWindowsAccent", 1) != 0);
+        overlayAccentColor = ParseColor(f.GetString(L"Overlay", L"AccentColor", L"#0078D4"), RGB(0, 120, 212));
+        overlayUseDualColors = (f.GetInt(L"Overlay", L"UseDualColors", 0) != 0);
+        overlayAccentColorDark = ParseColor(f.GetString(L"Overlay", L"AccentColorDark", L"#60CDFF"), RGB(96, 205, 255));
 
-    flyoutScrollDelayEnabled = (iniFile.GetInt(L"Flyout", L"ScrollDelayEnabled", 1) != 0);
-    flyoutScrollDelayMs = iniFile.GetInt(L"Flyout", L"ScrollWaitTimeMs", 1000);
-    if (flyoutScrollDelayMs < 100 || flyoutScrollDelayMs > 3000) flyoutScrollDelayMs = 1000;
+        flyoutUseWindowsAccent = (f.GetInt(L"Flyout", L"UseWindowsAccent", 1) != 0);
+        flyoutAccentColor = ParseColor(f.GetString(L"Flyout", L"AccentColor", L"#0078D4"), RGB(0, 120, 212));
+        flyoutUseDualColors = (f.GetInt(L"Flyout", L"UseDualColors", 0) != 0);
+        flyoutAccentColorDark = ParseColor(f.GetString(L"Flyout", L"AccentColorDark", L"#60CDFF"), RGB(96, 205, 255));
 
-    flyoutButtonDelayEnabled = (iniFile.GetInt(L"Flyout", L"ButtonDelayEnabled", 0) != 0);
-    flyoutButtonDelayMs = iniFile.GetInt(L"Flyout", L"ButtonWaitTimeMs", 500);
-    if (flyoutButtonDelayMs < 100 || flyoutButtonDelayMs > 3000) flyoutButtonDelayMs = 500;
+        flyoutScrollEnabled = (f.GetInt(L"Flyout", L"ScrollEnabled", 1) != 0);
+        flyoutScrollStep = f.GetInt(L"Flyout", L"ScrollStep", 5);
+        if (flyoutScrollStep < 1 || flyoutScrollStep > 50) flyoutScrollStep = 5;
 
-    cachedBrightness = (std::clamp)(iniFile.GetInt(L"State", L"Brightness", 45), 0, 100);
-    settingsWindowHasPlacement = (iniFile.GetInt(L"State", L"SettingsWindowHasPlacement", 0) != 0);
-    settingsWindowX = iniFile.GetInt(L"State", L"SettingsWindowX", 0);
-    settingsWindowY = iniFile.GetInt(L"State", L"SettingsWindowY", 0);
-    settingsWindowWidth = iniFile.GetInt(L"State", L"SettingsWindowWidth", 0);
-    settingsWindowHeight = iniFile.GetInt(L"State", L"SettingsWindowHeight", 0);
-    settingsWindowMaximized = (iniFile.GetInt(L"State", L"SettingsWindowMaximized", 0) != 0);
+        flyoutKeyboardEnabled = (f.GetInt(L"Flyout", L"KeyboardEnabled", 0) != 0);
 
-    simulateMonitorsCount = (std::clamp)(iniFile.GetInt(L"Debug", L"SimulateMonitors", 0), 0, 16);
-    static int s_iniForcedSimCount = 0;
-    if (s_iniForcedSimCount > 0) {
-        simulateMonitorsCount = s_iniForcedSimCount;
-    } else if (cliSimulateMonitorsOverride < 0 && simulateMonitorsCount > 0) {
-        s_iniForcedSimCount = simulateMonitorsCount;
-        Load();
-        return;
+        flyoutScrollDelayEnabled = (f.GetInt(L"Flyout", L"ScrollDelayEnabled", 1) != 0);
+        flyoutScrollDelayMs = f.GetInt(L"Flyout", L"ScrollWaitTimeMs", 1000);
+        if (flyoutScrollDelayMs < 100 || flyoutScrollDelayMs > 3000) flyoutScrollDelayMs = 1000;
+
+        flyoutButtonDelayEnabled = (f.GetInt(L"Flyout", L"ButtonDelayEnabled", 0) != 0);
+        flyoutButtonDelayMs = f.GetInt(L"Flyout", L"ButtonWaitTimeMs", 500);
+        if (flyoutButtonDelayMs < 100 || flyoutButtonDelayMs > 3000) flyoutButtonDelayMs = 500;
+
+        cachedBrightness = (std::clamp)(f.GetInt(L"State", L"Brightness", 45), 0, 100);
+        if (importMode) {
+            settingsWindowHasPlacement = savedHasPlacement;
+            settingsWindowX = savedWinX;
+            settingsWindowY = savedWinY;
+            settingsWindowWidth = savedWinW;
+            settingsWindowHeight = savedWinH;
+            settingsWindowMaximized = savedWinMax;
+            simulateMonitorsCount = savedSimCount;
+            cliSimulateMonitorsOverride = savedCliSimOverride;
+        } else {
+            settingsWindowHasPlacement = (f.GetInt(L"State", L"SettingsWindowHasPlacement", 0) != 0);
+            settingsWindowX = f.GetInt(L"State", L"SettingsWindowX", 0);
+            settingsWindowY = f.GetInt(L"State", L"SettingsWindowY", 0);
+            settingsWindowWidth = f.GetInt(L"State", L"SettingsWindowWidth", 0);
+            settingsWindowHeight = f.GetInt(L"State", L"SettingsWindowHeight", 0);
+            settingsWindowMaximized = (f.GetInt(L"State", L"SettingsWindowMaximized", 0) != 0);
+            simulateMonitorsCount = (std::clamp)(f.GetInt(L"Debug", L"SimulateMonitors", 0), 0, 16);
+        }
+    };
+
+    applyIni(iniFile, isImport);
+
+    if (!isImport) {
+        static int s_iniForcedSimCount = 0;
+        if (s_iniForcedSimCount > 0) {
+            simulateMonitorsCount = s_iniForcedSimCount;
+        } else if (cliSimulateMonitorsOverride < 0 && simulateMonitorsCount > 0) {
+            s_iniForcedSimCount = simulateMonitorsCount;
+            Load();
+            return true;
+        }
     }
 
     // Multi-Monitor Sync & Separate Configs
@@ -524,13 +581,19 @@ void AppSettings::Load() {
         }
     }
 
-    if (GetFileAttributesW(ini.c_str()) == INVALID_FILE_ATTRIBUTES) {
+    if (!isImport && GetFileAttributesW(ini.c_str()) == INVALID_FILE_ATTRIBUTES) {
         Save();
     }
+    return true;
 }
 
 void AppSettings::Save() const {
-    std::wstring ini = GetIniFilePath();
+    ExportToFile(GetIniFilePath());
+}
+
+bool AppSettings::ExportToFile(const std::wstring& path) const {
+    if (path.empty()) return false;
+    const std::wstring& ini = path;
 
     std::wstring out;
     out.reserve(8192);
@@ -767,12 +830,14 @@ void AppSettings::Save() const {
     }
 
     HANDLE hFile = CreateFileW(ini.c_str(), GENERIC_WRITE, FILE_SHARE_READ, NULL, CREATE_ALWAYS, FILE_ATTRIBUTE_NORMAL, NULL);
-    if (hFile != INVALID_HANDLE_VALUE) {
-        DWORD bytesToWrite = static_cast<DWORD>(out.size() * sizeof(wchar_t));
-        DWORD written = 0;
-        WriteFile(hFile, out.data(), bytesToWrite, &written, NULL);
-        CloseHandle(hFile);
+    if (hFile == INVALID_HANDLE_VALUE) {
+        return false;
     }
+    DWORD bytesToWrite = static_cast<DWORD>(out.size() * sizeof(wchar_t));
+    DWORD written = 0;
+    BOOL ok = WriteFile(hFile, out.data(), bytesToWrite, &written, NULL);
+    CloseHandle(hFile);
+    return (ok != FALSE && written == bytesToWrite);
 }
 
 bool AppSettings::IsStartWithWindowsEnabled() {

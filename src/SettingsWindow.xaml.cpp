@@ -31,6 +31,7 @@
 #include <winrt/Microsoft.UI.Xaml.Input.h>
 #include <winrt/Microsoft.UI.Xaml.Media.Imaging.h>
 #include <winrt/Microsoft.UI.Xaml.Shapes.h>
+#include <winrt/Microsoft.Windows.Storage.Pickers.h>
 #include <winrt/Windows.Devices.Geolocation.h>
 #include <winrt/Windows.Storage.Streams.h>
 #include <robuffer.h>
@@ -989,6 +990,7 @@ namespace winrt::ClickBrightness::implementation
                 { g_Loc.Get(L"Opt_TransparencyEffects", L"Transparency Effects").c_str(), catGen, L"transparency mica acrylic blur solid opaque backdrop", L"General", TransparencyEffectsToggle() },
                 { g_Loc.Get(L"Opt_StartWithWindows", L"Start with Windows").c_str(), catGen, L"startup boot autostart logon windows", L"General", StartWithWindowsToggle() },
                 { g_Loc.Get(L"Opt_PhysicalMonitors", L"Physical Monitors").c_str(), catGen, L"detect redetect hardware ddc/ci driver", L"General", RedetectMonitorsButton() },
+                { g_Loc.Get(L"Opt_ImportExport", L"Import & Export Settings").c_str(), catGen, L"import export backup restore save load ini file config", L"General", ImportSettingsButton() },
                 { g_Loc.Get(L"Opt_ResetDefaults", L"Reset Settings").c_str(), catGen, L"reset defaults restore factory", L"General", ResetDefaultsButton() },
 
                 // Monitors & Per-Monitor Controls
@@ -4042,6 +4044,133 @@ namespace winrt::ClickBrightness::implementation
             PopulateMonitorsInfo();
         });
 
+        ImportExportInfoBar().Closed([this](auto&&, auto&&)
+        {
+            ImportExportInfoBar().Margin({ 0, 0, 0, 0 });
+        });
+
+        // Export Settings Button
+        ExportSettingsButton().Click([this](auto&&, auto&&) -> winrt::fire_and_forget
+        {
+            HWND hwnd = m_hwnd;
+            if (!hwnd || !IsWindow(hwnd)) co_return;
+
+            try
+            {
+                auto windowId = Microsoft::UI::GetWindowIdFromWindow(hwnd);
+                winrt::Microsoft::Windows::Storage::Pickers::FileSavePicker picker(windowId);
+                picker.SuggestedStartLocation(winrt::Microsoft::Windows::Storage::Pickers::PickerLocationId::DocumentsLibrary);
+                picker.SuggestedFileName(L"ClickBrightness-settings");
+                picker.DefaultFileExtension(L".ini");
+                winrt::Windows::Foundation::Collections::IVector<winrt::hstring> iniFilter = winrt::single_threaded_vector<winrt::hstring>();
+                iniFilter.Append(L".ini");
+                picker.FileTypeChoices().Insert(L"INI Settings File", iniFilter);
+
+                auto file = co_await picker.PickSaveFileAsync();
+                if (!file || m_hwnd != hwnd || !IsWindow(hwnd)) co_return;
+
+                std::wstring path = file.Path().c_str();
+                if (path.empty()) co_return;
+
+                if (g_Settings.ExportToFile(path))
+                {
+                    ImportExportInfoBar().Severity(InfoBarSeverity::Success);
+                    ImportExportInfoBar().Title(g_Loc.Get(L"Msg_ExportSuccess_Title", L"Export successful"));
+                    ImportExportInfoBar().Message(path);
+                    ImportExportInfoBar().Margin({ 0, 0, 0, 4 });
+                    ImportExportInfoBar().IsOpen(true);
+                }
+                else
+                {
+                    ImportExportInfoBar().Severity(InfoBarSeverity::Error);
+                    ImportExportInfoBar().Title(g_Loc.Get(L"Msg_ExportFailed_Title", L"Export failed"));
+                    ImportExportInfoBar().Message(g_Loc.Get(L"Msg_ExportFailed", L"Could not write settings to the selected file."));
+                    ImportExportInfoBar().Margin({ 0, 0, 0, 4 });
+                    ImportExportInfoBar().IsOpen(true);
+                }
+            }
+            catch (...)
+            {
+                if (m_hwnd == hwnd && IsWindow(hwnd))
+                {
+                    ImportExportInfoBar().Severity(InfoBarSeverity::Error);
+                    ImportExportInfoBar().Title(g_Loc.Get(L"Msg_ExportFailed_Title", L"Export failed"));
+                    ImportExportInfoBar().Message(g_Loc.Get(L"Msg_ExportFailed", L"Could not write settings to the selected file."));
+                    ImportExportInfoBar().Margin({ 0, 0, 0, 4 });
+                    ImportExportInfoBar().IsOpen(true);
+                }
+            }
+        });
+
+        // Import Settings Button
+        ImportSettingsButton().Click([this](auto&&, auto&&) -> winrt::fire_and_forget
+        {
+            HWND hwnd = m_hwnd;
+            if (!hwnd || !IsWindow(hwnd)) co_return;
+
+            try
+            {
+                auto windowId = Microsoft::UI::GetWindowIdFromWindow(hwnd);
+                winrt::Microsoft::Windows::Storage::Pickers::FileOpenPicker picker(windowId);
+                picker.ViewMode(winrt::Microsoft::Windows::Storage::Pickers::PickerViewMode::List);
+                picker.SuggestedStartLocation(winrt::Microsoft::Windows::Storage::Pickers::PickerLocationId::DocumentsLibrary);
+                picker.FileTypeFilter().Append(L".ini");
+
+                auto file = co_await picker.PickSingleFileAsync();
+                if (!file || m_hwnd != hwnd || !IsWindow(hwnd)) co_return;
+
+                std::wstring path = file.Path().c_str();
+                if (path.empty()) co_return;
+
+                if (g_Settings.ImportFromFile(path))
+                {
+                    StopCapture(false);
+                    g_TrayIcon.UpdateWheelHook();
+                    g_MonitorManager.UpdateFnSyncListener();
+                    g_Loc.SetLanguage(g_Settings.language);
+                    UpdateLocalizedStrings();
+                    PopulateLanguageList();
+                    PopulateMonitorsSelectionList();
+
+                    LoadSettingsToUI();
+                    SetupBackdrop();
+                    ApplyTheme();
+                    ApplyAndSave();
+
+                    g_OverlayWindow.OnThemeChanged();
+                    g_FlyoutWindow.OnThemeChanged();
+                    g_FlyoutWindow.RefreshOnDisplayChange();
+                    g_TrayIcon.OnThemeChanged();
+                    g_TrayIcon.OnLanguageChanged();
+
+                    ImportExportInfoBar().Severity(InfoBarSeverity::Success);
+                    ImportExportInfoBar().Title(g_Loc.Get(L"Msg_ImportSuccess_Title", L"Import successful"));
+                    ImportExportInfoBar().Message(path);
+                    ImportExportInfoBar().Margin({ 0, 0, 0, 4 });
+                    ImportExportInfoBar().IsOpen(true);
+                }
+                else
+                {
+                    ImportExportInfoBar().Severity(InfoBarSeverity::Error);
+                    ImportExportInfoBar().Title(g_Loc.Get(L"Msg_ImportFailed_Title", L"Import failed"));
+                    ImportExportInfoBar().Message(g_Loc.Get(L"Msg_ImportFailed", L"The selected file is not a valid ClickBrightness settings file."));
+                    ImportExportInfoBar().Margin({ 0, 0, 0, 4 });
+                    ImportExportInfoBar().IsOpen(true);
+                }
+            }
+            catch (...)
+            {
+                if (m_hwnd == hwnd && IsWindow(hwnd))
+                {
+                    ImportExportInfoBar().Severity(InfoBarSeverity::Error);
+                    ImportExportInfoBar().Title(g_Loc.Get(L"Msg_ImportFailed_Title", L"Import failed"));
+                    ImportExportInfoBar().Message(g_Loc.Get(L"Msg_ImportFailed", L"The selected file is not a valid ClickBrightness settings file."));
+                    ImportExportInfoBar().Margin({ 0, 0, 0, 4 });
+                    ImportExportInfoBar().IsOpen(true);
+                }
+            }
+        });
+
         // Confirm Reset All Defaults Button (inside ResetDefaultsButton Flyout)
         ConfirmResetDefaultsButton().Click([this](auto&&, auto&&)
         {
@@ -4701,6 +4830,13 @@ namespace winrt::ClickBrightness::implementation
         // General
         GeneralHeaderTitle().Text(g_Loc.Get(L"General_Title", L"General Settings"));
         GeneralHeaderSubtitle().Text(g_Loc.Get(L"General_Subtitle", L"Windows 11 DDC/CI Hardware Monitor Brightness Control"));
+        ImportExportTitleText().Text(g_Loc.Get(L"Opt_ImportExport", L"Import & Export Settings"));
+        ImportExportDescText().Text(g_Loc.Get(L"Desc_ImportExport", L"Export your settings to an .ini file or import a previously saved configuration"));
+        ImportSettingsButtonText().Text(g_Loc.Get(L"Btn_Import", L"Import"));
+        ExportSettingsButtonText().Text(g_Loc.Get(L"Btn_Export", L"Export"));
+        ToolTipService::SetToolTip(ImportSettingsButton(), box_value(g_Loc.Get(L"Tip_Import", L"Import settings from an .ini file")));
+        ToolTipService::SetToolTip(ExportSettingsButton(), box_value(g_Loc.Get(L"Tip_Export", L"Export current settings to an .ini file")));
+
         ResetDefaultsTitleText().Text(g_Loc.Get(L"Opt_ResetDefaults", L"Reset Settings"));
         ResetDefaultsDescText().Text(g_Loc.Get(L"Desc_ResetDefaults", L"Restore all settings to their default values"));
         ResetDefaultsButtonText().Text(g_Loc.Get(L"Btn_ResetDefaults", L"Reset Defaults"));
