@@ -284,7 +284,11 @@ namespace winrt::ClickBrightness::implementation
         m_isUpdatingSlider = true;
         if (!m_isDraggingSlider)
         {
-            BrightnessSlider().Value(m_brightness);
+            if (static_cast<int>(std::round(BrightnessSlider().Value())) != m_brightness)
+            {
+                BrightnessSlider().Value(m_brightness);
+                if (!m_isVisible) m_needsRenderBeforeShow = true;
+            }
         }
         m_isUpdatingSlider = false;
         TitleText().Text(L"Brightness " + std::to_wstring(m_brightness) + L"%");
@@ -1029,7 +1033,11 @@ namespace winrt::ClickBrightness::implementation
         m_isUpdatingSlider = true;
         if (!m_isDraggingSlider)
         {
-            BrightnessSlider().Value(m_brightness);
+            if (static_cast<int>(std::round(BrightnessSlider().Value())) != m_brightness)
+            {
+                BrightnessSlider().Value(m_brightness);
+                if (!m_isVisible) m_needsRenderBeforeShow = true;
+            }
         }
         bool singleTargetEnabled = !(m_syncEntries.empty() && g_Settings.disableTurnedOffControl && isTargetOff);
         auto singleVis = singleTargetEnabled ? winrt::Microsoft::UI::Xaml::Visibility::Visible : winrt::Microsoft::UI::Xaml::Visibility::Collapsed;
@@ -1084,6 +1092,7 @@ namespace winrt::ClickBrightness::implementation
                 if (static_cast<int>(std::round(entry.slider.Value())) != effB)
                 {
                     entry.slider.Value(effB);
+                    if (!m_isVisible) m_needsRenderBeforeShow = true;
                 }
             }
         }
@@ -1258,7 +1267,11 @@ namespace winrt::ClickBrightness::implementation
                 {
                     int clamped = (std::clamp)(brightness, 0, 100);
                     m_isUpdatingSlider = true;
-                    entry.slider.Value(clamped);
+                    if (static_cast<int>(std::round(entry.slider.Value())) != clamped)
+                    {
+                        entry.slider.Value(clamped);
+                        if (!m_isVisible) m_needsRenderBeforeShow = true;
+                    }
                     m_isUpdatingSlider = false;
                     if (g_MonitorManager.IsMonitorPoweredOff(entry.monitorId))
                     {
@@ -1621,6 +1634,8 @@ namespace winrt::ClickBrightness::implementation
             y = mi.rcWork.top + DpiHelper::Scale(12, dpi);
         }
 
+        bool needsRender = rebuilt || sizeChanged || dpiChanged || m_needsRenderBeforeShow;
+        m_needsRenderBeforeShow = false;
         m_showTick = GetTickCount64();
         m_isVisible = true;
 
@@ -1631,7 +1646,7 @@ namespace winrt::ClickBrightness::implementation
             {
                 SetWindowLongPtrW(m_hwnd, GWL_EXSTYLE, ex & ~WS_EX_TRANSPARENT);
             }
-            if (!rebuilt && !sizeChanged && !dpiChanged)
+            if (!needsRender)
             {
                 SetWindowPos(m_hwnd, HWND_TOP, x, y, width, height, SWP_NOACTIVATE | SWP_NOCOPYBITS);
                 BOOL cloak = FALSE;
@@ -1650,7 +1665,7 @@ namespace winrt::ClickBrightness::implementation
             }
             else
             {
-                // Move and size at target monitor DPI while still cloaked so WinUI updates RasterizationScale before uncloaking
+                // Move and size at target monitor DPI while still cloaked so WinUI updates RasterizationScale and slider positions before uncloaking
                 SetWindowPos(m_hwnd, HWND_TOP, x, y, width, height, SWP_NOACTIVATE | SWP_NOCOPYBITS);
                 RootGrid().UpdateLayout();
                 m_pendingShowFrames = dpiChanged ? 3 : 2;
