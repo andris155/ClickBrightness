@@ -5,6 +5,7 @@
 #include "MonitorManager.h"
 #include <utility>
 #include <vector>
+#include <winrt/Microsoft.UI.Dispatching.h>
 #include <winrt/Microsoft.UI.Windowing.h>
 #include <winrt/Microsoft.UI.Composition.SystemBackdrops.h>
 
@@ -45,6 +46,10 @@ namespace winrt::ClickBrightness::implementation
         void StopAnimation();
         void UpdateAnimation();
         void FinishHide();
+        void EnsureTimersInitialized();
+        void ScheduleHideTimer(int timeoutMs);
+        void ScheduleUncloakTimer();
+        void ScheduleDebounceTimer(int delayMs);
         static LRESULT CALLBACK SubclassProc(HWND hWnd, UINT uMsg, WPARAM wParam, LPARAM lParam, UINT_PTR uIdSubclass, DWORD_PTR dwRefData);
 
         HWND m_hwnd{ nullptr };
@@ -78,6 +83,9 @@ namespace winrt::ClickBrightness::implementation
         int m_currentY{ 0 };
         int m_slideOffset{ 63 };
         winrt::event_token m_renderingToken{};
+        winrt::Microsoft::UI::Dispatching::DispatcherQueueTimer m_hideTimer{ nullptr };
+        winrt::Microsoft::UI::Dispatching::DispatcherQueueTimer m_uncloakTimer{ nullptr };
+        winrt::Microsoft::UI::Dispatching::DispatcherQueueTimer m_debounceTimer{ nullptr };
     };
 }
 

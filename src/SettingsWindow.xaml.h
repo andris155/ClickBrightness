@@ -2,6 +2,7 @@
 
 #include "SettingsWindow.g.h"
 #include "SettingsWindow.xaml.g.h"
+#include <winrt/Microsoft.UI.Dispatching.h>
 #include <winrt/Microsoft.UI.Windowing.h>
 
 namespace winrt::ClickBrightness::implementation
@@ -50,6 +51,8 @@ namespace winrt::ClickBrightness::implementation
         winrt::fire_and_forget DetectScheduleLocationAsync();
         void SetBackButtonUsable(bool usable);
         void ExitSearchResults();
+        void EnsureTimersInitialized();
+        void UpdateScheduleTimelineTimer();
 
         void EnsureTrayTabLoaded();
         void EnsureAboutTabLoaded();
@@ -61,6 +64,8 @@ namespace winrt::ClickBrightness::implementation
         Microsoft::UI::Windowing::AppWindow m_appWindow{ nullptr };
         Microsoft::UI::Windowing::OverlappedPresenter m_windowPresenter{ nullptr };
         Microsoft::UI::Windowing::OverlappedPresenterState m_currentWindowState{ Microsoft::UI::Windowing::OverlappedPresenterState::Restored };
+        winrt::Microsoft::UI::Dispatching::DispatcherQueueTimer m_saveDebounceTimer{ nullptr };
+        winrt::Microsoft::UI::Dispatching::DispatcherQueueTimer m_scheduleTimelineTimer{ nullptr };
         HICON m_hIconBig{ nullptr };
         HICON m_hIconSmall{ nullptr };
 

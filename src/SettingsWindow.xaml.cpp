@@ -33,7 +33,6 @@
 #include <winrt/Windows.Devices.Geolocation.h>
 #include <winrt/Windows.Storage.Streams.h>
 #include <robuffer.h>
-#include <commdlg.h>
 
 namespace
 {
@@ -260,6 +259,8 @@ namespace winrt::ClickBrightness::implementation
     SettingsWindow::~SettingsWindow()
     {
         StopCapture(false);
+        if (m_saveDebounceTimer) m_saveDebounceTimer.Stop();
+        if (m_scheduleTimelineTimer) m_scheduleTimelineTimer.Stop();
         if (m_hwnd)
         {
             RemoveWindowSubclass(m_hwnd, SubclassProc, 1);
@@ -492,6 +493,8 @@ namespace winrt::ClickBrightness::implementation
 
         this->Closed([this](auto&&, auto&&)
         {
+            if (m_saveDebounceTimer) m_saveDebounceTimer.Stop();
+            if (m_scheduleTimelineTimer) m_scheduleTimelineTimer.Stop();
             FlushPendingSave();
             StopCapture(false);
             s_settingsWindow = nullptr;
@@ -689,13 +692,58 @@ namespace winrt::ClickBrightness::implementation
         UpdateScheduleTimeline();
     }
 
+    void SettingsWindow::EnsureTimersInitialized()
+    {
+        auto dq = this->DispatcherQueue();
+        if (!dq) return;
+
+        if (!m_saveDebounceTimer)
+        {
+            m_saveDebounceTimer = dq.CreateTimer();
+            m_saveDebounceTimer.IsRepeating(false);
+            m_saveDebounceTimer.Interval(std::chrono::milliseconds(250));
+            m_saveDebounceTimer.Tick([this](auto&&, auto&&)
+            {
+                FlushPendingSave();
+            });
+        }
+        if (!m_scheduleTimelineTimer)
+        {
+            m_scheduleTimelineTimer = dq.CreateTimer();
+            m_scheduleTimelineTimer.IsRepeating(true);
+            m_scheduleTimelineTimer.Interval(std::chrono::seconds(15));
+            m_scheduleTimelineTimer.Tick([this](auto&&, auto&&)
+            {
+                if (m_hwnd && IsWindowVisible(m_hwnd) &&
+                    ScheduleTimelineCard().Visibility() == winrt::Microsoft::UI::Xaml::Visibility::Visible)
+                {
+                    UpdateScheduleTimeline();
+                }
+            });
+        }
+    }
+
+    void SettingsWindow::UpdateScheduleTimelineTimer()
+    {
+        if (m_hwnd && IsWindowVisible(m_hwnd) &&
+            ScheduleTimelineCard().Visibility() == winrt::Microsoft::UI::Xaml::Visibility::Visible)
+        {
+            EnsureTimersInitialized();
+            if (m_scheduleTimelineTimer) m_scheduleTimelineTimer.Start();
+        }
+        else if (m_scheduleTimelineTimer)
+        {
+            m_scheduleTimelineTimer.Stop();
+        }
+    }
+
     void SettingsWindow::ApplyAndSave()
     {
         if (m_isUpdatingUI) return;
 
-        if (m_hwnd)
+        if (m_saveDebounceTimer)
         {
-            KillTimer(m_hwnd, 102);
+            m_saveDebounceTimer.Stop();
         }
         m_pendingSave = false;
         m_pendingSaveHotkeys = false;
@@ -717,10 +765,12 @@ namespace winrt::ClickBrightness::implementation
         m_pendingSave = true;
         m_pendingSaveHotkeys |= reRegisterHotkeys;
         m_pendingSaveTray |= syncTray;
-        if (m_hwnd)
+        EnsureTimersInitialized();
+        if (m_saveDebounceTimer)
         {
-            KillTimer(m_hwnd, 102);
-            SetTimer(m_hwnd, 102, 250, NULL);
+            m_saveDebounceTimer.Stop();
+            m_saveDebounceTimer.Interval(std::chrono::milliseconds(250));
+            m_saveDebounceTimer.Start();
         }
         else
         {
@@ -730,9 +780,9 @@ namespace winrt::ClickBrightness::implementation
 
     void SettingsWindow::FlushPendingSave()
     {
-        if (m_hwnd)
+        if (m_saveDebounceTimer)
         {
-            KillTimer(m_hwnd, 102);
+            m_saveDebounceTimer.Stop();
         }
         if (!m_pendingSave) return;
         bool doHotkeys = m_pendingSaveHotkeys;
@@ -801,7 +851,16 @@ namespace winrt::ClickBrightness::implementation
             }
             if (hTitleIcon)
             {
-                UINT dpi = m_hwnd ? GetDpiForWindow(m_hwnd) : 96;
+                UINT dpi = 96;
+                if (auto root = RootGrid().XamlRoot())
+                {
+                    double scale = root.RasterizationScale();
+                    if (scale > 0.0) dpi = static_cast<UINT>(scale * 96.0 + 0.5);
+                }
+                else if (m_hwnd)
+                {
+                    dpi = GetDpiForWindow(m_hwnd);
+                }
                 if (dpi == 0) dpi = 96;
                 int smIconSize = ::GetSystemMetricsForDpi(SM_CXSMICON, dpi);
                 if (smIconSize <= 0) smIconSize = 16;
@@ -3610,6 +3669,8 @@ namespace winrt::ClickBrightness::implementation
     void SettingsWindow::HideWindow()
     {
         StopCapture(false);
+        if (m_saveDebounceTimer) m_saveDebounceTimer.Stop();
+        if (m_scheduleTimelineTimer) m_scheduleTimelineTimer.Stop();
         if (m_hwnd)
         {
             ::ShowWindow(m_hwnd, SW_HIDE);
@@ -4833,34 +4894,13 @@ namespace winrt::ClickBrightness::implementation
                 return 0;
             }
         }
-        else if (uMsg == WM_TIMER && wParam == 102)
+        else if (uMsg == WM_SHOWWINDOW)
         {
-            pThis->FlushPendingSave();
-            return 0;
-        }
-        else if (uMsg == WM_TIMER && wParam == 103)
-        {
-            if (IsWindowVisible(hWnd) &&
-                pThis->ScheduleTimelineCard().Visibility() == winrt::Microsoft::UI::Xaml::Visibility::Visible)
+            if (wParam && pThis->ScheduleTimelineCard().Visibility() == winrt::Microsoft::UI::Xaml::Visibility::Visible)
             {
                 pThis->UpdateScheduleTimeline();
             }
-            return 0;
-        }
-        else if (uMsg == WM_SHOWWINDOW)
-        {
-            if (wParam)
-            {
-                if (pThis->ScheduleTimelineCard().Visibility() == winrt::Microsoft::UI::Xaml::Visibility::Visible)
-                {
-                    pThis->UpdateScheduleTimeline();
-                    SetTimer(hWnd, 103, 15000, NULL);
-                }
-            }
-            else
-            {
-                KillTimer(hWnd, 103);
-            }
+            pThis->UpdateScheduleTimelineTimer();
         }
         else if (uMsg == WM_NCDESTROY)
         {
@@ -5293,17 +5333,7 @@ namespace winrt::ClickBrightness::implementation
         ScheduleGradualDurationCard().Visibility((enabled && g_Settings.scheduleGradualEnabled) ? winrt::Microsoft::UI::Xaml::Visibility::Visible : winrt::Microsoft::UI::Xaml::Visibility::Collapsed);
         ScheduleMoreCard().Visibility(enabled ? winrt::Microsoft::UI::Xaml::Visibility::Visible : winrt::Microsoft::UI::Xaml::Visibility::Collapsed);
         ScheduleTimelineCard().Visibility(enabled ? winrt::Microsoft::UI::Xaml::Visibility::Visible : winrt::Microsoft::UI::Xaml::Visibility::Collapsed);
-        if (m_hwnd)
-        {
-            if (enabled && IsWindowVisible(m_hwnd))
-            {
-                SetTimer(m_hwnd, 103, 15000, NULL);
-            }
-            else
-            {
-                KillTimer(m_hwnd, 103);
-            }
-        }
+        UpdateScheduleTimelineTimer();
         ScheduleBrightnessSection().Visibility(enabled ? winrt::Microsoft::UI::Xaml::Visibility::Visible : winrt::Microsoft::UI::Xaml::Visibility::Collapsed);
         CustomScheduleSection().Visibility(isCustom ? winrt::Microsoft::UI::Xaml::Visibility::Visible : winrt::Microsoft::UI::Xaml::Visibility::Collapsed);
         bool showMore = (enabled && g_Settings.scheduleMoreEnabled);

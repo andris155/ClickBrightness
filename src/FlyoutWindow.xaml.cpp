@@ -26,9 +26,6 @@
 #include <algorithm>
 #include <cmath>
 
-#define IDT_FLYOUT_DEBOUNCE 101
-#define IDT_SEP_DEBOUNCE 102
-
 static bool IsHeaderNameTrimmed(const std::wstring& name, double fontSize, double maxWidth)
 {
     if (name.empty()) return false;
@@ -195,10 +192,7 @@ namespace winrt::ClickBrightness::implementation
             winrt::box_value(winrt::Microsoft::UI::Xaml::Input::PointerEventHandler([this](auto&&, winrt::Microsoft::UI::Xaml::Input::PointerRoutedEventArgs const&)
             {
                 m_isDraggingSlider = true;
-                if (m_hwnd)
-                {
-                    KillTimer(m_hwnd, IDT_FLYOUT_DEBOUNCE);
-                }
+                if (m_debounceTimer) m_debounceTimer.Stop();
                 m_hasPendingBrightness = false;
             })),
             true
@@ -776,12 +770,11 @@ namespace winrt::ClickBrightness::implementation
 
                     if (!*isDraggingSep)
                     {
-                        if (g_Settings.flyoutScrollDelayEnabled && m_hwnd)
+                        if (g_Settings.flyoutScrollDelayEnabled)
                         {
                             int delayMs = (g_Settings.flyoutScrollDelayMs < 50) ? 500 : g_Settings.flyoutScrollDelayMs;
                             m_pendingSeparateBrightness[monIdCopy] = v;
-                            KillTimer(m_hwnd, IDT_SEP_DEBOUNCE);
-                            SetTimer(m_hwnd, IDT_SEP_DEBOUNCE, delayMs, NULL);
+                            ScheduleSeparateDebounce(delayMs);
                         }
                         else
                         {
@@ -832,13 +825,12 @@ namespace winrt::ClickBrightness::implementation
                         g_TrayIcon.UpdateBrightnessForTarget(monIdCopy, clamped);
 
                         bool useDelay = isScroll ? g_Settings.flyoutScrollDelayEnabled : (saveNow && g_Settings.flyoutButtonDelayEnabled);
-                        if (useDelay && m_hwnd)
+                        if (useDelay)
                         {
                             int delayMs = isScroll ? g_Settings.flyoutScrollDelayMs : g_Settings.flyoutButtonDelayMs;
                             if (delayMs < 50) delayMs = 500;
                             m_pendingSeparateBrightness[monIdCopy] = clamped;
-                            KillTimer(m_hwnd, IDT_SEP_DEBOUNCE);
-                            SetTimer(m_hwnd, IDT_SEP_DEBOUNCE, delayMs, NULL);
+                            ScheduleSeparateDebounce(delayMs);
                             m_hasSeparatePendingSave = true;
                             return;
                         }
@@ -1091,12 +1083,54 @@ namespace winrt::ClickBrightness::implementation
         }
     }
 
+    void FlyoutWindow::EnsureTimersInitialized()
+    {
+        auto dq = this->DispatcherQueue();
+        if (!dq) return;
+
+        if (!m_debounceTimer)
+        {
+            m_debounceTimer = dq.CreateTimer();
+            m_debounceTimer.IsRepeating(false);
+            m_debounceTimer.Tick([this](auto&&, auto&&)
+            {
+                ApplyPendingBrightness();
+            });
+        }
+        if (!m_sepDebounceTimer)
+        {
+            m_sepDebounceTimer = dq.CreateTimer();
+            m_sepDebounceTimer.IsRepeating(false);
+            m_sepDebounceTimer.Tick([this](auto&&, auto&&)
+            {
+                if (!m_pendingSeparateBrightness.empty())
+                {
+                    for (const auto& [monId, val] : m_pendingSeparateBrightness)
+                    {
+                        g_MonitorManager.SetMonitorBrightnessTarget(monId, val, true);
+                    }
+                    m_pendingSeparateBrightness.clear();
+                    m_hasSeparatePendingSave = true;
+                }
+            });
+        }
+    }
+
+    void FlyoutWindow::ScheduleSeparateDebounce(int delayMs)
+    {
+        if (delayMs < 50) delayMs = 500;
+        EnsureTimersInitialized();
+        if (m_sepDebounceTimer)
+        {
+            m_sepDebounceTimer.Stop();
+            m_sepDebounceTimer.Interval(std::chrono::milliseconds(delayMs));
+            m_sepDebounceTimer.Start();
+        }
+    }
+
     void FlyoutWindow::CommitHardwareBrightness(int val)
     {
-        if (m_hwnd)
-        {
-            KillTimer(m_hwnd, IDT_FLYOUT_DEBOUNCE);
-        }
+        if (m_debounceTimer) m_debounceTimer.Stop();
         m_hasPendingBrightness = false;
         g_MonitorManager.SetMonitorBrightnessTarget(m_targetMonitorId, val);
         if (m_targetMonitorId.empty() || _wcsicmp(m_targetMonitorId.c_str(), g_Settings.mainMonitorId.c_str()) == 0)
@@ -1111,10 +1145,12 @@ namespace winrt::ClickBrightness::implementation
         if (delayMs < 50) delayMs = 500;
         m_pendingBrightness = val;
         m_hasPendingBrightness = true;
-        if (m_hwnd)
+        EnsureTimersInitialized();
+        if (m_debounceTimer)
         {
-            KillTimer(m_hwnd, IDT_FLYOUT_DEBOUNCE);
-            SetTimer(m_hwnd, IDT_FLYOUT_DEBOUNCE, delayMs, NULL);
+            m_debounceTimer.Stop();
+            m_debounceTimer.Interval(std::chrono::milliseconds(delayMs));
+            m_debounceTimer.Start();
         }
     }
 
@@ -1164,11 +1200,8 @@ namespace winrt::ClickBrightness::implementation
 
     void FlyoutWindow::ApplyPendingBrightness()
     {
-        if (m_hwnd)
-        {
-            KillTimer(m_hwnd, IDT_FLYOUT_DEBOUNCE);
-            KillTimer(m_hwnd, IDT_SEP_DEBOUNCE);
-        }
+        if (m_debounceTimer) m_debounceTimer.Stop();
+        if (m_sepDebounceTimer) m_sepDebounceTimer.Stop();
         if (m_hasPendingBrightness)
         {
             m_hasPendingBrightness = false;
@@ -1235,10 +1268,7 @@ namespace winrt::ClickBrightness::implementation
         }
         else
         {
-            if (m_hwnd)
-            {
-                KillTimer(m_hwnd, IDT_FLYOUT_DEBOUNCE);
-            }
+            if (m_debounceTimer) m_debounceTimer.Stop();
             m_hasPendingBrightness = false;
         }
     }
@@ -1692,9 +1722,10 @@ namespace winrt::ClickBrightness::implementation
         m_isVisible = false;
         HWND h = m_hwnd;
         m_hwnd = NULL;
+        if (m_debounceTimer) m_debounceTimer.Stop();
+        if (m_sepDebounceTimer) m_sepDebounceTimer.Stop();
         if (h)
         {
-            KillTimer(h, IDT_FLYOUT_DEBOUNCE);
             RemoveWindowSubclass(h, SubclassProc, 3);
             ::ShowWindow(h, SW_HIDE);
         }
@@ -1721,29 +1752,6 @@ namespace winrt::ClickBrightness::implementation
         if (uMsg == WM_NCHITTEST && !pThis->m_isVisible)
         {
             return HTTRANSPARENT;
-        }
-
-        if (uMsg == WM_TIMER)
-        {
-            if (wParam == IDT_FLYOUT_DEBOUNCE)
-            {
-                pThis->ApplyPendingBrightness();
-                return 0;
-            }
-            if (wParam == IDT_SEP_DEBOUNCE)
-            {
-                KillTimer(hWnd, IDT_SEP_DEBOUNCE);
-                if (!pThis->m_pendingSeparateBrightness.empty())
-                {
-                    for (const auto& [monId, val] : pThis->m_pendingSeparateBrightness)
-                    {
-                        g_MonitorManager.SetMonitorBrightnessTarget(monId, val, true);
-                    }
-                    pThis->m_pendingSeparateBrightness.clear();
-                    pThis->m_hasSeparatePendingSave = true;
-                }
-                return 0;
-            }
         }
 
         if (uMsg == WM_KEYDOWN)

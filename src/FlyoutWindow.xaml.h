@@ -2,6 +2,7 @@
 
 #include "FlyoutWindow.g.h"
 #include "FlyoutWindow.xaml.g.h"
+#include <winrt/Microsoft.UI.Dispatching.h>
 #include <winrt/Microsoft.UI.Windowing.h>
 #include <winrt/Microsoft.UI.Composition.SystemBackdrops.h>
 #include <functional>
@@ -42,7 +43,9 @@ namespace winrt::ClickBrightness::implementation
         void ApplySliderBrushes();
         void ApplySliderBrushesForControl(winrt::Microsoft::UI::Xaml::Controls::Slider const& slider, const std::wstring& monitorId);
         void CommitHardwareBrightness(int val);
+        void EnsureTimersInitialized();
         void ScheduleDebounce(int val, int delayMs);
+        void ScheduleSeparateDebounce(int delayMs);
         void CancelPendingShow();
         void OnScrollAdjust(int val);
         void OnButtonClicked(int val);
@@ -89,6 +92,8 @@ namespace winrt::ClickBrightness::implementation
         };
         std::vector<SyncSliderEntry> m_syncEntries;
         std::map<std::wstring, int> m_pendingSeparateBrightness;
+        winrt::Microsoft::UI::Dispatching::DispatcherQueueTimer m_debounceTimer{ nullptr };
+        winrt::Microsoft::UI::Dispatching::DispatcherQueueTimer m_sepDebounceTimer{ nullptr };
     };
 }
 
