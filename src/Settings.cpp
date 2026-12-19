@@ -439,7 +439,15 @@ void AppSettings::Load() {
         cfg.flyoutScrollEnabled = (iniFile.GetInt(sec, L"FlyoutScrollEnabled", cfg.flyoutScrollEnabled ? 1 : 0) != 0);
         cfg.flyoutScrollStep = (std::clamp)(iniFile.GetInt(sec, L"FlyoutScrollStep", cfg.flyoutScrollStep), 1, 50);
 
-        cfg.scheduleMode = (std::clamp)(iniFile.GetInt(sec, L"ScheduleMode", 0), 0, 2);
+        int rawScheduleEnabled = iniFile.GetInt(sec, L"ScheduleEnabled", -1);
+        int rawScheduleMode = iniFile.GetInt(sec, L"ScheduleMode", 0);
+        if (rawScheduleEnabled >= 0) {
+            cfg.scheduleEnabled = (rawScheduleEnabled != 0);
+            cfg.scheduleMode = (rawScheduleMode == 2) ? 2 : 1;
+        } else {
+            cfg.scheduleEnabled = (rawScheduleMode != 0);
+            cfg.scheduleMode = (rawScheduleMode == 2) ? 2 : 1;
+        }
         cfg.scheduleSunSource = (std::clamp)(iniFile.GetInt(sec, L"ScheduleSunSource", 0), 0, 1);
         cfg.scheduleDayHour = (std::clamp)(iniFile.GetInt(sec, L"ScheduleDayHour", 7), 0, 23);
         cfg.scheduleDayMinute = (std::clamp)(iniFile.GetInt(sec, L"ScheduleDayMinute", 0), 0, 59);
@@ -693,7 +701,8 @@ void AppSettings::Save() const {
         addLine(L"FlyoutAccentColorDark", FormatColor(cfg.flyoutAccentColorDark));
         addLine(L"FlyoutScrollEnabled", cfg.flyoutScrollEnabled ? L"1" : L"0");
         addLine(L"FlyoutScrollStep", std::to_wstring(cfg.flyoutScrollStep));
-        addLine(L"ScheduleMode", std::to_wstring(cfg.scheduleMode));
+        addLine(L"ScheduleEnabled", cfg.scheduleEnabled ? L"1" : L"0");
+        addLine(L"ScheduleMode", std::to_wstring((cfg.scheduleMode == 2) ? 2 : 1));
         addLine(L"ScheduleSunSource", std::to_wstring(cfg.scheduleSunSource));
         addLine(L"ScheduleDayHour", std::to_wstring(cfg.scheduleDayHour));
         addLine(L"ScheduleDayMinute", std::to_wstring(cfg.scheduleDayMinute));
@@ -1066,6 +1075,7 @@ MonitorControlConfig AppSettings::GetEffectiveMonitorConfig(const std::wstring& 
         result.trayFontSize100 = own.trayFontSize100;
         result.trayYOffset = own.trayYOffset;
         result.trayYOffsetUseComma = own.trayYOffsetUseComma;
+        result.scheduleEnabled = own.scheduleEnabled;
         result.scheduleMode = own.scheduleMode;
         result.scheduleSunSource = own.scheduleSunSource;
         result.scheduleDayHour = own.scheduleDayHour;
@@ -1162,6 +1172,7 @@ void AppSettings::CopyCustomizationToMonitor(MonitorControlConfig& dst) const {
     dst.flyoutAccentColorDark = flyoutAccentColorDark;
     dst.flyoutScrollEnabled = flyoutScrollEnabled;
     dst.flyoutScrollStep = flyoutScrollStep;
+    dst.scheduleEnabled = scheduleEnabled;
     dst.scheduleMode = scheduleMode;
     dst.scheduleSunSource = scheduleSunSource;
     dst.scheduleDayHour = scheduleDayHour;
@@ -1253,6 +1264,7 @@ void AppSettings::ApplyMonitorCustomizationToLegacy(const MonitorControlConfig& 
     flyoutAccentColorDark = src.flyoutAccentColorDark;
     flyoutScrollEnabled = src.flyoutScrollEnabled;
     flyoutScrollStep = src.flyoutScrollStep;
+    scheduleEnabled = src.scheduleEnabled;
     scheduleMode = src.scheduleMode;
     scheduleSunSource = src.scheduleSunSource;
     scheduleDayHour = src.scheduleDayHour;

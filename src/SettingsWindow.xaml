@@ -1838,7 +1838,7 @@
                                         <EntranceThemeTransition x:Name="ScheduleViewTransition" FromHorizontalOffset="40" FromVerticalOffset="0"/>
                                     </TransitionCollection>
                                 </Grid.ChildrenTransitions>
-                                <!-- Schedule Category Menu (4 sub-cards) -->
+                                <!-- Schedule Category Menu (5 sub-cards) -->
                                 <StackPanel x:Name="ScheduleMenuSection" Spacing="0">
                                     <TextBlock x:Name="ScheduleMenuSectionTitle" Text="Schedule &amp; Power Rules" FontSize="14" FontWeight="SemiBold" Margin="0,4,0,6"/>
 
@@ -1855,7 +1855,26 @@
                                             <FontIcon Glyph="&#xE823;" FontSize="16" Width="20" Height="20" Margin="0,0,16,0" VerticalAlignment="Center" Foreground="{ThemeResource TextFillColorSecondaryBrush}"/>
                                             <StackPanel Grid.Column="1" VerticalAlignment="Center" Margin="0,0,16,0">
                                                 <TextBlock x:Name="ScheduleTimeSubcardTitleText" Text="Automatic Schedule" FontSize="14" FontWeight="Normal"/>
-                                                <TextBlock x:Name="ScheduleTimeSubcardDescText" Text="Daytime &amp; nighttime brightness levels, start times, and OSD" FontSize="12" Foreground="{ThemeResource TextFillColorSecondaryBrush}" TextWrapping="Wrap"/>
+                                                <TextBlock x:Name="ScheduleTimeSubcardDescText" Text="Enable automatic schedule, OSD, and gradual transitions" FontSize="12" Foreground="{ThemeResource TextFillColorSecondaryBrush}" TextWrapping="Wrap"/>
+                                            </StackPanel>
+                                            <FontIcon Grid.Column="2" Glyph="&#xE76C;" FontSize="12" VerticalAlignment="Center" Foreground="{ThemeResource TextFillColorSecondaryBrush}"/>
+                                        </Grid>
+                                    </Button>
+
+                                    <Button x:Name="ScheduleLevelsSubcard" HorizontalAlignment="Stretch" HorizontalContentAlignment="Stretch"
+                                            Background="{ThemeResource CardBackgroundFillColorDefaultBrush}"
+                                            BorderBrush="{ThemeResource CardStrokeColorDefaultBrush}"
+                                            BorderThickness="1" CornerRadius="4" Padding="16,12,16,12" Margin="0,0,0,4">
+                                        <Grid>
+                                            <Grid.ColumnDefinitions>
+                                                <ColumnDefinition Width="Auto"/>
+                                                <ColumnDefinition Width="*"/>
+                                                <ColumnDefinition Width="Auto"/>
+                                            </Grid.ColumnDefinitions>
+                                            <FontIcon Glyph="&#xE706;" FontSize="16" Width="20" Height="20" Margin="0,0,16,0" VerticalAlignment="Center" Foreground="{ThemeResource TextFillColorSecondaryBrush}"/>
+                                            <StackPanel Grid.Column="1" VerticalAlignment="Center" Margin="0,0,16,0">
+                                                <TextBlock x:Name="ScheduleLevelsSubcardTitleText" Text="Schedule Mode &amp; Levels" FontSize="14" FontWeight="Normal"/>
+                                                <TextBlock x:Name="ScheduleLevelsSubcardDescText" Text="Custom time or sunrise/sunset, brightness levels, and 24-hour preview" FontSize="12" Foreground="{ThemeResource TextFillColorSecondaryBrush}" TextWrapping="Wrap"/>
                                             </StackPanel>
                                             <FontIcon Grid.Column="2" Glyph="&#xE76C;" FontSize="12" VerticalAlignment="Center" Foreground="{ThemeResource TextFillColorSecondaryBrush}"/>
                                         </Grid>
@@ -1919,11 +1938,11 @@
                                     </Button>
                                 </StackPanel>
 
-                                <!-- Sub-view 1: Automatic Time Schedule -->
+                                <!-- Sub-view 1: Automatic Schedule -->
                                 <StackPanel x:Name="ScheduleTimeSection" Visibility="Collapsed" Spacing="0">
-                                <TextBlock x:Name="ScheduleModeSectionTitle" Text="Schedule Mode" FontSize="14" FontWeight="SemiBold" Margin="0,4,0,6"/>
+                                <TextBlock x:Name="ScheduleAutoSectionTitle" Text="Automatic Schedule" FontSize="14" FontWeight="SemiBold" Margin="0,4,0,6"/>
 
-                                <!-- Schedule Mode -->
+                                <!-- Automatic Schedule Toggle -->
                                 <Border Background="{ThemeResource CardBackgroundFillColorDefaultBrush}"
                                         BorderBrush="{ThemeResource CardStrokeColorDefaultBrush}"
                                         BorderThickness="1" CornerRadius="4" Padding="16,12,16,12" Margin="0,0,0,4">
@@ -1935,18 +1954,17 @@
                                         </Grid.ColumnDefinitions>
                                         <FontIcon Glyph="&#xE823;" FontSize="16" Width="20" Height="20" Margin="0,0,16,0" VerticalAlignment="Center" Foreground="{ThemeResource TextFillColorSecondaryBrush}"/>
                                         <StackPanel Grid.Column="1" VerticalAlignment="Center" Margin="0,0,16,0">
-                                            <TextBlock x:Name="ScheduleModeTitleText" Text="Automatic Schedule" FontSize="14" FontWeight="Normal"/>
-                                            <TextBlock x:Name="ScheduleModeDescText" Text="Automatically switch between daytime and nighttime brightness levels" FontSize="12" Foreground="{ThemeResource TextFillColorSecondaryBrush}" TextWrapping="Wrap"/>
+                                            <TextBlock x:Name="ScheduleEnabledTitleText" Text="Automatic Schedule" FontSize="14" FontWeight="Normal"/>
+                                            <TextBlock x:Name="ScheduleEnabledDescText" Text="Automatically switch between daytime and nighttime brightness levels" FontSize="12" Foreground="{ThemeResource TextFillColorSecondaryBrush}" TextWrapping="Wrap"/>
                                         </StackPanel>
-                                        <ComboBox x:Name="ScheduleModeComboBox" Grid.Column="2" Width="220" VerticalAlignment="Center">
-                                            <ComboBoxItem x:Name="ScheduleModeDisabledItem" Content="Disabled (Manual only)"/>
-                                            <ComboBoxItem x:Name="ScheduleModeCustomItem" Content="Custom Time Schedule"/>
-                                            <ComboBoxItem x:Name="ScheduleModeSunItem" Content="Sunrise / Sunset Sync"/>
-                                        </ComboBox>
+                                        <StackPanel Grid.Column="2" Orientation="Horizontal" Spacing="8" HorizontalAlignment="Right" VerticalAlignment="Center">
+                                            <TextBlock x:Name="ScheduleEnabledStatusText" Text="Off" FontSize="14" VerticalAlignment="Center" Foreground="{ThemeResource TextFillColorPrimaryBrush}"/>
+                                            <ToggleSwitch x:Name="ScheduleEnabledToggle" MinWidth="0" OnContent="" OffContent="" Margin="0" VerticalAlignment="Center" HorizontalAlignment="Right"/>
+                                        </StackPanel>
                                     </Grid>
                                 </Border>
 
-                                <!-- Shortcut to Solar & Location -->
+                                <!-- Shortcut to Schedule Mode & Levels -->
                                 <Button x:Name="ScheduleTimeLocationShortcutCard" Visibility="Collapsed"
                                         HorizontalAlignment="Stretch" HorizontalContentAlignment="Stretch"
                                         Background="{ThemeResource CardBackgroundFillColorDefaultBrush}"
@@ -1958,10 +1976,10 @@
                                             <ColumnDefinition Width="*"/>
                                             <ColumnDefinition Width="Auto"/>
                                         </Grid.ColumnDefinitions>
-                                        <FontIcon Glyph="&#xE707;" FontSize="16" Width="20" Height="20" Margin="0,0,16,0" VerticalAlignment="Center" Foreground="{ThemeResource TextFillColorSecondaryBrush}"/>
+                                        <FontIcon Glyph="&#xE706;" FontSize="16" Width="20" Height="20" Margin="0,0,16,0" VerticalAlignment="Center" Foreground="{ThemeResource TextFillColorSecondaryBrush}"/>
                                         <StackPanel Grid.Column="1" VerticalAlignment="Center" Margin="0,0,16,0">
-                                            <TextBlock x:Name="ScheduleTimeLocationShortcutTitleText" Text="Solar &amp; Location" FontSize="14" FontWeight="Normal"/>
-                                            <TextBlock x:Name="ScheduleTimeLocationShortcutDescText" Text="Sunrise/sunset times, coordinates, and solar offsets" FontSize="12" Foreground="{ThemeResource TextFillColorSecondaryBrush}" TextWrapping="Wrap"/>
+                                            <TextBlock x:Name="ScheduleTimeLocationShortcutTitleText" Text="Schedule Mode &amp; Levels" FontSize="14" FontWeight="Normal"/>
+                                            <TextBlock x:Name="ScheduleTimeLocationShortcutDescText" Text="Custom time or sunrise/sunset, brightness levels, and 24-hour preview" FontSize="12" Foreground="{ThemeResource TextFillColorSecondaryBrush}" TextWrapping="Wrap"/>
                                         </StackPanel>
                                         <FontIcon Grid.Column="2" Glyph="&#xE76C;" FontSize="12" VerticalAlignment="Center" Foreground="{ThemeResource TextFillColorSecondaryBrush}"/>
                                     </Grid>
@@ -2040,10 +2058,14 @@
                                         </ComboBox>
                                     </Grid>
                                 </Border>
+                                </StackPanel>
 
-                                <!-- Enable More Schedules -->
-                                <Border x:Name="ScheduleMoreCard" Visibility="Collapsed"
-                                        Background="{ThemeResource CardBackgroundFillColorDefaultBrush}"
+                                <!-- Sub-view 2: Schedule Mode & Levels -->
+                                <StackPanel x:Name="ScheduleLevelsSection" Visibility="Collapsed" Spacing="0">
+                                <TextBlock x:Name="ScheduleModeSectionTitle" Text="Schedule Mode" FontSize="14" FontWeight="SemiBold" Margin="0,4,0,6"/>
+
+                                <!-- Schedule Mode (Custom Time / Sunrise & Sunset) -->
+                                <Border Background="{ThemeResource CardBackgroundFillColorDefaultBrush}"
                                         BorderBrush="{ThemeResource CardStrokeColorDefaultBrush}"
                                         BorderThickness="1" CornerRadius="4" Padding="16,12,16,12" Margin="0,0,0,4">
                                     <Grid>
@@ -2052,20 +2074,20 @@
                                             <ColumnDefinition Width="*"/>
                                             <ColumnDefinition Width="Auto"/>
                                         </Grid.ColumnDefinitions>
-                                        <FontIcon Glyph="&#xE710;" FontSize="16" Width="20" Height="20" Margin="0,0,16,0" VerticalAlignment="Center" Foreground="{ThemeResource TextFillColorSecondaryBrush}"/>
+                                        <FontIcon Glyph="&#xE823;" FontSize="16" Width="20" Height="20" Margin="0,0,16,0" VerticalAlignment="Center" Foreground="{ThemeResource TextFillColorSecondaryBrush}"/>
                                         <StackPanel Grid.Column="1" VerticalAlignment="Center" Margin="0,0,16,0">
-                                            <TextBlock x:Name="ScheduleMoreTitleText" Text="Enable More Schedules" FontSize="14" FontWeight="Normal"/>
-                                            <TextBlock x:Name="ScheduleMoreDescText" Text="Add extra scheduled time and brightness levels (1-10)" FontSize="12" Foreground="{ThemeResource TextFillColorSecondaryBrush}" TextWrapping="Wrap"/>
+                                            <TextBlock x:Name="ScheduleModeTitleText" Text="Schedule Mode" FontSize="14" FontWeight="Normal"/>
+                                            <TextBlock x:Name="ScheduleModeDescText" Text="Choose how daytime and nighttime schedule times are determined" FontSize="12" Foreground="{ThemeResource TextFillColorSecondaryBrush}" TextWrapping="Wrap"/>
                                         </StackPanel>
-                                        <StackPanel Grid.Column="2" Orientation="Horizontal" Spacing="8" HorizontalAlignment="Right" VerticalAlignment="Center">
-                                            <TextBlock x:Name="ScheduleMoreStatusText" Text="Off" FontSize="14" VerticalAlignment="Center" Foreground="{ThemeResource TextFillColorPrimaryBrush}"/>
-                                            <ToggleSwitch x:Name="ScheduleMoreToggle" MinWidth="0" OnContent="" OffContent="" Margin="0" VerticalAlignment="Center" HorizontalAlignment="Right"/>
-                                        </StackPanel>
+                                        <ComboBox x:Name="ScheduleModeComboBox" Grid.Column="2" Width="220" VerticalAlignment="Center">
+                                            <ComboBoxItem x:Name="ScheduleModeCustomItem" Content="Custom Time Schedule"/>
+                                            <ComboBoxItem x:Name="ScheduleModeSunItem" Content="Sunrise / Sunset Sync"/>
+                                        </ComboBox>
                                     </Grid>
                                 </Border>
 
                                 <!-- 24-Hour Visual Schedule Preview -->
-                                <Border x:Name="ScheduleTimelineCard" Visibility="Collapsed"
+                                <Border x:Name="ScheduleTimelineCard" Visibility="Visible"
                                         Background="{ThemeResource CardBackgroundFillColorDefaultBrush}"
                                         BorderBrush="{ThemeResource CardStrokeColorDefaultBrush}"
                                         BorderThickness="1" CornerRadius="4" Padding="16,12,16,12" Margin="0,0,0,4">
@@ -2115,6 +2137,50 @@
                                             </Grid>
                                         </Grid>
                                     </StackPanel>
+                                </Border>
+
+                                <!-- Shortcut to Solar & Location -->
+                                <Button x:Name="ScheduleLevelsLocationShortcutCard" Visibility="Collapsed"
+                                        HorizontalAlignment="Stretch" HorizontalContentAlignment="Stretch"
+                                        Background="{ThemeResource CardBackgroundFillColorDefaultBrush}"
+                                        BorderBrush="{ThemeResource CardStrokeColorDefaultBrush}"
+                                        BorderThickness="1" CornerRadius="4" Padding="16,12,16,12" Margin="0,0,0,4">
+                                    <Grid>
+                                        <Grid.ColumnDefinitions>
+                                            <ColumnDefinition Width="Auto"/>
+                                            <ColumnDefinition Width="*"/>
+                                            <ColumnDefinition Width="Auto"/>
+                                        </Grid.ColumnDefinitions>
+                                        <FontIcon Glyph="&#xE707;" FontSize="16" Width="20" Height="20" Margin="0,0,16,0" VerticalAlignment="Center" Foreground="{ThemeResource TextFillColorSecondaryBrush}"/>
+                                        <StackPanel Grid.Column="1" VerticalAlignment="Center" Margin="0,0,16,0">
+                                            <TextBlock x:Name="ScheduleLevelsLocationShortcutTitleText" Text="Solar &amp; Location" FontSize="14" FontWeight="Normal"/>
+                                            <TextBlock x:Name="ScheduleLevelsLocationShortcutDescText" Text="Sunrise/sunset times, coordinates, and solar offsets" FontSize="12" Foreground="{ThemeResource TextFillColorSecondaryBrush}" TextWrapping="Wrap"/>
+                                        </StackPanel>
+                                        <FontIcon Grid.Column="2" Glyph="&#xE76C;" FontSize="12" VerticalAlignment="Center" Foreground="{ThemeResource TextFillColorSecondaryBrush}"/>
+                                    </Grid>
+                                </Button>
+
+                                <!-- Enable More Schedules -->
+                                <Border x:Name="ScheduleMoreCard" Visibility="Visible"
+                                        Background="{ThemeResource CardBackgroundFillColorDefaultBrush}"
+                                        BorderBrush="{ThemeResource CardStrokeColorDefaultBrush}"
+                                        BorderThickness="1" CornerRadius="4" Padding="16,12,16,12" Margin="0,0,0,4">
+                                    <Grid>
+                                        <Grid.ColumnDefinitions>
+                                            <ColumnDefinition Width="Auto"/>
+                                            <ColumnDefinition Width="*"/>
+                                            <ColumnDefinition Width="Auto"/>
+                                        </Grid.ColumnDefinitions>
+                                        <FontIcon Glyph="&#xE710;" FontSize="16" Width="20" Height="20" Margin="0,0,16,0" VerticalAlignment="Center" Foreground="{ThemeResource TextFillColorSecondaryBrush}"/>
+                                        <StackPanel Grid.Column="1" VerticalAlignment="Center" Margin="0,0,16,0">
+                                            <TextBlock x:Name="ScheduleMoreTitleText" Text="Enable More Schedules" FontSize="14" FontWeight="Normal"/>
+                                            <TextBlock x:Name="ScheduleMoreDescText" Text="Add extra scheduled time and brightness levels (1-10)" FontSize="12" Foreground="{ThemeResource TextFillColorSecondaryBrush}" TextWrapping="Wrap"/>
+                                        </StackPanel>
+                                        <StackPanel Grid.Column="2" Orientation="Horizontal" Spacing="8" HorizontalAlignment="Right" VerticalAlignment="Center">
+                                            <TextBlock x:Name="ScheduleMoreStatusText" Text="Off" FontSize="14" VerticalAlignment="Center" Foreground="{ThemeResource TextFillColorPrimaryBrush}"/>
+                                            <ToggleSwitch x:Name="ScheduleMoreToggle" MinWidth="0" OnContent="" OffContent="" Margin="0" VerticalAlignment="Center" HorizontalAlignment="Right"/>
+                                        </StackPanel>
+                                    </Grid>
                                 </Border>
 
                                 <!-- Brightness Levels -->
@@ -2508,12 +2574,12 @@
                                             <ComboBox x:Name="ScheduleBatteryRestoreModeComboBox" Grid.Column="2" Width="220" VerticalAlignment="Center">
                                                 <ComboBoxItem x:Name="ScheduleBatteryRestoreItem" Content="Restore"/>
                                                 <ComboBoxItem x:Name="ScheduleBatteryCustomItem" Content="Custom"/>
-                                                <ComboBoxItem x:Name="ScheduleBatterySunItem" Content="Sunrise / Sunset"/>
+                                                <ComboBoxItem x:Name="ScheduleBatterySunItem" Content="Custom (time)"/>
                                             </ComboBox>
                                         </Grid>
                                     </Border>
 
-                                    <!-- Shortcut to Solar & Location -->
+                                    <!-- Shortcut to Schedule Mode & Levels -->
                                     <Button x:Name="ScheduleBatteryLocationShortcutCard" Visibility="Collapsed"
                                             HorizontalAlignment="Stretch" HorizontalContentAlignment="Stretch"
                                             Background="{ThemeResource CardBackgroundFillColorDefaultBrush}"
@@ -2525,10 +2591,10 @@
                                                 <ColumnDefinition Width="*"/>
                                                 <ColumnDefinition Width="Auto"/>
                                             </Grid.ColumnDefinitions>
-                                            <FontIcon Glyph="&#xE707;" FontSize="16" Width="20" Height="20" Margin="0,0,16,0" VerticalAlignment="Center" Foreground="{ThemeResource TextFillColorSecondaryBrush}"/>
+                                            <FontIcon Glyph="&#xE706;" FontSize="16" Width="20" Height="20" Margin="0,0,16,0" VerticalAlignment="Center" Foreground="{ThemeResource TextFillColorSecondaryBrush}"/>
                                             <StackPanel Grid.Column="1" VerticalAlignment="Center" Margin="0,0,16,0">
-                                                <TextBlock x:Name="ScheduleBatteryLocationShortcutTitleText" Text="Solar &amp; Location" FontSize="14" FontWeight="Normal"/>
-                                                <TextBlock x:Name="ScheduleBatteryLocationShortcutDescText" Text="Sunrise/sunset times, coordinates, and solar offsets" FontSize="12" Foreground="{ThemeResource TextFillColorSecondaryBrush}" TextWrapping="Wrap"/>
+                                                <TextBlock x:Name="ScheduleBatteryLocationShortcutTitleText" Text="Schedule Mode &amp; Levels" FontSize="14" FontWeight="Normal"/>
+                                                <TextBlock x:Name="ScheduleBatteryLocationShortcutDescText" Text="Custom time or sunrise/sunset, brightness levels, and 24-hour preview" FontSize="12" Foreground="{ThemeResource TextFillColorSecondaryBrush}" TextWrapping="Wrap"/>
                                             </StackPanel>
                                             <FontIcon Grid.Column="2" Glyph="&#xE76C;" FontSize="12" VerticalAlignment="Center" Foreground="{ThemeResource TextFillColorSecondaryBrush}"/>
                                         </Grid>
@@ -2716,12 +2782,12 @@
                                             <ComboBox x:Name="ScheduleEnergySaverRestoreModeComboBox" Grid.Column="2" Width="220" VerticalAlignment="Center">
                                                 <ComboBoxItem x:Name="ScheduleEnergySaverRestoreItem" Content="Restore"/>
                                                 <ComboBoxItem x:Name="ScheduleEnergySaverCustomItem" Content="Custom"/>
-                                                <ComboBoxItem x:Name="ScheduleEnergySaverSunItem" Content="Sunrise / Sunset"/>
+                                                <ComboBoxItem x:Name="ScheduleEnergySaverSunItem" Content="Custom (time)"/>
                                             </ComboBox>
                                         </Grid>
                                     </Border>
 
-                                    <!-- Shortcut to Solar & Location -->
+                                    <!-- Shortcut to Schedule Mode & Levels -->
                                     <Button x:Name="ScheduleEnergySaverLocationShortcutCard" Visibility="Collapsed"
                                             HorizontalAlignment="Stretch" HorizontalContentAlignment="Stretch"
                                             Background="{ThemeResource CardBackgroundFillColorDefaultBrush}"
@@ -2733,10 +2799,10 @@
                                                 <ColumnDefinition Width="*"/>
                                                 <ColumnDefinition Width="Auto"/>
                                             </Grid.ColumnDefinitions>
-                                            <FontIcon Glyph="&#xE707;" FontSize="16" Width="20" Height="20" Margin="0,0,16,0" VerticalAlignment="Center" Foreground="{ThemeResource TextFillColorSecondaryBrush}"/>
+                                            <FontIcon Glyph="&#xE706;" FontSize="16" Width="20" Height="20" Margin="0,0,16,0" VerticalAlignment="Center" Foreground="{ThemeResource TextFillColorSecondaryBrush}"/>
                                             <StackPanel Grid.Column="1" VerticalAlignment="Center" Margin="0,0,16,0">
-                                                <TextBlock x:Name="ScheduleEnergySaverLocationShortcutTitleText" Text="Solar &amp; Location" FontSize="14" FontWeight="Normal"/>
-                                                <TextBlock x:Name="ScheduleEnergySaverLocationShortcutDescText" Text="Sunrise/sunset times, coordinates, and solar offsets" FontSize="12" Foreground="{ThemeResource TextFillColorSecondaryBrush}" TextWrapping="Wrap"/>
+                                                <TextBlock x:Name="ScheduleEnergySaverLocationShortcutTitleText" Text="Schedule Mode &amp; Levels" FontSize="14" FontWeight="Normal"/>
+                                                <TextBlock x:Name="ScheduleEnergySaverLocationShortcutDescText" Text="Custom time or sunrise/sunset, brightness levels, and 24-hour preview" FontSize="12" Foreground="{ThemeResource TextFillColorSecondaryBrush}" TextWrapping="Wrap"/>
                                             </StackPanel>
                                             <FontIcon Grid.Column="2" Glyph="&#xE76C;" FontSize="12" VerticalAlignment="Center" Foreground="{ThemeResource TextFillColorSecondaryBrush}"/>
                                         </Grid>

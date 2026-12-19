@@ -94,6 +94,7 @@ namespace winrt::ClickBrightness::implementation
         std::wstring m_pendingMainMonitorId;
         std::wstring m_currentMonitorsSubpage;
         std::wstring m_scheduleLocationReturnSubpage;
+        std::wstring m_scheduleLevelsReturnSubpage;
         std::wstring m_currentTimingsSubpage;
         std::wstring m_lastNavTag{ L"General" };
         std::wstring m_lastSearchQuery;
@@ -121,6 +122,7 @@ namespace winrt::ClickBrightness::implementation
         winrt::Microsoft::UI::Xaml::Controls::StackPanel m_monitorsSubpageView{ nullptr };
         winrt::Microsoft::UI::Xaml::Controls::StackPanel m_scheduleMenuView{ nullptr };
         winrt::Microsoft::UI::Xaml::Controls::StackPanel m_scheduleTimeView{ nullptr };
+        winrt::Microsoft::UI::Xaml::Controls::StackPanel m_scheduleLevelsView{ nullptr };
         winrt::Microsoft::UI::Xaml::Controls::StackPanel m_scheduleLocationView{ nullptr };
         winrt::Microsoft::UI::Xaml::Controls::StackPanel m_scheduleBatteryView{ nullptr };
         winrt::Microsoft::UI::Xaml::Controls::StackPanel m_scheduleEnergySaverView{ nullptr };

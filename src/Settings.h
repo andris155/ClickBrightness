@@ -91,7 +91,8 @@ struct MonitorControlConfig {
     int flyoutScrollStep = 5;
 
     // Schedule
-    int scheduleMode = 0;               // 0 = Disabled, 1 = Custom Time, 2 = Sunrise / Sunset
+    bool scheduleEnabled = false;       // Automatic schedule on/off
+    int scheduleMode = 1;               // 1 = Custom Time, 2 = Sunrise / Sunset
     int scheduleSunSource = 0;          // 0 = Location service, 1 = Geographic coordinates
     int scheduleDayHour = 7;
     int scheduleDayMinute = 0;
@@ -113,7 +114,7 @@ struct MonitorControlConfig {
     bool scheduleBatteryShowOsd = true;
     int scheduleBatteryBrightness = 30;
     int scheduleBatteryNightBrightness = 20;
-    int scheduleBatteryRestoreMode = 0;       // 0 = Restore previous brightness, 1 = Custom, 2 = Sunrise / Sunset
+    int scheduleBatteryRestoreMode = 0;       // 0 = Restore previous brightness, 1 = Custom, 2 = Custom (time)
     int scheduleBatteryRestoreBrightness = 70;
     int scheduleBatteryRestoreDayBrightness = 80;
     int scheduleBatteryRestoreNightBrightness = 30;
@@ -121,7 +122,7 @@ struct MonitorControlConfig {
     bool scheduleEnergySaverShowOsd = true;
     int scheduleEnergySaverBrightness = 30;
     int scheduleEnergySaverNightBrightness = 20;
-    int scheduleEnergySaverRestoreMode = 0;   // 0 = Restore previous brightness, 1 = Custom, 2 = Sunrise / Sunset
+    int scheduleEnergySaverRestoreMode = 0;   // 0 = Restore previous brightness, 1 = Custom, 2 = Custom (time)
     int scheduleEnergySaverRestoreBrightness = 70;
     int scheduleEnergySaverRestoreDayBrightness = 80;
     int scheduleEnergySaverRestoreNightBrightness = 30;
@@ -227,7 +228,8 @@ struct AppSettings {
     std::map<std::wstring, MonitorControlConfig> monitorConfigs;
 
     // Schedule (active customization mirror)
-    int scheduleMode = 0;
+    bool scheduleEnabled = false;
+    int scheduleMode = 1;
     int scheduleSunSource = 0;
     int scheduleDayHour = 7;
     int scheduleDayMinute = 0;

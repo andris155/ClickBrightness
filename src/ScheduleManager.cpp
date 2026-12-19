@@ -283,7 +283,7 @@ static bool GetTransitionMinutesForConfig(const MonitorControlConfig& cfg, const
 }
 
 static bool GetDesiredStateAndBrightnessForConfig(const MonitorControlConfig& cfg, int& outStateId, int& outBrightness) {
-    if (cfg.scheduleMode == 0) {
+    if (!cfg.scheduleEnabled) {
         return false;
     }
     SYSTEMTIME st;
@@ -381,7 +381,7 @@ int GetDesiredStateForConfig(const MonitorControlConfig& cfg) {
 }
 
 static void ScheduleExactNextSecondIfImminent(const MonitorControlConfig& cfg, const SYSTEMTIME& st) {
-    if ((!s_hWnd && !s_exactTimer) || cfg.scheduleMode == 0) return;
+    if ((!s_hWnd && !s_exactTimer) || !cfg.scheduleEnabled) return;
     int nowM = st.wHour * 60 + st.wMinute;
     int nextM = (nowM + 1) % 1440;
     bool hit = false;
@@ -413,7 +413,7 @@ static void ScheduleExactNextSecondIfImminent(const MonitorControlConfig& cfg, c
     }
 }
 
-static int GetSolarDayNightStateForConfig(const MonitorControlConfig& cfg);
+static int GetDayNightStateForConfig(const MonitorControlConfig& cfg);
 
 static void ProcessGradualTransitions() {
     if (s_gradualTransitions.empty()) return;
@@ -513,7 +513,7 @@ void Tick() {
             bool govEnergy = pit->second.activeByEnergySaver;
             int govRestoreMode = govEnergy ? mainCfg.scheduleEnergySaverRestoreMode : mainCfg.scheduleBatteryRestoreMode;
             if (govRestoreMode == 2) {
-                int solarState = GetSolarDayNightStateForConfig(mainCfg);
+                int solarState = GetDayNightStateForConfig(mainCfg);
                 if (pit->second.lastSolarState != solarState) {
                     pit->second.lastSolarState = solarState;
                     int targetB = govEnergy
@@ -580,7 +580,7 @@ void Tick() {
             bool govEnergy = pit->second.activeByEnergySaver;
             int govRestoreMode = govEnergy ? cfg->scheduleEnergySaverRestoreMode : cfg->scheduleBatteryRestoreMode;
             if (govRestoreMode == 2) {
-                int solarState = GetSolarDayNightStateForConfig(*cfg);
+                int solarState = GetDayNightStateForConfig(*cfg);
                 if (pit->second.lastSolarState != solarState) {
                     pit->second.lastSolarState = solarState;
                     int targetB = govEnergy
@@ -623,19 +623,26 @@ bool IsApplyingGradualStep() {
     return s_applyingGradualStep;
 }
 
-static int GetSolarDayNightStateForConfig(const MonitorControlConfig& cfg) {
+static int GetDayNightStateForConfig(const MonitorControlConfig& cfg) {
     SYSTEMTIME st;
     GetLocalTime(&st);
     int nowM = st.wHour * 60 + st.wMinute;
 
-    auto times = SolarCalculator::Calculate(cfg.scheduleLatitude, cfg.scheduleLongitude, st);
-    if (!times.hasSunrise || !times.hasSunset) {
-        return times.isPolarNight ? 0 : 1;
+    int dayM = 0;
+    int nightM = 0;
+    if (cfg.scheduleMode == 2) {
+        auto times = SolarCalculator::Calculate(cfg.scheduleLatitude, cfg.scheduleLongitude, st);
+        if (!times.hasSunrise || !times.hasSunset) {
+            return times.isPolarNight ? 0 : 1;
+        }
+        dayM = (times.sunriseHour * 60 + times.sunriseMinute + cfg.scheduleSunriseOffset) % 1440;
+        if (dayM < 0) dayM += 1440;
+        nightM = (times.sunsetHour * 60 + times.sunsetMinute + cfg.scheduleSunsetOffset) % 1440;
+        if (nightM < 0) nightM += 1440;
+    } else {
+        dayM = cfg.scheduleDayHour * 60 + cfg.scheduleDayMinute;
+        nightM = cfg.scheduleNightHour * 60 + cfg.scheduleNightMinute;
     }
-    int dayM = (times.sunriseHour * 60 + times.sunriseMinute + cfg.scheduleSunriseOffset) % 1440;
-    if (dayM < 0) dayM += 1440;
-    int nightM = (times.sunsetHour * 60 + times.sunsetMinute + cfg.scheduleSunsetOffset) % 1440;
-    if (nightM < 0) nightM += 1440;
 
     if (dayM < nightM) {
         return (nowM >= dayM && nowM < nightM) ? 1 : 0;
@@ -647,7 +654,7 @@ static int GetSolarDayNightStateForConfig(const MonitorControlConfig& cfg) {
 
 static int ResolveTargetBrightness(const MonitorControlConfig& cfg, int restoreMode, int dayOrDefaultB, int nightB) {
     if (restoreMode == 2) {
-        return (GetSolarDayNightStateForConfig(cfg) == 1) ? dayOrDefaultB : nightB;
+        return (GetDayNightStateForConfig(cfg) == 1) ? dayOrDefaultB : nightB;
     }
     return dayOrDefaultB;
 }
@@ -657,7 +664,7 @@ static int ResolveRestoreBrightness(const MonitorControlConfig& cfg, int restore
         return customB;
     }
     if (restoreMode == 2) {
-        return (GetSolarDayNightStateForConfig(cfg) == 1) ? dayB : nightB;
+        return (GetDayNightStateForConfig(cfg) == 1) ? dayB : nightB;
     }
     return (preSwitchB >= 0) ? preSwitchB : curB;
 }
@@ -698,7 +705,7 @@ static void CheckPowerRulesForTarget(const std::wstring& targetId, const std::ws
     int energyTargetB = ResolveTargetBrightness(cfg, cfg.scheduleEnergySaverRestoreMode, cfg.scheduleEnergySaverBrightness, cfg.scheduleEnergySaverNightBrightness);
     int batteryTargetB = ResolveTargetBrightness(cfg, cfg.scheduleBatteryRestoreMode, cfg.scheduleBatteryBrightness, cfg.scheduleBatteryNightBrightness);
     st.lastSolarState = (cfg.scheduleBatteryRestoreMode == 2 || cfg.scheduleEnergySaverRestoreMode == 2)
-        ? GetSolarDayNightStateForConfig(cfg)
+        ? GetDayNightStateForConfig(cfg)
         : -1;
 
     if (batteryReleased && st.activeByBattery && energyJustActivated) {

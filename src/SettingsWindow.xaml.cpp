@@ -541,6 +541,13 @@ namespace winrt::ClickBrightness::implementation
                         OpenMonitorsSubpage(backTarget);
                         e.Handled(true);
                     }
+                    else if (m_currentMonitorsSubpage == L"Schedule_Levels" && !m_scheduleLevelsReturnSubpage.empty())
+                    {
+                        std::wstring backTarget = std::move(m_scheduleLevelsReturnSubpage);
+                        m_scheduleLevelsReturnSubpage.clear();
+                        OpenMonitorsSubpage(backTarget);
+                        e.Handled(true);
+                    }
                     else if (m_currentMonitorsSubpage.rfind(L"Schedule_", 0) == 0)
                     {
                         OpenMonitorsSubpage(L"Schedule");
@@ -843,6 +850,7 @@ namespace winrt::ClickBrightness::implementation
         m_monitorsSubpageView = MonitorsSubpageView();
         m_scheduleMenuView = ScheduleMenuSection();
         m_scheduleTimeView = ScheduleTimeSection();
+        m_scheduleLevelsView = ScheduleLevelsSection();
         m_scheduleLocationView = SunScheduleSection();
         m_scheduleBatteryView = ScheduleBatterySection();
         m_scheduleEnergySaverView = ScheduleEnergySaverSection();
@@ -1040,13 +1048,14 @@ namespace winrt::ClickBrightness::implementation
                 { g_Loc.Get(L"Opt_FlyoutCustomAccent", L"Custom Accent Color").c_str(), catMon, L"flyout custom accent color picker", L"Monitors_Flyout", FlyoutAccentColorPickerButton() },
 
                 // Schedule (under Monitors)
-                { g_Loc.Get(L"Opt_ScheduleMode", L"Automatic Schedule").c_str(), catMon, L"schedule automatic day night custom time sunrise sunset", L"Monitors_Schedule_Time", ScheduleModeComboBox() },
+                { g_Loc.Get(L"Opt_ScheduleMode", L"Automatic Schedule").c_str(), catMon, L"schedule automatic enable toggle on off", L"Monitors_Schedule_Time", ScheduleEnabledToggle() },
                 { g_Loc.Get(L"Opt_ScheduleGradual", L"Gradual Transitions").c_str(), catMon, L"schedule gradual smooth fade transition ramp", L"Monitors_Schedule_Time", ScheduleGradualToggle() },
                 { g_Loc.Get(L"Opt_ScheduleGradualDuration", L"Transition Duration").c_str(), catMon, L"schedule gradual duration minutes fade", L"Monitors_Schedule_Time", ScheduleGradualDurationComboBox() },
-                { g_Loc.Get(L"Opt_ScheduleMore", L"Enable More Schedules").c_str(), catMon, L"schedule more extra multiple times brightness", L"Monitors_Schedule_Time", ScheduleMoreToggle() },
-                { g_Loc.Get(L"Opt_ScheduleMoreCount", L"Extra Schedules Count").c_str(), catMon, L"schedule more extra count 1 10", L"Monitors_Schedule_Time", ScheduleMoreCountComboBox() },
-                { g_Loc.Get(L"Opt_ScheduleDayBrightness", L"Daytime Brightness (%)").c_str(), catMon, L"schedule day brightness level", L"Monitors_Schedule_Time", ScheduleDayBrightnessSlider() },
-                { g_Loc.Get(L"Opt_ScheduleNightBrightness", L"Nighttime Brightness (%)").c_str(), catMon, L"schedule night brightness level", L"Monitors_Schedule_Time", ScheduleNightBrightnessSlider() },
+                { g_Loc.Get(L"ScheduleLevelsSubcard_Title", L"Schedule Mode & Levels").c_str(), catMon, L"schedule mode custom time sunrise sunset preview", L"Monitors_Schedule_Levels", ScheduleModeComboBox() },
+                { g_Loc.Get(L"Opt_ScheduleMore", L"Enable More Schedules").c_str(), catMon, L"schedule more extra multiple times brightness", L"Monitors_Schedule_Levels", ScheduleMoreToggle() },
+                { g_Loc.Get(L"Opt_ScheduleMoreCount", L"Extra Schedules Count").c_str(), catMon, L"schedule more extra count 1 10", L"Monitors_Schedule_Levels", ScheduleMoreCountComboBox() },
+                { g_Loc.Get(L"Opt_ScheduleDayBrightness", L"Daytime Brightness (%)").c_str(), catMon, L"schedule day brightness level", L"Monitors_Schedule_Levels", ScheduleDayBrightnessSlider() },
+                { g_Loc.Get(L"Opt_ScheduleNightBrightness", L"Nighttime Brightness (%)").c_str(), catMon, L"schedule night brightness level", L"Monitors_Schedule_Levels", ScheduleNightBrightnessSlider() },
                 { g_Loc.Get(L"Opt_ScheduleBattery", L"Change brightness on battery").c_str(), catMon, L"schedule battery dc power ac restore", L"Monitors_Schedule_Battery", ScheduleBatteryToggle() },
                 { g_Loc.Get(L"Opt_ScheduleEnergySaver", L"Change brightness on energy saver").c_str(), catMon, L"schedule energy battery saver power restore", L"Monitors_Schedule_EnergySaver", ScheduleEnergySaverToggle() },
                 { g_Loc.Get(L"ScheduleLocationSubcard_Title", L"Solar & Location").c_str(), catMon, L"schedule sunrise sunset location latitude longitude offset", L"Monitors_Schedule_Location", ScheduleSunSourceComboBox() },
@@ -1093,6 +1102,7 @@ namespace winrt::ClickBrightness::implementation
             else if (entry.navTag == L"Monitors_Flyout") { EnsureTrayTabLoaded(); NavView().SelectedItem(NavItemMonitors()); OpenMonitorsSubpage(L"Flyout"); }
             else if (entry.navTag == L"Monitors_Schedule") { EnsureTrayTabLoaded(); NavView().SelectedItem(NavItemMonitors()); OpenMonitorsSubpage(L"Schedule"); }
             else if (entry.navTag == L"Monitors_Schedule_Time") { EnsureTrayTabLoaded(); NavView().SelectedItem(NavItemMonitors()); OpenMonitorsSubpage(L"Schedule_Time"); }
+            else if (entry.navTag == L"Monitors_Schedule_Levels") { EnsureTrayTabLoaded(); NavView().SelectedItem(NavItemMonitors()); OpenMonitorsSubpage(L"Schedule_Levels"); }
             else if (entry.navTag == L"Monitors_Schedule_Battery") { EnsureTrayTabLoaded(); NavView().SelectedItem(NavItemMonitors()); OpenMonitorsSubpage(L"Schedule_Battery"); }
             else if (entry.navTag == L"Monitors_Schedule_EnergySaver") { EnsureTrayTabLoaded(); NavView().SelectedItem(NavItemMonitors()); OpenMonitorsSubpage(L"Schedule_EnergySaver"); }
             else if (entry.navTag == L"Monitors_Schedule_Location") { EnsureTrayTabLoaded(); NavView().SelectedItem(NavItemMonitors()); OpenMonitorsSubpage(L"Schedule_Location"); }
@@ -1414,6 +1424,11 @@ namespace winrt::ClickBrightness::implementation
         {
             OpenMonitorsSubpage(L"Schedule_Time");
         });
+        ScheduleLevelsSubcard().Click([this](auto&&, auto&&)
+        {
+            m_scheduleLevelsReturnSubpage.clear();
+            OpenMonitorsSubpage(L"Schedule_Levels");
+        });
         ScheduleBatterySubcard().Click([this](auto&&, auto&&)
         {
             OpenMonitorsSubpage(L"Schedule_Battery");
@@ -1429,18 +1444,23 @@ namespace winrt::ClickBrightness::implementation
         });
         ScheduleTimeLocationShortcutCard().Click([this](auto&&, auto&&)
         {
-            m_scheduleLocationReturnSubpage = L"Schedule_Time";
+            m_scheduleLevelsReturnSubpage = L"Schedule_Time";
+            OpenMonitorsSubpage(L"Schedule_Levels");
+        });
+        ScheduleLevelsLocationShortcutCard().Click([this](auto&&, auto&&)
+        {
+            m_scheduleLocationReturnSubpage = L"Schedule_Levels";
             OpenMonitorsSubpage(L"Schedule_Location");
         });
         ScheduleBatteryLocationShortcutCard().Click([this](auto&&, auto&&)
         {
-            m_scheduleLocationReturnSubpage = L"Schedule_Battery";
-            OpenMonitorsSubpage(L"Schedule_Location");
+            m_scheduleLevelsReturnSubpage = L"Schedule_Battery";
+            OpenMonitorsSubpage(L"Schedule_Levels");
         });
         ScheduleEnergySaverLocationShortcutCard().Click([this](auto&&, auto&&)
         {
-            m_scheduleLocationReturnSubpage = L"Schedule_EnergySaver";
-            OpenMonitorsSubpage(L"Schedule_Location");
+            m_scheduleLevelsReturnSubpage = L"Schedule_EnergySaver";
+            OpenMonitorsSubpage(L"Schedule_Levels");
         });
         NavView().DisplayModeChanged([this](winrt::Microsoft::UI::Xaml::Controls::NavigationView const& sender, auto&&)
         {
@@ -1486,6 +1506,12 @@ namespace winrt::ClickBrightness::implementation
             {
                 std::wstring backTarget = std::move(m_scheduleLocationReturnSubpage);
                 m_scheduleLocationReturnSubpage.clear();
+                OpenMonitorsSubpage(backTarget);
+            }
+            else if (m_currentMonitorsSubpage == L"Schedule_Levels" && !m_scheduleLevelsReturnSubpage.empty())
+            {
+                std::wstring backTarget = std::move(m_scheduleLevelsReturnSubpage);
+                m_scheduleLevelsReturnSubpage.clear();
                 OpenMonitorsSubpage(backTarget);
             }
             else if (m_currentMonitorsSubpage.rfind(L"Schedule_", 0) == 0) OpenMonitorsSubpage(L"Schedule");
@@ -2850,15 +2876,28 @@ namespace winrt::ClickBrightness::implementation
             ApplyAndSave();
         });
 
-        // Schedule Mode ComboBox
+        // Automatic Schedule Toggle
+        ScheduleEnabledToggle().Toggled([this](auto&&, auto&&)
+        {
+            bool on = ScheduleEnabledToggle().IsOn();
+            ScheduleEnabledStatusText().Text(on ? g_Loc.Get(L"Common_On", L"On") : g_Loc.Get(L"Common_Off", L"Off"));
+            if (m_isUpdatingUI) return;
+            g_Settings.scheduleEnabled = on;
+            UpdateScheduleVisibility();
+            ApplyAndSave();
+            ScheduleManager::Refresh();
+        });
+
+        // Schedule Mode ComboBox (Custom Time / Sunrise & Sunset)
         ScheduleModeComboBox().SelectionChanged([this](auto&&, auto&&)
         {
             if (m_isUpdatingUI) return;
             int idx = ScheduleModeComboBox().SelectedIndex();
-            g_Settings.scheduleMode = (idx >= 0 && idx <= 2) ? idx : 0;
+            g_Settings.scheduleMode = (idx == 1) ? 2 : 1;
             UpdateScheduleVisibility();
             ApplyAndSave();
             ScheduleManager::Refresh();
+            ScheduleManager::CheckPowerRules(true, true);
         });
 
         // Schedule Show OSD Toggle
@@ -3972,10 +4011,11 @@ namespace winrt::ClickBrightness::implementation
         bool showFlyout = (m_currentMonitorsSubpage == L"Flyout");
         bool showScheduleMenu = (m_currentMonitorsSubpage == L"Schedule" && !isSyncNonMain);
         bool showScheduleTime = (m_currentMonitorsSubpage == L"Schedule_Time" && !isSyncNonMain);
+        bool showScheduleLevels = (m_currentMonitorsSubpage == L"Schedule_Levels" && !isSyncNonMain);
         bool showScheduleBattery = (m_currentMonitorsSubpage == L"Schedule_Battery" && !isSyncNonMain);
         bool showScheduleEnergySaver = (m_currentMonitorsSubpage == L"Schedule_EnergySaver" && !isSyncNonMain);
         bool showScheduleLocation = (m_currentMonitorsSubpage == L"Schedule_Location" && !isSyncNonMain);
-        bool showScheduleAny = showScheduleMenu || showScheduleTime || showScheduleBattery || showScheduleEnergySaver || showScheduleLocation;
+        bool showScheduleAny = showScheduleMenu || showScheduleTime || showScheduleLevels || showScheduleBattery || showScheduleEnergySaver || showScheduleLocation;
 
         auto crumbs = winrt::single_threaded_observable_vector<winrt::Windows::Foundation::IInspectable>();
         crumbs.Append(winrt::box_value(g_Loc.Get(L"Nav_Monitors", L"Monitors")));
@@ -3992,6 +4032,7 @@ namespace winrt::ClickBrightness::implementation
         else if (showFlyout) currentCrumb = g_Loc.Get(L"Nav_FlyoutSlider", L"Flyout Slider");
         else if (showScheduleMenu) currentCrumb = g_Loc.Get(L"Nav_Schedule", L"Schedule");
         else if (showScheduleTime) currentCrumb = g_Loc.Get(L"Opt_ScheduleMode", L"Automatic Schedule");
+        else if (showScheduleLevels) currentCrumb = g_Loc.Get(L"ScheduleLevelsSubcard_Title", L"Schedule Mode & Levels");
         else if (showScheduleBattery) currentCrumb = g_Loc.Get(L"ScheduleBatterySubcard_Title", L"On Battery (DC)");
         else if (showScheduleEnergySaver) currentCrumb = g_Loc.Get(L"ScheduleEnergySaverSubcard_Title", L"Energy Saver");
         else if (showScheduleLocation) currentCrumb = g_Loc.Get(L"ScheduleLocationSubcard_Title", L"Solar & Location");
@@ -4016,6 +4057,7 @@ namespace winrt::ClickBrightness::implementation
             winrt::Microsoft::UI::Xaml::Controls::StackPanel targetScheduleView{ nullptr };
             if (showScheduleMenu) targetScheduleView = m_scheduleMenuView;
             else if (showScheduleTime) targetScheduleView = m_scheduleTimeView;
+            else if (showScheduleLevels) targetScheduleView = m_scheduleLevelsView;
             else if (showScheduleLocation) targetScheduleView = m_scheduleLocationView;
             else if (showScheduleBattery) targetScheduleView = m_scheduleBatteryView;
             else if (showScheduleEnergySaver) targetScheduleView = m_scheduleEnergySaverView;
@@ -4306,19 +4348,23 @@ namespace winrt::ClickBrightness::implementation
         ScheduleEnergySaverSectionTitle().Text(g_Loc.Get(L"ScheduleEnergySaverSubcard_Title", L"Energy Saver"));
         ScheduleMenuSectionTitle().Text(g_Loc.Get(L"Sec_ScheduleMenu", L"Schedule & Power Rules"));
         ScheduleTimeSubcardTitleText().Text(g_Loc.Get(L"Opt_ScheduleMode", L"Automatic Schedule"));
-        ScheduleTimeSubcardDescText().Text(g_Loc.Get(L"Desc_ScheduleTimeSubcard", L"Daytime & nighttime brightness levels, start times, and OSD"));
+        ScheduleTimeSubcardDescText().Text(g_Loc.Get(L"Desc_ScheduleTimeSubcard", L"Enable automatic schedule, OSD, and gradual transitions"));
+        ScheduleLevelsSubcardTitleText().Text(g_Loc.Get(L"ScheduleLevelsSubcard_Title", L"Schedule Mode & Levels"));
+        ScheduleLevelsSubcardDescText().Text(g_Loc.Get(L"Desc_ScheduleLevelsSubcard", L"Custom time or sunrise/sunset, brightness levels, and 24-hour preview"));
         ScheduleBatterySubcardTitleText().Text(g_Loc.Get(L"ScheduleBatterySubcard_Title", L"On Battery (DC)"));
         ScheduleBatterySubcardDescText().Text(g_Loc.Get(L"Desc_ScheduleBatterySubcard", L"Change brightness on battery power and restore on AC"));
         ScheduleEnergySaverSubcardTitleText().Text(g_Loc.Get(L"ScheduleEnergySaverSubcard_Title", L"Energy Saver"));
         ScheduleEnergySaverSubcardDescText().Text(g_Loc.Get(L"Desc_ScheduleEnergySaverSubcard", L"Change brightness when Energy Saver is active and restore when disabled"));
         ScheduleLocationSubcardTitleText().Text(g_Loc.Get(L"ScheduleLocationSubcard_Title", L"Solar & Location"));
         ScheduleLocationSubcardDescText().Text(g_Loc.Get(L"Desc_ScheduleLocationSubcard", L"Sunrise/sunset times, coordinates, and solar offsets"));
-        ScheduleTimeLocationShortcutTitleText().Text(g_Loc.Get(L"ScheduleLocationSubcard_Title", L"Solar & Location"));
-        ScheduleTimeLocationShortcutDescText().Text(g_Loc.Get(L"Desc_ScheduleLocationSubcard", L"Sunrise/sunset times, coordinates, and solar offsets"));
-        ScheduleBatteryLocationShortcutTitleText().Text(g_Loc.Get(L"ScheduleLocationSubcard_Title", L"Solar & Location"));
-        ScheduleBatteryLocationShortcutDescText().Text(g_Loc.Get(L"Desc_ScheduleLocationSubcard", L"Sunrise/sunset times, coordinates, and solar offsets"));
-        ScheduleEnergySaverLocationShortcutTitleText().Text(g_Loc.Get(L"ScheduleLocationSubcard_Title", L"Solar & Location"));
-        ScheduleEnergySaverLocationShortcutDescText().Text(g_Loc.Get(L"Desc_ScheduleLocationSubcard", L"Sunrise/sunset times, coordinates, and solar offsets"));
+        ScheduleTimeLocationShortcutTitleText().Text(g_Loc.Get(L"ScheduleLevelsSubcard_Title", L"Schedule Mode & Levels"));
+        ScheduleTimeLocationShortcutDescText().Text(g_Loc.Get(L"Desc_ScheduleLevelsSubcard", L"Custom time or sunrise/sunset, brightness levels, and 24-hour preview"));
+        ScheduleLevelsLocationShortcutTitleText().Text(g_Loc.Get(L"ScheduleLocationSubcard_Title", L"Solar & Location"));
+        ScheduleLevelsLocationShortcutDescText().Text(g_Loc.Get(L"Desc_ScheduleLocationSubcard", L"Sunrise/sunset times, coordinates, and solar offsets"));
+        ScheduleBatteryLocationShortcutTitleText().Text(g_Loc.Get(L"ScheduleLevelsSubcard_Title", L"Schedule Mode & Levels"));
+        ScheduleBatteryLocationShortcutDescText().Text(g_Loc.Get(L"Desc_ScheduleLevelsSubcard", L"Custom time or sunrise/sunset, brightness levels, and 24-hour preview"));
+        ScheduleEnergySaverLocationShortcutTitleText().Text(g_Loc.Get(L"ScheduleLevelsSubcard_Title", L"Schedule Mode & Levels"));
+        ScheduleEnergySaverLocationShortcutDescText().Text(g_Loc.Get(L"Desc_ScheduleLevelsSubcard", L"Custom time or sunrise/sunset, brightness levels, and 24-hour preview"));
         ScheduleBatteryTitleText().Text(g_Loc.Get(L"Opt_ScheduleBattery", L"Change brightness on battery"));
         ScheduleBatteryDescText().Text(g_Loc.Get(L"Desc_ScheduleBattery", L"Automatically switch to a target brightness when running on battery power (DC)"));
         ScheduleBatteryShowOsdTitleText().Text(g_Loc.Get(L"Opt_ScheduleBatteryShowOsd", L"Show OSD On Battery Switch"));
@@ -4335,7 +4381,7 @@ namespace winrt::ClickBrightness::implementation
         ScheduleBatteryRestoreModeDescText().Text(g_Loc.Get(L"Desc_ScheduleBatteryRestoreMode", L"Choose how brightness is restored when switching back to AC power"));
         ScheduleBatteryRestoreItem().Content(box_value(g_Loc.Get(L"Opt_RestoreMode_Restore", L"Restore")));
         ScheduleBatteryCustomItem().Content(box_value(g_Loc.Get(L"Opt_RestoreMode_Custom", L"Custom")));
-        ScheduleBatterySunItem().Content(box_value(g_Loc.Get(L"Opt_RestoreMode_Sun", L"Sunrise / Sunset")));
+        ScheduleBatterySunItem().Content(box_value(g_Loc.Get(L"Opt_RestoreMode_CustomTime", L"Custom (time)")));
         ScheduleBatteryRestoreBrightnessTitleText().Text(g_Loc.Get(L"Opt_ScheduleBatteryRestoreBrightness", L"Custom AC Brightness (%)"));
         ScheduleBatteryRestoreBrightnessDescText().Text(g_Loc.Get(L"Desc_ScheduleBatteryRestoreBrightness", L"Target brightness when switching back to AC power"));
         ScheduleBatteryRestoreDayTitleText().Text(g_Loc.Get(L"Opt_ScheduleDayBrightness", L"Daytime Brightness (%)"));
@@ -4358,7 +4404,7 @@ namespace winrt::ClickBrightness::implementation
         ScheduleEnergySaverRestoreModeDescText().Text(g_Loc.Get(L"Desc_ScheduleEnergySaverRestoreMode", L"Choose how brightness is restored when Energy Saver is turned off"));
         ScheduleEnergySaverRestoreItem().Content(box_value(g_Loc.Get(L"Opt_RestoreMode_Restore", L"Restore")));
         ScheduleEnergySaverCustomItem().Content(box_value(g_Loc.Get(L"Opt_RestoreMode_Custom", L"Custom")));
-        ScheduleEnergySaverSunItem().Content(box_value(g_Loc.Get(L"Opt_RestoreMode_Sun", L"Sunrise / Sunset")));
+        ScheduleEnergySaverSunItem().Content(box_value(g_Loc.Get(L"Opt_RestoreMode_CustomTime", L"Custom (time)")));
         ScheduleEnergySaverRestoreBrightnessTitleText().Text(g_Loc.Get(L"Opt_ScheduleEnergySaverRestoreBrightness", L"Custom Restore Brightness (%)"));
         ScheduleEnergySaverRestoreBrightnessDescText().Text(g_Loc.Get(L"Desc_ScheduleEnergySaverRestoreBrightness", L"Target brightness when Energy Saver is turned off"));
         ScheduleEnergySaverRestoreDayTitleText().Text(g_Loc.Get(L"Opt_ScheduleDayBrightness", L"Daytime Brightness (%)"));
@@ -4367,10 +4413,13 @@ namespace winrt::ClickBrightness::implementation
         ScheduleEnergySaverRestoreNightDescText().Text(g_Loc.Get(L"Desc_ScheduleEnergySaverRestoreNight", L"Target brightness when Energy Saver is turned off during nighttime"));
         SubmenuScheduleTitleText().Text(g_Loc.Get(L"Nav_Schedule", L"Schedule"));
         SubmenuScheduleDescText().Text(g_Loc.Get(L"Desc_SubmenuSchedule", L"Automatic day and night brightness schedule"));
+        ScheduleAutoSectionTitle().Text(g_Loc.Get(L"Opt_ScheduleMode", L"Automatic Schedule"));
+        ScheduleEnabledTitleText().Text(g_Loc.Get(L"Opt_ScheduleMode", L"Automatic Schedule"));
+        ScheduleEnabledDescText().Text(g_Loc.Get(L"Desc_ScheduleMode", L"Automatically switch between daytime and nighttime brightness levels"));
+        ScheduleEnabledStatusText().Text(g_Settings.scheduleEnabled ? g_Loc.Get(L"Common_On", L"On") : g_Loc.Get(L"Common_Off", L"Off"));
         ScheduleModeSectionTitle().Text(g_Loc.Get(L"Sec_ScheduleMode", L"Schedule Mode"));
-        ScheduleModeTitleText().Text(g_Loc.Get(L"Opt_ScheduleMode", L"Automatic Schedule"));
-        ScheduleModeDescText().Text(g_Loc.Get(L"Desc_ScheduleMode", L"Automatically switch between daytime and nighttime brightness levels"));
-        ScheduleModeDisabledItem().Content(box_value(g_Loc.Get(L"ScheduleMode_Disabled", L"Disabled (Manual only)")));
+        ScheduleModeTitleText().Text(g_Loc.Get(L"Sec_ScheduleMode", L"Schedule Mode"));
+        ScheduleModeDescText().Text(g_Loc.Get(L"Desc_ScheduleModeSelect", L"Choose how daytime and nighttime schedule times are determined"));
         ScheduleModeCustomItem().Content(box_value(g_Loc.Get(L"ScheduleMode_Custom", L"Custom Time Schedule")));
         ScheduleModeSunItem().Content(box_value(g_Loc.Get(L"ScheduleMode_Sun", L"Sunrise / Sunset Sync")));
         ScheduleShowOsdTitleText().Text(g_Loc.Get(L"Opt_ScheduleShowOsd", L"Show OSD On Scheduled Switch"));
@@ -5210,7 +5259,9 @@ namespace winrt::ClickBrightness::implementation
         ScheduleNightBrightnessNumberBox().Maximum(schedMaxB);
         int clampedDay = (std::clamp)(g_Settings.scheduleDayBrightness, schedMinB, schedMaxB);
         int clampedNight = (std::clamp)(g_Settings.scheduleNightBrightness, schedMinB, schedMaxB);
-        ScheduleModeComboBox().SelectedIndex((std::clamp)(g_Settings.scheduleMode, 0, 2));
+        ScheduleEnabledToggle().IsOn(g_Settings.scheduleEnabled);
+        ScheduleEnabledStatusText().Text(g_Settings.scheduleEnabled ? g_Loc.Get(L"Common_On", L"On") : g_Loc.Get(L"Common_Off", L"Off"));
+        ScheduleModeComboBox().SelectedIndex((g_Settings.scheduleMode == 2) ? 1 : 0);
         ScheduleShowOsdToggle().IsOn(g_Settings.scheduleShowOsd);
         ScheduleShowOsdStatusText().Text(g_Settings.scheduleShowOsd ? g_Loc.Get(L"Common_On", L"On") : g_Loc.Get(L"Common_Off", L"Off"));
         ScheduleDayBrightnessSlider().Value(clampedDay);
@@ -5376,7 +5427,7 @@ namespace winrt::ClickBrightness::implementation
 
     void SettingsWindow::UpdateScheduleVisibility()
     {
-        bool enabled = (g_Settings.scheduleMode != 0);
+        bool enabled = g_Settings.scheduleEnabled;
         bool isCustom = (g_Settings.scheduleMode == 1);
         bool isSun = (g_Settings.scheduleMode == 2);
         bool isLocService = (g_Settings.scheduleSunSource == 0);
@@ -5384,13 +5435,12 @@ namespace winrt::ClickBrightness::implementation
         ScheduleShowOsdCard().Visibility(enabled ? winrt::Microsoft::UI::Xaml::Visibility::Visible : winrt::Microsoft::UI::Xaml::Visibility::Collapsed);
         ScheduleGradualCard().Visibility(enabled ? winrt::Microsoft::UI::Xaml::Visibility::Visible : winrt::Microsoft::UI::Xaml::Visibility::Collapsed);
         ScheduleGradualDurationCard().Visibility((enabled && g_Settings.scheduleGradualEnabled) ? winrt::Microsoft::UI::Xaml::Visibility::Visible : winrt::Microsoft::UI::Xaml::Visibility::Collapsed);
-        ScheduleMoreCard().Visibility(enabled ? winrt::Microsoft::UI::Xaml::Visibility::Visible : winrt::Microsoft::UI::Xaml::Visibility::Collapsed);
-        ScheduleTimelineCard().Visibility(enabled ? winrt::Microsoft::UI::Xaml::Visibility::Visible : winrt::Microsoft::UI::Xaml::Visibility::Collapsed);
+        ScheduleMoreCard().Visibility(winrt::Microsoft::UI::Xaml::Visibility::Visible);
+        ScheduleTimelineCard().Visibility(winrt::Microsoft::UI::Xaml::Visibility::Visible);
         UpdateScheduleTimelineTimer();
-        ScheduleBrightnessSection().Visibility(enabled ? winrt::Microsoft::UI::Xaml::Visibility::Visible : winrt::Microsoft::UI::Xaml::Visibility::Collapsed);
+        ScheduleBrightnessSection().Visibility(winrt::Microsoft::UI::Xaml::Visibility::Visible);
         CustomScheduleSection().Visibility(isCustom ? winrt::Microsoft::UI::Xaml::Visibility::Visible : winrt::Microsoft::UI::Xaml::Visibility::Collapsed);
-        bool showMore = (enabled && g_Settings.scheduleMoreEnabled);
-        ScheduleMoreSection().Visibility(showMore ? winrt::Microsoft::UI::Xaml::Visibility::Visible : winrt::Microsoft::UI::Xaml::Visibility::Collapsed);
+        ScheduleMoreSection().Visibility(g_Settings.scheduleMoreEnabled ? winrt::Microsoft::UI::Xaml::Visibility::Visible : winrt::Microsoft::UI::Xaml::Visibility::Collapsed);
         int extraCount = (std::clamp)(g_Settings.scheduleMoreCount, 1, 10);
         for (int i = 0; i < static_cast<int>(m_scheduleExtraSlotsUI.size()); ++i)
         {
@@ -5398,13 +5448,16 @@ namespace winrt::ClickBrightness::implementation
                 ? winrt::Microsoft::UI::Xaml::Visibility::Visible
                 : winrt::Microsoft::UI::Xaml::Visibility::Collapsed);
         }
-        bool batterySun = (g_Settings.scheduleBatteryEnabled && g_Settings.scheduleBatteryRestoreMode == 2);
-        bool energySaverSun = (g_Settings.scheduleEnergySaverEnabled && g_Settings.scheduleEnergySaverRestoreMode == 2);
-        bool showSunCard = isSun || batterySun || energySaverSun;
+        bool batteryCustomTime = (g_Settings.scheduleBatteryEnabled && g_Settings.scheduleBatteryRestoreMode == 2);
+        bool energySaverCustomTime = (g_Settings.scheduleEnergySaverEnabled && g_Settings.scheduleEnergySaverRestoreMode == 2);
+        bool showLevelsCard = enabled || batteryCustomTime || energySaverCustomTime;
+        bool showSunCard = showLevelsCard && isSun;
+        ScheduleLevelsSubcard().Visibility(showLevelsCard ? winrt::Microsoft::UI::Xaml::Visibility::Visible : winrt::Microsoft::UI::Xaml::Visibility::Collapsed);
         ScheduleLocationSubcard().Visibility(showSunCard ? winrt::Microsoft::UI::Xaml::Visibility::Visible : winrt::Microsoft::UI::Xaml::Visibility::Collapsed);
-        ScheduleTimeLocationShortcutCard().Visibility(isSun ? winrt::Microsoft::UI::Xaml::Visibility::Visible : winrt::Microsoft::UI::Xaml::Visibility::Collapsed);
-        ScheduleBatteryLocationShortcutCard().Visibility(batterySun ? winrt::Microsoft::UI::Xaml::Visibility::Visible : winrt::Microsoft::UI::Xaml::Visibility::Collapsed);
-        ScheduleEnergySaverLocationShortcutCard().Visibility(energySaverSun ? winrt::Microsoft::UI::Xaml::Visibility::Visible : winrt::Microsoft::UI::Xaml::Visibility::Collapsed);
+        ScheduleTimeLocationShortcutCard().Visibility(enabled ? winrt::Microsoft::UI::Xaml::Visibility::Visible : winrt::Microsoft::UI::Xaml::Visibility::Collapsed);
+        ScheduleLevelsLocationShortcutCard().Visibility(isSun ? winrt::Microsoft::UI::Xaml::Visibility::Visible : winrt::Microsoft::UI::Xaml::Visibility::Collapsed);
+        ScheduleBatteryLocationShortcutCard().Visibility(batteryCustomTime ? winrt::Microsoft::UI::Xaml::Visibility::Visible : winrt::Microsoft::UI::Xaml::Visibility::Collapsed);
+        ScheduleEnergySaverLocationShortcutCard().Visibility(energySaverCustomTime ? winrt::Microsoft::UI::Xaml::Visibility::Visible : winrt::Microsoft::UI::Xaml::Visibility::Collapsed);
         ScheduleLocationStatusCard().Visibility(isLocService ? winrt::Microsoft::UI::Xaml::Visibility::Visible : winrt::Microsoft::UI::Xaml::Visibility::Collapsed);
         ScheduleLatCard().Visibility(!isLocService ? winrt::Microsoft::UI::Xaml::Visibility::Visible : winrt::Microsoft::UI::Xaml::Visibility::Collapsed);
         ScheduleLonCard().Visibility(!isLocService ? winrt::Microsoft::UI::Xaml::Visibility::Visible : winrt::Microsoft::UI::Xaml::Visibility::Collapsed);
@@ -5473,12 +5526,6 @@ namespace winrt::ClickBrightness::implementation
         auto canvas = ScheduleTimelineCanvas();
         if (!canvas) return;
         canvas.Children().Clear();
-
-        if (g_Settings.scheduleMode == 0)
-        {
-            ScheduleTimelineNowText().Text(L"");
-            return;
-        }
 
         double width = canvas.ActualWidth();
         double height = canvas.ActualHeight();
