@@ -193,7 +193,8 @@ namespace winrt::ClickBrightness::implementation
             val = (std::clamp)(val, 0, 100);
             if (val != m_brightness)
             {
-                // Only commit hardware brightness immediately if not dragging (e.g. keyboard navigation, mouse wheel directly over slider)
+                // Only commit hardware brightness immediately while dragging when WMI limits are disabled and target is WMI-only
+                bool bypassWmi = g_Settings.disableWmiDelayLimits && g_MonitorManager.IsTargetWmiOnly(m_targetMonitorId);
                 if (!m_isDraggingSlider)
                 {
                     OnScrollAdjust(val);
@@ -201,6 +202,11 @@ namespace winrt::ClickBrightness::implementation
                 else
                 {
                     SetBrightnessVisual(val);
+                    if (bypassWmi && m_lastDragSentBrightness != m_syncBaseBrightness)
+                    {
+                        m_lastDragSentBrightness = m_syncBaseBrightness;
+                        g_MonitorManager.SetMonitorBrightnessTarget(m_targetMonitorId, m_syncBaseBrightness, true);
+                    }
                 }
             }
         });
@@ -211,40 +217,53 @@ namespace winrt::ClickBrightness::implementation
             winrt::box_value(winrt::Microsoft::UI::Xaml::Input::PointerEventHandler([this](auto&&, winrt::Microsoft::UI::Xaml::Input::PointerRoutedEventArgs const&)
             {
                 m_isDraggingSlider = true;
+                m_lastDragSentBrightness = -1;
                 if (m_debounceTimer) m_debounceTimer.Stop();
                 m_hasPendingBrightness = false;
             })),
             true
         );
 
+        auto finishMainDrag = [this]()
+        {
+            if (!m_isDraggingSlider) return;
+            m_isDraggingSlider = false;
+            m_isUpdatingSlider = true;
+            BrightnessSlider().Value(m_brightness);
+            m_isUpdatingSlider = false;
+            int finalVal = m_syncBaseBrightness;
+            bool alreadySent = (m_lastDragSentBrightness == finalVal);
+            m_lastDragSentBrightness = -1;
+            if (alreadySent)
+            {
+                if (m_debounceTimer) m_debounceTimer.Stop();
+                m_hasPendingBrightness = false;
+                if (m_targetMonitorId.empty() || _wcsicmp(m_targetMonitorId.c_str(), g_Settings.mainMonitorId.c_str()) == 0)
+                {
+                    g_Settings.cachedBrightness = finalVal;
+                }
+                g_Settings.Save();
+            }
+            else
+            {
+                CommitHardwareBrightness(finalVal);
+            }
+        };
+
         BrightnessSlider().AddHandler(
             winrt::Microsoft::UI::Xaml::UIElement::PointerReleasedEvent(),
-            winrt::box_value(winrt::Microsoft::UI::Xaml::Input::PointerEventHandler([this](auto&&, winrt::Microsoft::UI::Xaml::Input::PointerRoutedEventArgs const&)
+            winrt::box_value(winrt::Microsoft::UI::Xaml::Input::PointerEventHandler([finishMainDrag](auto&&, winrt::Microsoft::UI::Xaml::Input::PointerRoutedEventArgs const&)
             {
-                if (m_isDraggingSlider)
-                {
-                    m_isDraggingSlider = false;
-                    m_isUpdatingSlider = true;
-                    BrightnessSlider().Value(m_brightness);
-                    m_isUpdatingSlider = false;
-                    CommitHardwareBrightness(m_syncBaseBrightness);
-                }
+                finishMainDrag();
             })),
             true
         );
 
         BrightnessSlider().AddHandler(
             winrt::Microsoft::UI::Xaml::UIElement::PointerCaptureLostEvent(),
-            winrt::box_value(winrt::Microsoft::UI::Xaml::Input::PointerEventHandler([this](auto&&, winrt::Microsoft::UI::Xaml::Input::PointerRoutedEventArgs const&)
+            winrt::box_value(winrt::Microsoft::UI::Xaml::Input::PointerEventHandler([finishMainDrag](auto&&, winrt::Microsoft::UI::Xaml::Input::PointerRoutedEventArgs const&)
             {
-                if (m_isDraggingSlider)
-                {
-                    m_isDraggingSlider = false;
-                    m_isUpdatingSlider = true;
-                    BrightnessSlider().Value(m_brightness);
-                    m_isUpdatingSlider = false;
-                    CommitHardwareBrightness(m_syncBaseBrightness);
-                }
+                finishMainDrag();
             })),
             true
         );
@@ -689,26 +708,33 @@ namespace winrt::ClickBrightness::implementation
 
                 std::wstring monIdCopy = mon.id;
                 auto isDraggingSep = std::make_shared<bool>(false);
+                auto lastSepDragSent = std::make_shared<int>(-1);
                 if (isSeparate)
                 {
                     sl.AddHandler(
                         winrt::Microsoft::UI::Xaml::UIElement::PointerPressedEvent(),
-                        winrt::box_value(winrt::Microsoft::UI::Xaml::Input::PointerEventHandler([this, monIdCopy, isDraggingSep](auto&&, auto&&)
+                        winrt::box_value(winrt::Microsoft::UI::Xaml::Input::PointerEventHandler([this, monIdCopy, isDraggingSep, lastSepDragSent](auto&&, auto&&)
                         {
                             *isDraggingSep = true;
+                            *lastSepDragSent = -1;
                             m_pendingSeparateBrightness.erase(monIdCopy);
                         })),
                         true
                     );
-                    auto finishSepDrag = [this, monIdCopy, sl, isDraggingSep](auto&&, auto&&)
+                    auto finishSepDrag = [this, monIdCopy, sl, isDraggingSep, lastSepDragSent](auto&&, auto&&)
                     {
                         if (!*isDraggingSep) return;
                         *isDraggingSep = false;
                         int minB = 0, maxB = 100;
                         g_MonitorManager.GetTargetBounds(monIdCopy, minB, maxB);
                         int v = (std::clamp)(static_cast<int>(std::round(sl.Value())), minB, maxB);
+                        bool alreadySent = (*lastSepDragSent == v);
+                        *lastSepDragSent = -1;
                         m_pendingSeparateBrightness.erase(monIdCopy);
-                        g_MonitorManager.SetMonitorBrightnessTarget(monIdCopy, v, true);
+                        if (!alreadySent)
+                        {
+                            g_MonitorManager.SetMonitorBrightnessTarget(monIdCopy, v, true);
+                        }
                         g_TrayIcon.UpdateBrightnessForTarget(monIdCopy, v);
                         m_hasSeparatePendingSave = true;
                     };
@@ -724,7 +750,7 @@ namespace winrt::ClickBrightness::implementation
                     );
                 }
 
-                sl.ValueChanged([this, monIdCopy, isSeparate, isDraggingSep, hdr, monName](auto&&, winrt::Microsoft::UI::Xaml::Controls::Primitives::RangeBaseValueChangedEventArgs const& e)
+                sl.ValueChanged([this, monIdCopy, isSeparate, isDraggingSep, lastSepDragSent, hdr, monName](auto&&, winrt::Microsoft::UI::Xaml::Controls::Primitives::RangeBaseValueChangedEventArgs const& e)
                 {
                     if (m_isUpdatingSlider) return;
                     int minB = 0, maxB = 100;
@@ -750,9 +776,10 @@ namespace winrt::ClickBrightness::implementation
                     g_TrayIcon.UpdateBrightnessForTarget(monIdCopy, v);
                     m_hasSeparatePendingSave = true;
 
-                    if (!*isDraggingSep)
+                    bool bypassWmi = g_Settings.disableWmiDelayLimits && g_MonitorManager.IsTargetWmiOnly(monIdCopy);
+                    if (!*isDraggingSep || bypassWmi)
                     {
-                        if (g_Settings.flyoutScrollDelayEnabled)
+                        if (g_Settings.flyoutScrollDelayEnabled && !bypassWmi)
                         {
                             int delayMs = (g_Settings.flyoutScrollDelayMs < 50) ? 500 : g_Settings.flyoutScrollDelayMs;
                             m_pendingSeparateBrightness[monIdCopy] = v;
@@ -761,7 +788,11 @@ namespace winrt::ClickBrightness::implementation
                         else
                         {
                             m_pendingSeparateBrightness.erase(monIdCopy);
-                            g_MonitorManager.SetMonitorBrightnessTarget(monIdCopy, v, true);
+                            if (!*isDraggingSep || *lastSepDragSent != v)
+                            {
+                                if (*isDraggingSep) *lastSepDragSent = v;
+                                g_MonitorManager.SetMonitorBrightnessTarget(monIdCopy, v, true);
+                            }
                         }
                     }
                 });
@@ -806,7 +837,8 @@ namespace winrt::ClickBrightness::implementation
                         }
                         g_TrayIcon.UpdateBrightnessForTarget(monIdCopy, clamped);
 
-                        bool useDelay = isScroll ? g_Settings.flyoutScrollDelayEnabled : (saveNow && g_Settings.flyoutButtonDelayEnabled);
+                        bool bypassWmi = g_Settings.disableWmiDelayLimits && g_MonitorManager.IsTargetWmiOnly(monIdCopy);
+                        bool useDelay = !bypassWmi && (isScroll ? g_Settings.flyoutScrollDelayEnabled : (saveNow && g_Settings.flyoutButtonDelayEnabled));
                         if (useDelay)
                         {
                             int delayMs = isScroll ? g_Settings.flyoutScrollDelayMs : g_Settings.flyoutButtonDelayMs;
@@ -1138,7 +1170,8 @@ namespace winrt::ClickBrightness::implementation
     void FlyoutWindow::OnScrollAdjust(int val)
     {
         SetBrightnessVisual(val);
-        if (!g_Settings.flyoutScrollDelayEnabled)
+        bool bypassWmi = g_Settings.disableWmiDelayLimits && g_MonitorManager.IsTargetWmiOnly(m_targetMonitorId);
+        if (!g_Settings.flyoutScrollDelayEnabled || bypassWmi)
         {
             CommitHardwareBrightness(m_syncBaseBrightness);
         }
@@ -1151,7 +1184,8 @@ namespace winrt::ClickBrightness::implementation
     void FlyoutWindow::OnButtonClicked(int val)
     {
         SetBrightnessVisual(val);
-        if (!g_Settings.flyoutButtonDelayEnabled)
+        bool bypassWmi = g_Settings.disableWmiDelayLimits && g_MonitorManager.IsTargetWmiOnly(m_targetMonitorId);
+        if (!g_Settings.flyoutButtonDelayEnabled || bypassWmi)
         {
             CommitHardwareBrightness(m_syncBaseBrightness);
         }
@@ -1169,7 +1203,8 @@ namespace winrt::ClickBrightness::implementation
             g_Settings.cachedBrightness = m_brightness;
         }
 
-        if (immediate || !g_Settings.flyoutScrollDelayEnabled)
+        bool bypassWmi = g_Settings.disableWmiDelayLimits && g_MonitorManager.IsTargetWmiOnly(m_targetMonitorId);
+        if (immediate || !g_Settings.flyoutScrollDelayEnabled || bypassWmi)
         {
             CommitHardwareBrightness(m_syncBaseBrightness);
         }

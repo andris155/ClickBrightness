@@ -236,6 +236,7 @@ void AppSettings::Load() {
     hotkeyDelayEnabled = (iniFile.GetInt(L"Delay", L"Enabled", 1) != 0);
     hotkeyDelayMs = iniFile.GetInt(L"Delay", L"WaitTimeMs", 1000);
     if (hotkeyDelayMs < 100 || hotkeyDelayMs > 3000) hotkeyDelayMs = 1000;
+    disableWmiDelayLimits = (iniFile.GetInt(L"Delay", L"DisableWmiLimits", 0) != 0);
 
     int pctMode = iniFile.GetInt(L"Tray", L"PercentageMode", 0);
     trayPercentageMode = (pctMode >= 0 && pctMode <= 4) ? pctMode : 0;
@@ -584,6 +585,7 @@ void AppSettings::Save() const {
     addSec(L"Delay");
     addLine(L"Enabled", hotkeyDelayEnabled ? L"1" : L"0");
     addLine(L"WaitTimeMs", std::to_wstring(hotkeyDelayMs));
+    addLine(L"DisableWmiLimits", disableWmiDelayLimits ? L"1" : L"0");
 
     addSec(L"Overlay");
     addLine(L"Theme", std::to_wstring(overlayTheme));

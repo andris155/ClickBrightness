@@ -69,6 +69,7 @@ public:
     std::vector<BrightnessChangeEntry> GetChangedMonitorsForTarget(const std::wstring& targetMonitorId, int targetBrightness) const;
 
     bool IsMainDisplayInternal() const;
+    bool IsTargetWmiOnly(const std::wstring& targetMonitorId) const;
     void UpdateFnSyncListener();
     void HandleWmiBrightnessEvent(const std::wstring& instanceName, int brightness);
 

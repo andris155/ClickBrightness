@@ -1872,6 +1872,32 @@ bool MonitorManager::IsMainDisplayInternal() const {
     return false;
 }
 
+bool MonitorManager::IsTargetWmiOnly(const std::wstring& targetMonitorId) const {
+    std::lock_guard<std::mutex> lock(m_mutex);
+    if (!targetMonitorId.empty()) {
+        for (const auto& mon : m_monitors) {
+            if (_wcsicmp(mon.id.c_str(), targetMonitorId.c_str()) == 0) {
+                return mon.isInternal;
+            }
+        }
+        return false;
+    }
+
+    bool foundAny = false;
+    for (const auto& mon : m_monitors) {
+        const auto* cfg = g_Settings.FindMonitorConfig(mon.id);
+        if (cfg && !cfg->enabled) continue;
+        bool isMain = (_wcsicmp(mon.id.c_str(), g_Settings.mainMonitorId.c_str()) == 0);
+        int mode = cfg ? cfg->controlMode : 0;
+        if (!isMain && mode != 0) continue;
+        foundAny = true;
+        if (!mon.isInternal) {
+            return false;
+        }
+    }
+    return foundAny;
+}
+
 class WmiBrightnessEventSink : public IWbemObjectSink {
 public:
     WmiBrightnessEventSink(MonitorManager* mgr) : m_refCount(1), m_mgr(mgr) {}

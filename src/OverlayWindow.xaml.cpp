@@ -577,7 +577,8 @@ namespace winrt::ClickBrightness::implementation
         }
 
         // Hardware delay logic
-        if (!g_Settings.hotkeyDelayEnabled)
+        bool bypassWmi = g_Settings.disableWmiDelayLimits && g_MonitorManager.IsTargetWmiOnly(targetMonitorId);
+        if (!g_Settings.hotkeyDelayEnabled || bypassWmi)
         {
             ApplyPendingBrightness();
         }
@@ -632,7 +633,8 @@ namespace winrt::ClickBrightness::implementation
         }
 
         // Hardware delay logic using Tray Wheel settings
-        if (!g_Settings.trayWheelDelayEnabled)
+        bool bypassWmi = g_Settings.disableWmiDelayLimits && g_MonitorManager.IsTargetWmiOnly(targetMonitorId);
+        if (!g_Settings.trayWheelDelayEnabled || bypassWmi)
         {
             ApplyPendingBrightness();
         }

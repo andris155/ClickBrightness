@@ -1061,6 +1061,7 @@ namespace winrt::ClickBrightness::implementation
                 { g_Loc.Get(L"ScheduleLocationSubcard_Title", L"Solar & Location").c_str(), catMon, L"schedule sunrise sunset location latitude longitude offset", L"Monitors_Schedule_Location", ScheduleSunSourceComboBox() },
 
                 // Timings & Global
+                { g_Loc.Get(L"Opt_DisableWmiLimits", L"Disable limits for WMI displays").c_str(), catTim, L"wmi internal laptop delay debounce limits skip", L"Timings", DisableWmiLimitsToggle() },
                 { g_Loc.Get(L"Opt_DelayEnabled", L"Delayed Brightness Change").c_str(), catTim, L"delay debounce shortcut", L"Timings_Shortcuts", DelayEnabledToggle() },
                 { g_Loc.Get(L"Opt_WaitTime", L"Wait Time (ms)").c_str(), catTim, L"wait time delay ms shortcut", L"Timings_Shortcuts", DelaySlider() },
                 { g_Loc.Get(L"Opt_HoldSpeed", L"Hold Speed (ms)").c_str(), catTim, L"hold speed repeat interval shortcut", L"Timings_Shortcuts", RepeatSlider() },
@@ -2266,6 +2267,15 @@ namespace winrt::ClickBrightness::implementation
         });
 
         // Delay Toggle
+        DisableWmiLimitsToggle().Toggled([this](auto&&, auto&&)
+        {
+            bool on = DisableWmiLimitsToggle().IsOn();
+            DisableWmiLimitsStatusText().Text(on ? g_Loc.Get(L"Common_On", L"On") : g_Loc.Get(L"Common_Off", L"Off"));
+            if (m_isUpdatingUI) return;
+            g_Settings.disableWmiDelayLimits = on;
+            ApplyAndSave();
+        });
+
         DelayEnabledToggle().Toggled([this](auto&&, auto&&)
         {
             bool on = DelayEnabledToggle().IsOn();
@@ -4555,6 +4565,10 @@ namespace winrt::ClickBrightness::implementation
         SubmenuTimingsOsdDescText().Text(g_Loc.Get(L"Desc_SubmenuTimingsOsd", L"OSD banner theme and auto-hide duration"));
         SubmenuTimingsTrayTitleText().Text(g_Loc.Get(L"Nav_Tray", L"System Tray"));
         SubmenuTimingsTrayDescText().Text(g_Loc.Get(L"Desc_SubmenuTimingsTray", L"Mouse wheel scrolling debounce delay on the tray icon"));
+        TimingsWmiSectionTitle().Text(g_Loc.Get(L"Sec_TimingsWmi", L"WMI Displays"));
+        DisableWmiLimitsTitleText().Text(g_Loc.Get(L"Opt_DisableWmiLimits", L"Disable limits for WMI displays"));
+        DisableWmiLimitsDescText().Text(g_Loc.Get(L"Desc_DisableWmiLimits", L"Skip debounce and hardware command delays when only internal (WMI) displays are targeted"));
+        DisableWmiLimitsStatusText().Text(DisableWmiLimitsToggle().IsOn() ? g_Loc.Get(L"Common_On", L"On") : g_Loc.Get(L"Common_Off", L"Off"));
 
         // Shortcuts
         ShortcutsAdjustSectionTitle().Text(g_Loc.Get(L"Sec_ShortcutsAdjust", L"Brightness Stepping Shortcuts"));
@@ -5107,6 +5121,8 @@ namespace winrt::ClickBrightness::implementation
         StepComboBox().SelectedIndex(stepIdx);
 
         // Delay & Repeat
+        DisableWmiLimitsToggle().IsOn(g_Settings.disableWmiDelayLimits);
+        DisableWmiLimitsStatusText().Text(g_Settings.disableWmiDelayLimits ? g_Loc.Get(L"Common_On", L"On") : g_Loc.Get(L"Common_Off", L"Off"));
         DelayEnabledToggle().IsOn(g_Settings.hotkeyDelayEnabled);
         DelayEnabledStatusText().Text(g_Settings.hotkeyDelayEnabled ? g_Loc.Get(L"Common_On", L"On") : g_Loc.Get(L"Common_Off", L"Off"));
         DelayWaitTimeCard().Visibility(g_Settings.hotkeyDelayEnabled ? winrt::Microsoft::UI::Xaml::Visibility::Visible : winrt::Microsoft::UI::Xaml::Visibility::Collapsed);

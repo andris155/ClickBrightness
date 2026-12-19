@@ -656,10 +656,26 @@ static LRESULT CALLBACK MainWndProc(HWND hwnd, UINT uMsg, WPARAM wParam, LPARAM 
                 }
                 if (simHwnd)
                 {
+                    LONG_PTR style = GetWindowLongPtrW(simHwnd, GWL_STYLE);
+                    style &= ~(WS_CAPTION | WS_THICKFRAME | WS_MINIMIZEBOX | WS_MAXIMIZEBOX | WS_SYSMENU | WS_BORDER | WS_DLGFRAME);
+                    style |= WS_POPUP;
+                    SetWindowLongPtrW(simHwnd, GWL_STYLE, style);
+
                     LONG_PTR exStyle = GetWindowLongPtrW(simHwnd, GWL_EXSTYLE);
-                    SetWindowLongPtrW(simHwnd, GWL_EXSTYLE, exStyle | WS_EX_TOOLWINDOW | WS_EX_NOACTIVATE | WS_EX_TOPMOST);
-                    DWORD cornerPref = 2; // DWMWCP_ROUND
-                    DwmSetWindowAttribute(simHwnd, 33 /* DWMWA_WINDOW_CORNER_PREFERENCE */, &cornerPref, sizeof(cornerPref));
+                    exStyle &= ~(WS_EX_WINDOWEDGE | WS_EX_CLIENTEDGE | WS_EX_STATICEDGE | WS_EX_DLGMODALFRAME | WS_EX_LAYERED);
+                    exStyle |= WS_EX_TOOLWINDOW | WS_EX_NOACTIVATE | WS_EX_TOPMOST;
+                    SetWindowLongPtrW(simHwnd, GWL_EXSTYLE, exStyle);
+
+                    SetWindowPos(simHwnd, HWND_TOPMOST, 0, 0, 0, 0, SWP_NOMOVE | SWP_NOSIZE | SWP_FRAMECHANGED | SWP_NOACTIVATE);
+
+                    DWM_WINDOW_CORNER_PREFERENCE cornerPref = DWMWCP_ROUND;
+                    DwmSetWindowAttribute(simHwnd, DWMWA_WINDOW_CORNER_PREFERENCE, &cornerPref, sizeof(cornerPref));
+
+                    COLORREF borderColor = DWMWA_COLOR_DEFAULT;
+                    DwmSetWindowAttribute(simHwnd, DWMWA_BORDER_COLOR, &borderColor, sizeof(borderColor));
+
+                    BOOL forceDisableTransitions = TRUE;
+                    DwmSetWindowAttribute(simHwnd, DWMWA_TRANSITIONS_FORCEDISABLED, &forceDisableTransitions, sizeof(forceDisableTransitions));
                 }
 
                 Border border;
@@ -718,6 +734,16 @@ static LRESULT CALLBACK MainWndProc(HWND hwnd, UINT uMsg, WPARAM wParam, LPARAM 
 
             // Update theme colors dynamically
             bool isDark = !ThemeHelper::IsWindowsAppLightTheme();
+            if (auto winNative = s_simWin.try_as<IWindowNative>())
+            {
+                HWND simHwnd = nullptr;
+                winNative->get_WindowHandle(&simHwnd);
+                if (simHwnd)
+                {
+                    BOOL darkMode = isDark ? TRUE : FALSE;
+                    DwmSetWindowAttribute(simHwnd, DWMWA_USE_IMMERSIVE_DARK_MODE, &darkMode, sizeof(darkMode));
+                }
+            }
             if (auto border = s_simWin.Content().try_as<winrt::Microsoft::UI::Xaml::Controls::Border>())
             {
                 border.RequestedTheme(isDark ? winrt::Microsoft::UI::Xaml::ElementTheme::Dark : winrt::Microsoft::UI::Xaml::ElementTheme::Light);

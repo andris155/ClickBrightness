@@ -66,6 +66,7 @@ namespace winrt::ClickBrightness::implementation
         bool m_hasSeparatePendingSave{ false };
         bool m_isUpdatingSlider{ false };
         bool m_isDraggingSlider{ false };
+        int m_lastDragSentBrightness{ -1 };
         bool m_isVisible{ false };
         ULONGLONG m_showTick{ 0 };
         ULONGLONG m_hideTick{ 0 };
