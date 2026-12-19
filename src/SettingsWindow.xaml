@@ -45,48 +45,35 @@
             </TitleBar.Content>
         </TitleBar>
 
-        <!-- Modern Fluent Navigation with Submenus -->
+        <!-- WinUI Gallery-style NavigationView -->
         <NavigationView x:Name="NavView"
                         Grid.Row="1"
                         Canvas.ZIndex="0"
-                        PaneDisplayMode="Auto"
-                        IsPaneToggleButtonVisible="False"
                         IsBackButtonVisible="Collapsed"
+                        IsPaneToggleButtonVisible="False"
                         IsSettingsVisible="False"
                         IsTabStop="False"
-                        OpenPaneLength="210"
-                        CompactPaneLength="48"
-                        Background="Transparent">
-            <NavigationView.Resources>
-                <!-- Remove secondary content background layer, margins and borders for seamless Mica backdrop -->
-                <SolidColorBrush x:Key="NavigationViewContentBackground" Color="Transparent"/>
-                <SolidColorBrush x:Key="NavigationViewContentGridBorderBrush" Color="Transparent"/>
-                <Thickness x:Key="NavigationViewContentGridBorderThickness">0</Thickness>
-                <CornerRadius x:Key="NavigationViewContentGridCornerRadius">0</CornerRadius>
-                <Thickness x:Key="NavigationViewContentMargin">0</Thickness>
-                <Thickness x:Key="NavigationViewPageContentMargin">0</Thickness>
-                <Thickness x:Key="NavigationViewContentGridMargin">0</Thickness>
-            </NavigationView.Resources>
+                        OpenPaneLength="210">
             <NavigationView.MenuItems>
-                <NavigationViewItem x:Name="NavItemGeneral" Content="General" Tag="General" IsSelected="True">
+                <NavigationViewItem x:Name="NavItemGeneral" AutomationProperties.AutomationId="General" Content="General" Tag="General" IsSelected="True">
                     <NavigationViewItem.Icon><FontIcon FontFamily="{ThemeResource SymbolThemeFontFamily}" Glyph="&#xE713;"/></NavigationViewItem.Icon>
                 </NavigationViewItem>
-                <NavigationViewItem x:Name="NavItemMonitors" Content="Monitors" Tag="Monitors">
+                <NavigationViewItem x:Name="NavItemMonitors" AutomationProperties.AutomationId="Monitors" Content="Monitors" Tag="Monitors">
                     <NavigationViewItem.Icon><FontIcon FontFamily="{ThemeResource SymbolThemeFontFamily}" Glyph="&#xE7F4;"/></NavigationViewItem.Icon>
                 </NavigationViewItem>
-                <NavigationViewItem x:Name="NavItemTimings" Content="Timings &amp; Global" Tag="Timings">
+                <NavigationViewItem x:Name="NavItemTimings" AutomationProperties.AutomationId="Timings" Content="Timings &amp; Global" Tag="Timings">
                     <NavigationViewItem.Icon><FontIcon FontFamily="{ThemeResource SymbolThemeFontFamily}" Glyph="&#xE916;"/></NavigationViewItem.Icon>
                 </NavigationViewItem>
             </NavigationView.MenuItems>
 
             <NavigationView.FooterMenuItems>
-                <NavigationViewItem x:Name="NavItemAbout" Content="About" Tag="About">
+                <NavigationViewItem x:Name="NavItemAbout" AutomationProperties.AutomationId="About" Content="About" Tag="About">
                     <NavigationViewItem.Icon><FontIcon FontFamily="{ThemeResource SymbolThemeFontFamily}" Glyph="&#xE946;"/></NavigationViewItem.Icon>
                 </NavigationViewItem>
             </NavigationView.FooterMenuItems>
 
             <NavigationView.Content>
-                <ScrollViewer x:Name="SettingsScrollViewer" Padding="24,4,24,0" VerticalScrollBarVisibility="Visible">
+                <ScrollViewer x:Name="SettingsScrollViewer" Padding="24,16,24,0" VerticalScrollBarVisibility="Visible">
                     <Grid HorizontalAlignment="Stretch">
                     <Grid x:Name="SubmenuContainer" MaxWidth="1000" HorizontalAlignment="Stretch" Margin="0,0,0,16">
                         <Grid.ChildrenTransitions>
