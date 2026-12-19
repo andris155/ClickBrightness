@@ -1,4 +1,5 @@
 #include "MonitorManager.h"
+#include "LocalizationManager.h"
 #include "Settings.h"
 #include "ScheduleManager.h"
 #include "ThemeHelper.h"
@@ -730,6 +731,39 @@ static DWORD CalcRawBrightnessFromPercent(int pct, DWORD minB, DWORD maxB) {
     return static_cast<DWORD>((std::clamp)(raw, static_cast<long>(minB), static_cast<long>(maxB)));
 }
 
+static std::mutex s_simMsgMutex;
+static std::vector<std::wstring> s_pendingSimMessages;
+
+static void NotifySimulatedWrite(const std::wstring& monitorName, bool isInternal, DWORD value) {
+    const wchar_t* protocol = isInternal ? L"WMI" : L"DDC";
+    const wchar_t* fmt = L"[%s] %s \u2192 %lu%%";
+    std::wstring locFmt = LocalizationManager::GetInstance().Get(L"Sim_MessageLine");
+    if (!locFmt.empty() && locFmt != L"Sim_MessageLine") {
+        fmt = locFmt.c_str();
+    }
+    wchar_t buf[256] = {};
+    swprintf_s(buf, fmt, protocol, monitorName.c_str(), static_cast<unsigned long>(value));
+    {
+        std::lock_guard<std::mutex> lock(s_simMsgMutex);
+        if (s_pendingSimMessages.size() >= 16) {
+            s_pendingSimMessages.erase(s_pendingSimMessages.begin());
+        }
+        s_pendingSimMessages.emplace_back(buf);
+    }
+    HWND hMain = FindWindowW(L"ClickBrightness_MessageWndClass", L"ClickBrightness_HiddenMsgWindow");
+    if (!hMain) hMain = FindWindowW(L"ClickBrightness_MessageWndClass", NULL);
+    if (hMain) {
+        PostMessageW(hMain, WM_APP_SIM_MESSAGE, 0, 0);
+    }
+}
+
+std::vector<std::wstring> MonitorManager::PopPendingSimMessages() {
+    std::lock_guard<std::mutex> lock(s_simMsgMutex);
+    std::vector<std::wstring> out;
+    out.swap(s_pendingSimMessages);
+    return out;
+}
+
 static int GetSimMonitorCount() {
     int count = (g_Settings.cliSimulateMonitorsOverride >= 0)
         ? g_Settings.cliSimulateMonitorsOverride
@@ -1395,6 +1429,7 @@ bool MonitorManager::SetMonitorBrightnessTarget(const std::wstring& targetMonito
         DWORD targetVal = CalcRawBrightnessFromPercent(effB, mon.minBrightness, mon.maxBrightness);
         if (isSim) {
             mon.currentBrightness = targetVal;
+            NotifySimulatedWrite(mon.friendlyName.empty() ? mon.id : mon.friendlyName, mon.isInternal, targetVal);
         } else if (mon.isInternal) {
             targetVal = SnapToWmiLevels(targetVal, mon.wmiBrightnessLevels);
             m_lastAppInternalWriteTick = GetTickCount64();
@@ -1533,6 +1568,7 @@ void MonitorManager::WorkerLoop() {
             }
             struct MonTarget {
                 std::wstring id;
+                std::wstring friendlyName;
                 HANDLE hPhysical;
                 bool isInternal;
                 bool useLowLevelVcp10;
@@ -1572,7 +1608,7 @@ void MonitorManager::WorkerLoop() {
                         if (mon.isInternal && !isSim) {
                             targetVal = SnapToWmiLevels(targetVal, mon.wmiBrightnessLevels);
                         }
-                        targets.push_back({ mon.id, mon.hPhysical, mon.isInternal, mon.useLowLevelVcp10, mon.wmiInstanceName, targetVal });
+                        targets.push_back({ mon.id, mon.friendlyName, mon.hPhysical, mon.isInternal, mon.useLowLevelVcp10, mon.wmiInstanceName, targetVal });
                     }
                 }
             }
@@ -1608,6 +1644,7 @@ void MonitorManager::WorkerLoop() {
                 bool ok = false;
                 if (isSim) {
                     ok = true;
+                    NotifySimulatedWrite(tgt.friendlyName.empty() ? tgt.id : tgt.friendlyName, tgt.isInternal, tgt.targetVal);
                 } else if (tgt.isInternal) {
                     m_lastAppInternalWriteTick = GetTickCount64();
                     m_lastAppInternalWriteVal = (int)tgt.targetVal;

@@ -414,5 +414,7 @@
   "Opt_OsdDnd": "Suppress in Do Not Disturb",
   "Desc_OsdDnd": "Do not show on-screen display when Windows Do Not Disturb or Focus Assist is active",
   "Opt_OsdShowAnim": "Show OSD Animation",
-  "Desc_OsdShowAnim": "Animate the on-screen display when showing and hiding"
+  "Desc_OsdShowAnim": "Animate the on-screen display when showing and hiding",
+  "Sim_MessageTitle": "Simulation Mode",
+  "Sim_MessageLine": "[%s] %s → %d%%"
 }

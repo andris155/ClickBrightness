@@ -90,6 +90,8 @@ public:
     void UpdateRemoteSessionState();
     bool IsRemoteSession() const { return m_isRemoteSession.load(); }
 
+    static std::vector<std::wstring> PopPendingSimMessages();
+
 private:
     void EnumMonitorsInternal();
     void WorkerLoop();

@@ -53,3 +53,4 @@
 #define WM_APP_TRAY_WHEEL               (WM_APP + 3)
 #define WM_APP_POWER_STATE_UPDATED      (WM_APP + 4)
 #define WM_APP_EFFECTIVE_POWER_MODE     (WM_APP + 5)
+#define WM_APP_SIM_MESSAGE              (WM_APP + 6)

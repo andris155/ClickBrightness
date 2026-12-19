@@ -609,6 +609,164 @@ static LRESULT CALLBACK MainWndProc(HWND hwnd, UINT uMsg, WPARAM wParam, LPARAM 
         return 0;
     }
 
+    case WM_APP_SIM_MESSAGE:
+    {
+        auto msgs = MonitorManager::PopPendingSimMessages();
+        if (!msgs.empty())
+        {
+            static winrt::Microsoft::UI::Xaml::Window s_simWin{ nullptr };
+            static winrt::Microsoft::UI::Xaml::Controls::TextBlock s_simText{ nullptr };
+            static winrt::Microsoft::UI::Dispatching::DispatcherQueueTimer s_simTimer{ nullptr };
+            static std::vector<std::wstring> s_recentSimMsgs;
+
+            for (auto& m : msgs)
+            {
+                s_recentSimMsgs.push_back(std::move(m));
+            }
+            while (s_recentSimMsgs.size() > 4)
+            {
+                s_recentSimMsgs.erase(s_recentSimMsgs.begin());
+            }
+
+            if (!s_simWin)
+            {
+                using namespace winrt::Microsoft::UI::Xaml;
+                using namespace winrt::Microsoft::UI::Xaml::Controls;
+                using namespace winrt::Microsoft::UI::Xaml::Media;
+                using namespace winrt::Microsoft::UI::Windowing;
+
+                s_simWin = Window();
+                if (auto appWin = s_simWin.AppWindow())
+                {
+                    if (auto presenter = appWin.Presenter().try_as<OverlappedPresenter>())
+                    {
+                        presenter.IsAlwaysOnTop(true);
+                        presenter.IsResizable(false);
+                        presenter.IsMaximizable(false);
+                        presenter.IsMinimizable(false);
+                        presenter.SetBorderAndTitleBar(false, false);
+                    }
+                    appWin.IsShownInSwitchers(false);
+                }
+
+                HWND simHwnd = nullptr;
+                if (auto winNative = s_simWin.try_as<IWindowNative>())
+                {
+                    winNative->get_WindowHandle(&simHwnd);
+                }
+                if (simHwnd)
+                {
+                    LONG_PTR exStyle = GetWindowLongPtrW(simHwnd, GWL_EXSTYLE);
+                    SetWindowLongPtrW(simHwnd, GWL_EXSTYLE, exStyle | WS_EX_TOOLWINDOW | WS_EX_NOACTIVATE | WS_EX_TOPMOST);
+                    DWORD cornerPref = 2; // DWMWCP_ROUND
+                    DwmSetWindowAttribute(simHwnd, 33 /* DWMWA_WINDOW_CORNER_PREFERENCE */, &cornerPref, sizeof(cornerPref));
+                }
+
+                Border border;
+                border.Padding(Thickness{ 14, 10, 14, 10 });
+                border.CornerRadius(CornerRadius{ 0, 0, 0, 0 });
+                border.BorderThickness(Thickness{ 0, 0, 0, 0 });
+
+                StackPanel panel;
+                panel.Spacing(3);
+
+                TextBlock title;
+                std::wstring titleStr = LocalizationManager::GetInstance().Get(L"Sim_MessageTitle");
+                title.Text(titleStr.empty() ? L"Simulation Mode" : titleStr);
+                title.FontSize(12);
+                title.FontWeight(winrt::Windows::UI::Text::FontWeight{ 600 });
+                panel.Children().Append(title);
+
+                s_simText = TextBlock();
+                s_simText.FontSize(12);
+                s_simText.TextWrapping(TextWrapping::NoWrap);
+                panel.Children().Append(s_simText);
+
+                border.Child(panel);
+                s_simWin.Content(border);
+
+                auto dq = winrt::Microsoft::UI::Dispatching::DispatcherQueue::GetForCurrentThread();
+                if (dq)
+                {
+                    s_simTimer = dq.CreateTimer();
+                    s_simTimer.Interval(std::chrono::seconds(3));
+                    s_simTimer.IsRepeating(false);
+                    s_simTimer.Tick([](auto const&, auto const&)
+                    {
+                        if (s_simWin)
+                        {
+                            if (auto appWin = s_simWin.AppWindow())
+                            {
+                                appWin.Hide();
+                            }
+                        }
+                        s_recentSimMsgs.clear();
+                    });
+                }
+            }
+
+            std::wstring combined;
+            for (size_t i = 0; i < s_recentSimMsgs.size(); ++i)
+            {
+                if (i > 0) combined += L"\n";
+                combined += s_recentSimMsgs[i];
+            }
+            if (s_simText)
+            {
+                s_simText.Text(combined);
+            }
+
+            // Update theme colors dynamically
+            bool isDark = !ThemeHelper::IsWindowsAppLightTheme();
+            if (auto border = s_simWin.Content().try_as<winrt::Microsoft::UI::Xaml::Controls::Border>())
+            {
+                border.RequestedTheme(isDark ? winrt::Microsoft::UI::Xaml::ElementTheme::Dark : winrt::Microsoft::UI::Xaml::ElementTheme::Light);
+                border.Background(winrt::Microsoft::UI::Xaml::Media::SolidColorBrush(
+                    isDark ? winrt::Windows::UI::Color{ 240, 32, 32, 32 } : winrt::Windows::UI::Color{ 245, 249, 249, 249 }));
+            }
+
+            if (auto appWin = s_simWin.AppWindow())
+            {
+                double dpiScale = 1.0;
+                HWND simHwnd = nullptr;
+                if (auto winNative = s_simWin.try_as<IWindowNative>())
+                {
+                    winNative->get_WindowHandle(&simHwnd);
+                }
+                if (simHwnd)
+                {
+                    UINT dpi = GetDpiForWindow(simHwnd);
+                    if (dpi > 0) dpiScale = static_cast<double>(dpi) / 96.0;
+                }
+
+                int w = static_cast<int>(std::ceil(360.0 * dpiScale));
+                int h = static_cast<int>(std::ceil((48.0 + static_cast<double>(s_recentSimMsgs.size()) * 18.0) * dpiScale));
+                if (auto border = s_simWin.Content().try_as<winrt::Microsoft::UI::Xaml::Controls::Border>())
+                {
+                    border.Measure(winrt::Windows::Foundation::Size{ 1200.0f, 600.0f });
+                    auto desired = border.DesiredSize();
+                    w = (std::max)(w, static_cast<int>(std::ceil((desired.Width + 4.0f) * dpiScale)));
+                    h = static_cast<int>(std::ceil((desired.Height + 2.0f) * dpiScale));
+                }
+
+                RECT wa = {};
+                SystemParametersInfoW(SPI_GETWORKAREA, 0, &wa, 0);
+                int margin = static_cast<int>(std::ceil(16.0 * dpiScale));
+                int x = wa.right - w - margin;
+                int y = wa.top + margin;
+                appWin.MoveAndResize(winrt::Windows::Graphics::RectInt32{ x, y, w, h });
+                appWin.Show(false);
+            }
+
+            if (s_simTimer)
+            {
+                s_simTimer.Stop();
+                s_simTimer.Start();
+            }
+        }
+        return 0;
+    }
+
     case WM_APP_TRAY_WHEEL:
     {
         if (g_MonitorManager.IsRemoteSession())
