@@ -284,7 +284,7 @@ std::vector<LocalizationManager::LanguageItem> LocalizationManager::GetAvailable
 }
 
 void LocalizationManager::LoadBuiltInDefaults() {
-    m_fallbackStrings = {
+    static constexpr std::pair<const wchar_t*, const wchar_t*> kDefaults[] = {
         { L"AppTitle", L"ClickBrightness" },
         { L"Nav_General", L"General" },
         { L"Nav_Monitors", L"Monitors" },
@@ -676,4 +676,9 @@ void LocalizationManager::LoadBuiltInDefaults() {
         { L"Opt_OsdShowAnim", L"Show OSD Animation" },
         { L"Desc_OsdShowAnim", L"Animate the on-screen display when showing and hiding" }
     };
+    m_fallbackStrings.clear();
+    m_fallbackStrings.reserve(std::size(kDefaults));
+    for (const auto& [key, val] : kDefaults) {
+        m_fallbackStrings.emplace(key, val);
+    }
 }

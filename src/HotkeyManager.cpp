@@ -102,7 +102,7 @@ std::wstring HotkeyManager::GetKeyDisplayName(UINT vkCode) {
     // Function keys F1 - F24
     if (vkCode >= VK_F1 && vkCode <= VK_F24) {
         wchar_t buf[16];
-        swprintf_s(buf, L"F%d", 1 + (vkCode - VK_F1));
+        swprintf_s(buf, L"F%u", 1u + (vkCode - VK_F1));
         return buf;
     }
 

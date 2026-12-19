@@ -372,7 +372,7 @@ namespace winrt::ClickBrightness::implementation
                 }
 
                 // Set size and center on screen
-                UINT dpi = GetCurrentDpi();
+                dpi = GetCurrentDpi();
 
                 auto displayArea = Microsoft::UI::Windowing::DisplayArea::GetFromWindowId(
                     windowId, Microsoft::UI::Windowing::DisplayAreaFallback::Nearest);
@@ -4784,6 +4784,7 @@ namespace winrt::ClickBrightness::implementation
 
     void SettingsWindow::StopCapture(bool saveKey)
     {
+        UNREFERENCED_PARAMETER(saveKey);
         if (s_hKeyboardHook)
         {
             UnhookWindowsHookEx(s_hKeyboardHook);

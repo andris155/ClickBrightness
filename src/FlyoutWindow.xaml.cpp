@@ -1022,7 +1022,6 @@ namespace winrt::ClickBrightness::implementation
             }
             for (const auto& entry : m_syncEntries)
             {
-                const auto* sCfg = g_Settings.FindMonitorConfig(entry.monitorId);
                 int effB = entry.isSeparate
                     ? (std::clamp)(g_MonitorManager.GetCachedMonitorBrightnessById(entry.monitorId), 0, 100)
                     : g_MonitorManager.GetEffectiveSyncedBrightness(entry.monitorId, m_syncBaseBrightness);

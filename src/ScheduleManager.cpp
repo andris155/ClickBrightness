@@ -63,7 +63,7 @@ static bool s_initialMonitorsEvaluated = false;
 static PVOID s_epmHandle = nullptr;
 static std::atomic<int> s_effectivePowerMode{ -1 };
 
-static VOID WINAPI EffectivePowerModeCallback(EFFECTIVE_POWER_MODE mode, VOID*) {
+static _Function_class_(EFFECTIVE_POWER_MODE_CALLBACK) VOID WINAPI EffectivePowerModeCallback(EFFECTIVE_POWER_MODE mode, VOID*) {
     s_effectivePowerMode.store(static_cast<int>(mode));
     if (s_hWnd) {
         PostMessageW(s_hWnd, WM_APP_EFFECTIVE_POWER_MODE, static_cast<WPARAM>(mode), 0);
@@ -181,12 +181,15 @@ void Init(HWND hWnd) {
         }
     }
     if (!s_epmHandle) {
-        PowerRegisterForEffectivePowerModeNotifications(
+        HRESULT hr = PowerRegisterForEffectivePowerModeNotifications(
             EFFECTIVE_POWER_MODE_V2,
             EffectivePowerModeCallback,
             nullptr,
             &s_epmHandle
         );
+        if (FAILED(hr)) {
+            s_epmHandle = nullptr;
+        }
     }
     Refresh();
     CheckPowerRules(false, true);

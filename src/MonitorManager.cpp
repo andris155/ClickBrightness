@@ -191,7 +191,7 @@ static bool ConnectWmiServices(Microsoft::WRL::ComPtr<IWbemServices>& pSvc) {
         return false;
     }
 
-    CoSetProxyBlanket(
+    hr = CoSetProxyBlanket(
         pSvc.Get(),
         RPC_C_AUTHN_WINNT,
         RPC_C_AUTHZ_NONE,
@@ -201,6 +201,10 @@ static bool ConnectWmiServices(Microsoft::WRL::ComPtr<IWbemServices>& pSvc) {
         NULL,
         EOAC_NONE
     );
+    if (FAILED(hr)) {
+        pSvc.Reset();
+        return false;
+    }
     return true;
 }
 
