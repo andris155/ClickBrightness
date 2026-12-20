@@ -346,6 +346,16 @@ static bool IsDevicePrimary(const std::wstring& deviceName) {
     return false;
 }
 
+static bool IsWmiInstanceMatchingDeviceId(const std::wstring& instName, const std::wstring& deviceInstanceId) {
+    if (deviceInstanceId.empty() || instName.size() < deviceInstanceId.size()) {
+        return false;
+    }
+    if (_wcsnicmp(instName.c_str(), deviceInstanceId.c_str(), deviceInstanceId.size()) != 0) {
+        return false;
+    }
+    return instName.size() == deviceInstanceId.size() || instName[deviceInstanceId.size()] == L'_';
+}
+
 static void EnumInternalMonitorsWmi(
     std::vector<PhysicalMonitorInfo>& monitors,
     const DisplayConfigSummary& dispCfg,
@@ -389,8 +399,7 @@ static void EnumInternalMonitorsWmi(
 
                 bool matchedTarget = false;
                 for (const auto& t : dispCfg.targets) {
-                    if (instName.size() >= t.deviceInstanceId.size() &&
-                        _wcsnicmp(instName.c_str(), t.deviceInstanceId.c_str(), t.deviceInstanceId.size()) == 0) {
+                    if (IsWmiInstanceMatchingDeviceId(instName, t.deviceInstanceId)) {
                         matchedDevName = t.deviceName;
                         if (!t.friendlyName.empty()) matchedFriendly = t.friendlyName;
                         matchedPrimary = IsDevicePrimary(t.deviceName);
@@ -406,9 +415,7 @@ static void EnumInternalMonitorsWmi(
                 // EnumDisplayDevicesW so excludedWmiDevices still blocks duplicate DDC/CI probing.
                 if (!matchedTarget) {
                     for (const auto& dev : activeDevices) {
-                        if (!dev.deviceInstanceId.empty() &&
-                            instName.size() >= dev.deviceInstanceId.size() &&
-                            _wcsnicmp(instName.c_str(), dev.deviceInstanceId.c_str(), dev.deviceInstanceId.size()) == 0) {
+                        if (IsWmiInstanceMatchingDeviceId(instName, dev.deviceInstanceId)) {
                             matchedDevName = !dev.adapterName.empty() ? dev.adapterName : dev.deviceName;
                             matchedPrimary = IsDevicePrimary(matchedDevName);
                             break;
@@ -1240,9 +1247,7 @@ int MonitorManager::GetCurrentBrightness() {
         for (const auto& mon : m_monitors) {
             if (mon.ddcBlocked) continue;
             ReadCandidate cand{ mon.id, mon.hPhysical, mon.isInternal, mon.useLowLevelVcp10, mon.wmiInstanceName, mon.minBrightness, mon.maxBrightness };
-            if (fallbackCandidates.empty()) {
-                fallbackCandidates.push_back(cand);
-            }
+            fallbackCandidates.push_back(cand);
             if (g_Settings.IsMonitorSelected(mon.id)) {
                 if (mon.isPrimary) {
                     primarySelected.push_back(cand);
@@ -1291,17 +1296,19 @@ int MonitorManager::GetCurrentBrightness() {
     };
 
     int result = cached;
+    std::set<std::wstring> triedIds;
     for (const auto& cand : primarySelected) {
-        if (tryReadCandidate(cand, result)) return result;
+        if (triedIds.insert(cand.id).second && tryReadCandidate(cand, result)) return result;
     }
     for (const auto& cand : otherSelected) {
-        if (tryReadCandidate(cand, result)) return result;
+        if (triedIds.insert(cand.id).second && tryReadCandidate(cand, result)) return result;
     }
     for (const auto& cand : fallbackCandidates) {
-        if (tryReadCandidate(cand, result)) return result;
+        if (triedIds.insert(cand.id).second && tryReadCandidate(cand, result)) return result;
+    }
+    if (!triedIds.empty()) {
         std::lock_guard<std::mutex> lock(m_mutex);
         m_driverAvailable = false;
-        break;
     }
 
     std::lock_guard<std::mutex> lock(m_mutex);
@@ -1749,28 +1756,41 @@ bool MonitorManager::SetMonitorBrightnessTarget(const std::wstring& targetMonito
     Microsoft::WRL::ComPtr<IWbemServices> pWmiSync;
 
     bool allSuccess = true;
+    bool anySuccess = false;
     std::lock_guard<std::mutex> ioLock(m_ioMutex);
     for (const auto& tgt : syncTargets) {
         if (isSim) {
             NotifySimulatedWrite(tgt.friendlyName.empty() ? tgt.id : tgt.friendlyName, tgt.isInternal, tgt.targetVal);
+            anySuccess = true;
         } else if (tgt.isInternal) {
             m_lastAppInternalWriteTick = GetTickCount64();
             m_lastAppInternalWriteVal = (int)tgt.targetVal;
             if (!ConnectWmiServices(pWmiSync) || !SetInternalBrightnessWmi(pWmiSync.Get(), tgt.wmiInstanceName, tgt.targetVal)) {
                 allSuccess = false;
             } else {
+                anySuccess = true;
                 SyncActivePowerSchemeBrightness(tgt.targetVal);
             }
         } else {
             if (!SetMonitorBrightnessWithRetry(tgt.hPhysical, tgt.targetVal, tgt.useLowLevelVcp10)) {
                 allSuccess = false;
+            } else {
+                anySuccess = true;
             }
         }
     }
 
-    if (!allSuccess) {
-        std::lock_guard<std::mutex> lock(m_mutex);
-        m_driverAvailable = false;
+    if (!syncTargets.empty()) {
+        if (anySuccess) {
+            m_consecutiveFailures = 0;
+        } else {
+            int fails = ++m_consecutiveFailures;
+            // Match WorkerLoop: require 3 consecutive operations where all targets fail before declaring driver unavailable
+            if (fails >= 3) {
+                std::lock_guard<std::mutex> lock(m_mutex);
+                m_driverAvailable = false;
+            }
+        }
     }
 
     return allSuccess;
