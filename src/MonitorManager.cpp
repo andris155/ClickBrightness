@@ -2462,6 +2462,7 @@ void MonitorManager::WorkerLoop() {
                     std::unique_lock<std::mutex> ioLock(m_ioMutex);
                     handleValid = isTargetStillValid();
                     if (!handleValid) {
+                        coalescedAbort = true;
                         break;
                     }
 
@@ -2537,6 +2538,7 @@ void MonitorManager::WorkerLoop() {
                     }
 
                     if (!handleValid) {
+                        coalescedAbort = true;
                         break;
                     }
 
