@@ -90,6 +90,7 @@ public:
     void OnDisplayPowerOn();
     bool IsDisplayPoweredOn() const { return m_displayPoweredOn.load(); }
     bool HasUnresponsiveMonitor() const { return m_hasUnresponsiveMonitor.load(); }
+    bool IsDdcSafeModeActive() const { return m_skipDdcSafeMode.load(); }
     void ResetDdcSafeMode() { m_skipDdcSafeMode = false; }
 
     void SetSessionLocked(bool locked);

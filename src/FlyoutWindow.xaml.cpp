@@ -19,6 +19,7 @@
 #include <winrt/Microsoft.UI.Xaml.Media.h>
 #include <winrt/Microsoft.UI.Xaml.Shapes.h>
 #include <winrt/Microsoft.UI.Xaml.Input.h>
+#include <winrt/Microsoft.UI.Xaml.Automation.h>
 #include <winrt/Microsoft.UI.Input.h>
 #include <winrt/Windows.System.h>
 #include <dwmapi.h>
@@ -709,6 +710,7 @@ namespace winrt::ClickBrightness::implementation
                 sl.IsThumbToolTipEnabled(true);
                 sl.VerticalAlignment(winrt::Microsoft::UI::Xaml::VerticalAlignment::Top);
                 sl.Value(effB);
+                winrt::Microsoft::UI::Xaml::Automation::AutomationProperties::SetName(sl, monName);
 
                 std::wstring monIdCopy = mon.id;
                 auto isDraggingSep = std::make_shared<bool>(false);
@@ -1043,6 +1045,16 @@ namespace winrt::ClickBrightness::implementation
         auto singleVis = singleTargetEnabled ? winrt::Microsoft::UI::Xaml::Visibility::Visible : winrt::Microsoft::UI::Xaml::Visibility::Collapsed;
         BrightnessSlider().IsEnabled(singleTargetEnabled);
         BrightnessSlider().Visibility(singleVis);
+        {
+            std::wstring sliderName = (cfg && !cfg->customName.empty())
+                ? cfg->customName
+                : (!m_syncEntries.empty() ? g_Loc.Get(L"MainDisplay", L"Main") : g_Loc.Get(L"Flyout_Brightness", L"Brightness"));
+            if (sliderName.find(L"%d") != std::wstring::npos)
+            {
+                sliderName = L"Brightness";
+            }
+            winrt::Microsoft::UI::Xaml::Automation::AutomationProperties::SetName(BrightnessSlider(), sliderName);
+        }
         SetPanelButtonsEnabled(ButtonStack(), singleTargetEnabled);
         ButtonStack().Visibility(singleVis);
         if (!m_syncEntries.empty())

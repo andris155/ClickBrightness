@@ -1013,6 +1013,7 @@ static BOOL CALLBACK MonitorEnumCallback(HMONITOR hMonitor, HDC hdcMonitor, LPRE
                 bool isDdcBlocked = (!modelId.empty() && g_Settings.IsDdcModelBlocked(modelId)) ||
                                     (cfg && cfg->blockDdcCi);
                 bool forceVcp10 = (cfg && cfg->forceLowLevelVcp10);
+                bool preferDdcOverHdr = (cfg && cfg->preferDdcOverHdr);
                 bool useLowLevel = forceVcp10;
 
                 if ((targetIsVirtualOrMiracast || targetIsInternal) && !targetIsHdr) {
@@ -1027,8 +1028,13 @@ static BOOL CALLBACK MonitorEnumCallback(HMONITOR hMonitor, HDC hdcMonitor, LPRE
                 if (isDdcBlocked) {
                     // Never probe blocked displays so unresponsive I2C/AUX links cannot stall the system
                     readOk = true;
-                } else if (targetIsHdr && GetHdrSdrWhiteLevelPercent(targetAdapterId, targetId, curB)) {
-                    // HDR SDR white level control (matches Monitorian scan order: HDR -> WMI -> DDC/CI)
+                } else if (targetIsHdr && !preferDdcOverHdr) {
+                    // HDR SDR white level control (matches Monitorian scan order: HDR -> WMI -> DDC/CI).
+                    // Do not fall back to DDC/CI on active HDR displays if SDR white level query fails,
+                    // as raw DDC/CI brightness writes can misbehave or black out some HDR/OLED panels.
+                    if (!GetHdrSdrWhiteLevelPercent(targetAdapterId, targetId, curB)) {
+                        continue;
+                    }
                     hdrActive = true;
                     readOk = true;
                 } else if (targetIsVirtualOrMiracast || targetIsInternal) {
@@ -1040,6 +1046,15 @@ static BOOL CALLBACK MonitorEnumCallback(HMONITOR hMonitor, HDC hdcMonitor, LPRE
                     if (!readOk) {
                         readOk = GetMonitorBrightnessWithRetry(phys[i].hPhysicalMonitor, &minB, &curB, &maxB, true);
                         if (readOk) useLowLevel = true;
+                    }
+                }
+                if (!readOk && targetIsHdr && preferDdcOverHdr) {
+                    // DDC/CI can transiently fail during HDR mode transitions; fall back to SDR white level
+                    // so the monitor stays visible as Main and retry DDC/CI via unresponsive backoff.
+                    if (GetHdrSdrWhiteLevelPercent(targetAdapterId, targetId, curB)) {
+                        hdrActive = true;
+                        readOk = true;
+                        ctx->unresponsiveCount++;
                     }
                 }
 
@@ -1328,7 +1343,7 @@ void MonitorManager::EnumMonitorsInternal() {
                     mainConnected = true;
                 }
             }
-            if (!mainConnected) {
+            if (!mainConnected && (g_Settings.mainMonitorId.empty() || !hasUnresponsive)) {
                 for (const auto& mon : m_monitors) {
                     if (mon.isPrimary && !mon.ddcBlocked) {
                         g_Settings.mainMonitorId = mon.id;
@@ -1384,7 +1399,6 @@ void MonitorManager::EnumMonitorsInternal() {
                     PostMessageW(hMain, WM_APP_BRIGHTNESS_UPDATED, m_cachedBrightness, 0);
                 }
             }
-            m_consecutiveFailures = 0;
         } else {
             m_driverAvailable = false;
         }

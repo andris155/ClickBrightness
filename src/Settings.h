@@ -28,6 +28,7 @@ struct MonitorControlConfig {
     bool syncOverscrollMin = true;     // Allow overscrolling when a synced display is already at its minimum limit
     bool forceLowLevelVcp10 = false;   // Force low-level VCP 0x10 instead of high-level Dxva2 brightness APIs
     bool blockDdcCi = false;           // Skip all DDC/CI probing and commands for this display model
+    bool preferDdcOverHdr = false;     // Use DDC/CI brightness instead of Windows HDR SDR white level
 
     // Shortcuts (without timings)
     bool hotkeyAdjustEnabled = false;

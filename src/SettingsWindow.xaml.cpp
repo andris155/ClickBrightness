@@ -1023,6 +1023,7 @@ namespace winrt::ClickBrightness::implementation
                 { g_Loc.Get(L"Opt_MonitorMaxBrightness", L"Maximum Brightness (%)").c_str(), catMon, L"maximum max brightness range clamp limit", L"Monitors_Brightness", MonitorMaxBrightnessSlider() },
                 { g_Loc.Get(L"Opt_MonitorForceVcp10", L"Force Low-Level DDC/CI (VCP 0x10)").c_str(), catMon, L"vcp 0x10 low level ddcci force compatibility", L"Monitors_Brightness", MonitorForceVcp10Toggle() },
                 { g_Loc.Get(L"Opt_MonitorBlockDdcCi", L"Block DDC/CI Communication").c_str(), catMon, L"block disable ddcci i2c probe stall freeze adapter cable", L"Monitors_Brightness", MonitorBlockDdcCiToggle() },
+                { g_Loc.Get(L"Opt_MonitorPreferDdcOverHdr", L"Prefer DDC/CI in HDR Mode").c_str(), catMon, L"hdr sdr white level ddcci brightness oled prefer", L"Monitors_Brightness", MonitorPreferDdcOverHdrToggle() },
                 { g_Loc.Get(L"Opt_MonitorOffset", L"Brightness Offset (%)").c_str(), catMon, L"offset relative sync main display", L"Monitors_Brightness", MonitorOffsetSlider() },
 
                 // Shortcuts (under Monitors)
@@ -1956,6 +1957,18 @@ namespace winrt::ClickBrightness::implementation
             bool on = MonitorBlockDdcCiToggle().IsOn();
             g_Settings.GetOrCreateMonitorConfig(m_selectedConfigMonitorId).blockDdcCi = on;
             MonitorBlockDdcCiStatusText().Text(on ? g_Loc.Get(L"Common_On", L"On") : g_Loc.Get(L"Common_Off", L"Off"));
+            ApplyAndSave();
+            g_MonitorManager.Reinitialize();
+            g_FlyoutWindow.RefreshOnDisplayChange();
+        });
+
+        // Per-Monitor Prefer DDC/CI in HDR Mode
+        MonitorPreferDdcOverHdrToggle().Toggled([this](auto&&, auto&&)
+        {
+            if (m_isUpdatingUI || m_selectedConfigMonitorId.empty()) return;
+            bool on = MonitorPreferDdcOverHdrToggle().IsOn();
+            g_Settings.GetOrCreateMonitorConfig(m_selectedConfigMonitorId).preferDdcOverHdr = on;
+            MonitorPreferDdcOverHdrStatusText().Text(on ? g_Loc.Get(L"Common_On", L"On") : g_Loc.Get(L"Common_Off", L"Off"));
             ApplyAndSave();
             g_MonitorManager.Reinitialize();
             g_FlyoutWindow.RefreshOnDisplayChange();
@@ -5229,6 +5242,7 @@ namespace winrt::ClickBrightness::implementation
     void SettingsWindow::PopulateMonitorsInfo()
     {
         bool isRemote = g_MonitorManager.IsRemoteSession();
+        bool isSafeMode = g_MonitorManager.IsDdcSafeModeActive();
         bool driverOk = g_MonitorManager.IsDriverAvailable();
         if (isRemote)
         {
@@ -5237,6 +5251,14 @@ namespace winrt::ClickBrightness::implementation
             HardwareStatusInfoBar().Title(g_Loc.Get(L"Status_Rdp_Title", L"Brightness Control Disabled"));
             HardwareStatusInfoBar().Message(g_Loc.Get(L"Status_Rdp_Msg", L"Brightness control is disabled while connected via Remote Desktop (RDP)."));
             MonitorsSummaryText().Text(g_Loc.Get(L"Status_Summary_Rdp", L"Brightness control disabled during Remote Desktop session."));
+        }
+        else if (isSafeMode)
+        {
+            HardwareStatusInfoBar().IsOpen(true);
+            HardwareStatusInfoBar().Severity(winrt::Microsoft::UI::Xaml::Controls::InfoBarSeverity::Warning);
+            HardwareStatusInfoBar().Title(g_Loc.Get(L"Status_SafeMode_Title", L"DDC/CI Safe Mode Active"));
+            HardwareStatusInfoBar().Message(g_Loc.Get(L"Status_SafeMode_Msg", L"External monitor probing was paused after an unexpected exit during detection. Click Re-detect to retry."));
+            MonitorsSummaryText().Text(g_Loc.Get(L"Status_Summary_SafeMode", L"DDC/CI probing paused (safe mode). Click Re-detect to re-enable."));
         }
         else if (driverOk)
         {
@@ -5316,7 +5338,7 @@ namespace winrt::ClickBrightness::implementation
                 break;
             }
         }
-        if (!mainFound)
+        if (!mainFound && !g_MonitorManager.HasUnresponsiveMonitor())
         {
             g_Settings.mainMonitorId = monitors[0].id;
         }
@@ -5680,6 +5702,8 @@ namespace winrt::ClickBrightness::implementation
         MonitorForceVcp10StatusText().Text(cfg->forceLowLevelVcp10 ? g_Loc.Get(L"Common_On", L"On") : g_Loc.Get(L"Common_Off", L"Off"));
         MonitorBlockDdcCiToggle().IsOn(cfg->blockDdcCi);
         MonitorBlockDdcCiStatusText().Text(cfg->blockDdcCi ? g_Loc.Get(L"Common_On", L"On") : g_Loc.Get(L"Common_Off", L"Off"));
+        MonitorPreferDdcOverHdrToggle().IsOn(cfg->preferDdcOverHdr);
+        MonitorPreferDdcOverHdrStatusText().Text(cfg->preferDdcOverHdr ? g_Loc.Get(L"Common_On", L"On") : g_Loc.Get(L"Common_Off", L"Off"));
         MonitorOffsetSlider().Value(cfg->offset);
         MonitorOffsetNumberBox().Value(cfg->offset);
         ApplyMonitorOffsetButton().IsEnabled(false);
@@ -6039,6 +6063,8 @@ namespace winrt::ClickBrightness::implementation
         MonitorForceVcp10DescText().Text(g_Loc.Get(L"Desc_MonitorForceVcp10", L"Use direct VCP 0x10 commands instead of standard Windows DDC/CI brightness APIs for this display"));
         MonitorBlockDdcCiTitleText().Text(g_Loc.Get(L"Opt_MonitorBlockDdcCi", L"Block DDC/CI Communication"));
         MonitorBlockDdcCiDescText().Text(g_Loc.Get(L"Desc_MonitorBlockDdcCi", L"Skip all DDC/CI probing and commands for this display model to avoid stalls from unresponsive cables or adapters"));
+        MonitorPreferDdcOverHdrTitleText().Text(g_Loc.Get(L"Opt_MonitorPreferDdcOverHdr", L"Prefer DDC/CI in HDR Mode"));
+        MonitorPreferDdcOverHdrDescText().Text(g_Loc.Get(L"Desc_MonitorPreferDdcOverHdr", L"Use hardware DDC/CI brightness instead of Windows HDR SDR white level for this display"));
         MonitorOffsetTitleText().Text(g_Loc.Get(L"Opt_MonitorOffset", L"Brightness Offset (%)"));
         MonitorOffsetDescText().Text(g_Loc.Get(L"Desc_MonitorOffset", L"Relative brightness offset applied compared to the Main Display"));
         SyncOverscrollMaxTitleText().Text(g_Loc.Get(L"Opt_SyncOverscrollMax", L"Overscroll at maximum limit"));

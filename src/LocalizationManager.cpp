@@ -318,6 +318,8 @@ void LocalizationManager::LoadBuiltInDefaults() {
         { L"Desc_MonitorForceVcp10", L"Use direct VCP 0x10 commands instead of standard Windows DDC/CI brightness APIs for this display" },
         { L"Opt_MonitorBlockDdcCi", L"Block DDC/CI Communication" },
         { L"Desc_MonitorBlockDdcCi", L"Skip all DDC/CI probing and commands for this display model to avoid stalls from unresponsive cables or adapters" },
+        { L"Opt_MonitorPreferDdcOverHdr", L"Prefer DDC/CI in HDR Mode" },
+        { L"Desc_MonitorPreferDdcOverHdr", L"Use hardware DDC/CI brightness instead of Windows HDR SDR white level for this display" },
         { L"Opt_MonitorOffset", L"Brightness Offset (%)" },
         { L"Desc_MonitorOffset", L"Relative brightness offset applied compared to the Main Display" },
         { L"Opt_SyncOverscrollMax", L"Overscroll at maximum limit" },
