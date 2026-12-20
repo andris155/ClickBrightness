@@ -392,6 +392,8 @@
   "Schedule_SunPreview": "Napkelte: %02d:%02d  |  Napnyugta: %02d:%02d",
   "Schedule_SunPreviewEffective": "Napkelte: %02d:%02d  |  Napnyugta: %02d:%02d  (Effektív: %02d:%02d  |  %02d:%02d)",
   "Schedule_SunUnavailable": "Nem számíthatók ki a napadatok ezekhez a koordinátákhoz.",
+  "Schedule_PolarDay": "Sarki nappal (mindig nappali, nincs napnyugta)",
+  "Schedule_PolarNight": "Sarki éjszaka (mindig éjszakai, nincs napkelte)",
   "Opt_ScheduleEnergySaver": "Fényerő módosítása energiatakarékos módban",
   "Desc_ScheduleEnergySaver": "Automatikus váltás a célfényerőre, amikor a Windows Energiatakarékos mód aktív",
   "Opt_ScheduleEnergySaverShowOsd": "OSD megjelenítése energiatakarékos váltáskor",

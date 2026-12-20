@@ -7181,6 +7181,14 @@ namespace winrt::ClickBrightness::implementation
             }
             ScheduleSunTimesText().Text(sunBuf);
         }
+        else if (info.isPolarDay)
+        {
+            ScheduleSunTimesText().Text(g_Loc.Get(L"Schedule_PolarDay", L"Polar day (always daytime, no sunset)"));
+        }
+        else if (info.isPolarNight)
+        {
+            ScheduleSunTimesText().Text(g_Loc.Get(L"Schedule_PolarNight", L"Polar night (always nighttime, no sunrise)"));
+        }
         else
         {
             ScheduleSunTimesText().Text(g_Loc.Get(L"Schedule_SunUnavailable", L"Unable to calculate solar times for these coordinates."));
@@ -7264,8 +7272,9 @@ namespace winrt::ClickBrightness::implementation
             }
             else
             {
-                int fallbackB = nightB;
-                pts.push_back({ 0, 0, fallbackB, g_Loc.Get(L"Opt_ScheduleMode", L"Automatic Schedule"), 0, -1 });
+                int fallbackB = info.isPolarDay ? dayB : nightB;
+                int fallbackState = info.isPolarDay ? 1 : 0;
+                pts.push_back({ 0, 0, fallbackB, g_Loc.Get(L"Opt_ScheduleMode", L"Automatic Schedule"), fallbackState, -1 });
             }
         }
 

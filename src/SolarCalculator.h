@@ -55,13 +55,10 @@ inline SolarTimes Calculate(double lat, double lon, const SYSTEMTIME& stLocal) {
         L = std::fmod(L, 360.0);
         if (L < 0) L += 360.0;
 
-        double RA = std::atan(0.91764 * std::tan(L * deg2rad)) * rad2deg;
+        double RA = std::atan2(0.91764 * std::sin(L * deg2rad), std::cos(L * deg2rad)) * rad2deg;
         RA = std::fmod(RA, 360.0);
         if (RA < 0) RA += 360.0;
-
-        double lQuadrant = std::floor(L / 90.0) * 90.0;
-        double raQuadrant = std::floor(RA / 90.0) * 90.0;
-        RA = (RA + (lQuadrant - raQuadrant)) / 15.0;
+        RA /= 15.0;
 
         double sinDec = 0.39782 * std::sin(L * deg2rad);
         double cosDec = std::cos(std::asin(sinDec));

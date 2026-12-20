@@ -654,6 +654,8 @@ void LocalizationManager::LoadBuiltInDefaults() {
         { L"Schedule_SunPreview", L"Sunrise: %02d:%02d  |  Sunset: %02d:%02d" },
         { L"Schedule_SunPreviewEffective", L"Sunrise: %02d:%02d  |  Sunset: %02d:%02d  (Effective: %02d:%02d  |  %02d:%02d)" },
         { L"Schedule_SunUnavailable", L"Unable to calculate solar times for these coordinates." },
+        { L"Schedule_PolarDay", L"Polar day (always daytime, no sunset)" },
+        { L"Schedule_PolarNight", L"Polar night (always nighttime, no sunrise)" },
         { L"Opt_ScheduleEnergySaver", L"Change brightness on energy saver" },
         { L"Desc_ScheduleEnergySaver", L"Automatically switch to a target brightness when Windows Energy Saver is active" },
         { L"Opt_ScheduleEnergySaverShowOsd", L"Show OSD On Energy Saver Switch" },

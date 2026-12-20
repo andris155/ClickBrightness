@@ -19,6 +19,8 @@ void OnAcDcBroadcast(bool onBattery, bool allowOsd = true, bool applyNow = true)
 
 struct TodaySunInfo {
     bool valid = false;
+    bool isPolarDay = false;
+    bool isPolarNight = false;
     int riseHour = 0;
     int riseMin = 0;
     int setHour = 0;
