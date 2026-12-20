@@ -123,7 +123,6 @@ int WINAPI wWinMain(_In_ HINSTANCE hInstance, _In_opt_ HINSTANCE hPrevInstance, 
         {
             g_Settings.Load();
             MonitorManager monMgr;
-            monMgr.Initialize();
             monMgr.Reinitialize();
             PrintToConsole(GetMonitorsText(monMgr));
             monMgr.Cleanup();
@@ -192,7 +191,6 @@ int WINAPI wWinMain(_In_ HINSTANCE hInstance, _In_opt_ HINSTANCE hPrevInstance, 
     {
         g_Settings.Load();
         MonitorManager monMgr;
-        monMgr.Initialize();
         monMgr.Reinitialize();
         std::wstring targetId;
         int b = (!cmd.monitorSelector.empty() && ResolveCliMonitorTarget(monMgr, cmd.monitorSelector, targetId))
@@ -208,12 +206,16 @@ int WINAPI wWinMain(_In_ HINSTANCE hInstance, _In_opt_ HINSTANCE hPrevInstance, 
     {
         g_Settings.Load();
         MonitorManager monMgr;
-        monMgr.Initialize();
         monMgr.Reinitialize();
         PrintToConsole(GetMonitorsText(monMgr));
         monMgr.Cleanup();
         if (hMutex) { ReleaseMutex(hMutex); CloseHandle(hMutex); }
         return 0;
+    }
+
+    if (cmd.action == CliAction::SimHdr || cmd.action == CliAction::SimSdr)
+    {
+        g_Settings.Load();
     }
 
     if (cmd.action == CliAction::Exit || cmd.action == CliAction::SimAc || cmd.action == CliAction::SimDc ||

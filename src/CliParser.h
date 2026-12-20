@@ -139,6 +139,7 @@ inline bool ResolveCliMonitorTarget(MonitorManager& monMgr, const std::wstring& 
         if (idx >= 1 && idx <= static_cast<int>(monitors.size()))
         {
             const auto& mon = monitors[idx - 1];
+            std::lock_guard<std::recursive_mutex> cfgLock(AppSettings::GetMutex());
             const auto* cfg = g_Settings.FindMonitorConfig(mon.id);
             bool isMain = (!g_Settings.mainMonitorId.empty() && _wcsicmp(mon.id.c_str(), g_Settings.mainMonitorId.c_str()) == 0);
             if (isMain || !cfg || cfg->controlMode == 0)
@@ -152,6 +153,8 @@ inline bool ResolveCliMonitorTarget(MonitorManager& monMgr, const std::wstring& 
             return true;
         }
     }
+
+    std::lock_guard<std::recursive_mutex> cfgLock(AppSettings::GetMutex());
 
     // 2. Exact monitor ID match
     for (const auto& mon : monitors)
@@ -201,6 +204,7 @@ inline std::wstring GetMonitorsText(MonitorManager& monMgr)
 
     std::wstring out = L"\r\nDetected Physical Monitors:\r\n";
     int idx = 1;
+    std::lock_guard<std::recursive_mutex> cfgLock(AppSettings::GetMutex());
     for (const auto& mon : monitors)
     {
         const auto* cfg = g_Settings.FindMonitorConfig(mon.id);

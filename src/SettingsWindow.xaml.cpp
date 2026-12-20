@@ -295,7 +295,6 @@ namespace winrt::ClickBrightness::implementation
     {
         StopCapture(false);
         if (m_saveDebounceTimer) m_saveDebounceTimer.Stop();
-        FlushPendingSave();
         if (m_scheduleTimelineTimer) m_scheduleTimelineTimer.Stop();
         if (m_hwnd)
         {
@@ -5180,6 +5179,13 @@ namespace winrt::ClickBrightness::implementation
         }
 
         auto dispatcher = DispatcherQueue();
+        if (!dispatcher)
+        {
+            m_updateCheckInProgress = false;
+            CheckUpdatesButton().IsEnabled(true);
+            CheckUpdatesButtonText().Text(g_Loc.Get(L"Update_BtnCheck", L"Check for updates"));
+            return;
+        }
         auto weakThis = get_weak();
         UpdateManager::CheckForUpdatesAsync([weakThis, dispatcher, userInitiated](UpdateManager::CheckResult res)
         {
@@ -5260,47 +5266,99 @@ namespace winrt::ClickBrightness::implementation
 
         UpdateManager::ReleaseInfo releaseCopy = m_availableUpdate;
         auto dispatcher = DispatcherQueue();
+        if (!dispatcher)
+        {
+            m_updateDownloadInProgress = false;
+            UpdateDownloadProgressBar().Visibility(Visibility::Collapsed);
+            DownloadInstallUpdateButton().IsEnabled(true);
+            CheckUpdatesButton().IsEnabled(true);
+            SkipUpdateButton().IsEnabled(true);
+            return;
+        }
         auto weakThis = get_weak();
         auto exitingFlag = m_isAppExitingFlag;
         auto lastPct = std::make_shared<int>(-1);
 
         std::thread([weakThis, exitingFlag, dispatcher, releaseCopy, lastPct]()
         {
-            auto dl = UpdateManager::DownloadReleaseSync(releaseCopy, [exitingFlag, dispatcher, weakThis, lastPct](uint64_t downloaded, uint64_t total) -> bool
+            try
             {
-                if (exitingFlag && exitingFlag->load())
+                auto dl = UpdateManager::DownloadReleaseSync(releaseCopy, [exitingFlag, dispatcher, weakThis, lastPct](uint64_t downloaded, uint64_t total) -> bool
                 {
-                    return false;
-                }
-                if (total > 0)
-                {
-                    int pct = static_cast<int>((downloaded * 100ULL) / total);
-                    if (pct > 100) pct = 100;
-                    if (pct != *lastPct)
+                    if (exitingFlag && exitingFlag->load())
                     {
-                        *lastPct = pct;
-                        dispatcher.TryEnqueue([weakThis, pct]()
-                        {
-                            auto strong = weakThis.get();
-                            if (!strong || strong->m_isAppExiting || strong->m_isClosing) return;
-                            strong->UpdateDownloadProgressBar().IsIndeterminate(false);
-                            strong->UpdateDownloadProgressBar().Value(static_cast<double>(pct));
-                            std::wstring tmpl = g_Loc.Get(L"Update_StatusDownloading", L"Downloading update... %d%%");
-                            strong->DownloadInstallUpdateButtonText().Text(LocalizationManager::Format(tmpl, { std::to_wstring(pct) }));
-                        });
+                        return false;
                     }
-                }
-                return true;
-            });
+                    if (total > 0)
+                    {
+                        int pct = static_cast<int>((downloaded * 100ULL) / total);
+                        if (pct > 100) pct = 100;
+                        if (pct != *lastPct)
+                        {
+                            *lastPct = pct;
+                            dispatcher.TryEnqueue([weakThis, pct]()
+                            {
+                                auto strong = weakThis.get();
+                                if (!strong || strong->m_isAppExiting || strong->m_isClosing) return;
+                                strong->UpdateDownloadProgressBar().IsIndeterminate(false);
+                                strong->UpdateDownloadProgressBar().Value(static_cast<double>(pct));
+                                std::wstring tmpl = g_Loc.Get(L"Update_StatusDownloading", L"Downloading update... %d%%");
+                                strong->DownloadInstallUpdateButtonText().Text(LocalizationManager::Format(tmpl, { std::to_wstring(pct) }));
+                            });
+                        }
+                    }
+                    return true;
+                });
 
-            if (!dl.success)
-            {
-                dispatcher.TryEnqueue([weakThis, err = dl.errorMessage]()
+                if (!dl.success)
+                {
+                    dispatcher.TryEnqueue([weakThis, err = dl.errorMessage]()
+                    {
+                        auto strong = weakThis.get();
+                        if (!strong) return;
+                        strong->m_updateDownloadInProgress = false;
+                        if (strong->m_isAppExiting || strong->m_isClosing) return;
+                        strong->UpdateDownloadProgressBar().Visibility(Visibility::Collapsed);
+                        strong->DownloadInstallUpdateButton().IsEnabled(true);
+                        strong->CheckUpdatesButton().IsEnabled(true);
+                        strong->SkipUpdateButton().IsEnabled(true);
+                        strong->DownloadInstallUpdateButtonText().Text(g_Loc.Get(L"Update_BtnDownloadInstall", L"Download & Install"));
+                        strong->UpdateStatusInfoBar().Severity(InfoBarSeverity::Error);
+                        strong->UpdateStatusInfoBar().Title(g_Loc.Get(L"Update_StatusErrorTitle", L"Update check failed"));
+                        strong->UpdateStatusInfoBar().Message(err);
+                        strong->UpdateStatusInfoBar().Margin({ 0, 0, 0, 4 });
+                        strong->UpdateStatusInfoBar().IsOpen(true);
+                    });
+                    return;
+                }
+
+                if (exitingFlag && exitingFlag->load()) return;
+
+                dispatcher.TryEnqueue([weakThis]()
                 {
                     auto strong = weakThis.get();
+                    if (!strong || strong->m_isAppExiting || strong->m_isClosing) return;
+                    strong->UpdateDownloadProgressBar().IsIndeterminate(true);
+                    strong->DownloadInstallUpdateButtonText().Text(g_Loc.Get(L"Update_StatusApplying", L"Preparing update and restarting ClickBrightness..."));
+                });
+
+                auto installRes = UpdateManager::ApplyUpdateSync(releaseCopy, dl.filePath);
+                dispatcher.TryEnqueue([weakThis, exitingFlag, installRes = std::move(installRes)]()
+                {
+                    auto strong = weakThis.get();
+                    if (installRes.success && installRes.shouldExitApp)
+                    {
+                        if (strong) strong->m_updateDownloadInProgress = false;
+                        if (!(exitingFlag && exitingFlag->load()))
+                        {
+                            ExitApp();
+                        }
+                        return;
+                    }
                     if (!strong) return;
                     strong->m_updateDownloadInProgress = false;
                     if (strong->m_isAppExiting || strong->m_isClosing) return;
+                    strong->UpdateDownloadProgressBar().IsIndeterminate(false);
                     strong->UpdateDownloadProgressBar().Visibility(Visibility::Collapsed);
                     strong->DownloadInstallUpdateButton().IsEnabled(true);
                     strong->CheckUpdatesButton().IsEnabled(true);
@@ -5308,46 +5366,32 @@ namespace winrt::ClickBrightness::implementation
                     strong->DownloadInstallUpdateButtonText().Text(g_Loc.Get(L"Update_BtnDownloadInstall", L"Download & Install"));
                     strong->UpdateStatusInfoBar().Severity(InfoBarSeverity::Error);
                     strong->UpdateStatusInfoBar().Title(g_Loc.Get(L"Update_StatusErrorTitle", L"Update check failed"));
-                    strong->UpdateStatusInfoBar().Message(err);
+                    strong->UpdateStatusInfoBar().Message(installRes.errorMessage);
                     strong->UpdateStatusInfoBar().Margin({ 0, 0, 0, 4 });
                     strong->UpdateStatusInfoBar().IsOpen(true);
                 });
-                return;
             }
-
-            dispatcher.TryEnqueue([weakThis]()
+            catch (...)
             {
-                auto strong = weakThis.get();
-                if (!strong || strong->m_isAppExiting || strong->m_isClosing) return;
-                strong->UpdateDownloadProgressBar().IsIndeterminate(true);
-                strong->DownloadInstallUpdateButtonText().Text(g_Loc.Get(L"Update_StatusApplying", L"Preparing update and restarting ClickBrightness..."));
-            });
-
-            auto installRes = UpdateManager::ApplyUpdateSync(releaseCopy, dl.filePath);
-            dispatcher.TryEnqueue([weakThis, installRes = std::move(installRes)]()
-            {
-                auto strong = weakThis.get();
-                if (installRes.success && installRes.shouldExitApp)
+                dispatcher.TryEnqueue([weakThis]()
                 {
-                    if (strong) strong->m_updateDownloadInProgress = false;
-                    ExitApp();
-                    return;
-                }
-                if (!strong) return;
-                strong->m_updateDownloadInProgress = false;
-                if (strong->m_isAppExiting || strong->m_isClosing) return;
-                strong->UpdateDownloadProgressBar().IsIndeterminate(false);
-                strong->UpdateDownloadProgressBar().Visibility(Visibility::Collapsed);
-                strong->DownloadInstallUpdateButton().IsEnabled(true);
-                strong->CheckUpdatesButton().IsEnabled(true);
-                strong->SkipUpdateButton().IsEnabled(true);
-                strong->DownloadInstallUpdateButtonText().Text(g_Loc.Get(L"Update_BtnDownloadInstall", L"Download & Install"));
-                strong->UpdateStatusInfoBar().Severity(InfoBarSeverity::Error);
-                strong->UpdateStatusInfoBar().Title(g_Loc.Get(L"Update_StatusErrorTitle", L"Update check failed"));
-                strong->UpdateStatusInfoBar().Message(installRes.errorMessage);
-                strong->UpdateStatusInfoBar().Margin({ 0, 0, 0, 4 });
-                strong->UpdateStatusInfoBar().IsOpen(true);
-            });
+                    auto strong = weakThis.get();
+                    if (!strong) return;
+                    strong->m_updateDownloadInProgress = false;
+                    if (strong->m_isAppExiting || strong->m_isClosing) return;
+                    strong->UpdateDownloadProgressBar().IsIndeterminate(false);
+                    strong->UpdateDownloadProgressBar().Visibility(Visibility::Collapsed);
+                    strong->DownloadInstallUpdateButton().IsEnabled(true);
+                    strong->CheckUpdatesButton().IsEnabled(true);
+                    strong->SkipUpdateButton().IsEnabled(true);
+                    strong->DownloadInstallUpdateButtonText().Text(g_Loc.Get(L"Update_BtnDownloadInstall", L"Download & Install"));
+                    strong->UpdateStatusInfoBar().Severity(InfoBarSeverity::Error);
+                    strong->UpdateStatusInfoBar().Title(g_Loc.Get(L"Update_StatusErrorTitle", L"Update check failed"));
+                    strong->UpdateStatusInfoBar().Message(L"Unexpected error while installing update.");
+                    strong->UpdateStatusInfoBar().Margin({ 0, 0, 0, 4 });
+                    strong->UpdateStatusInfoBar().IsOpen(true);
+                });
+            }
         }).detach();
     }
 
@@ -6698,11 +6742,32 @@ namespace winrt::ClickBrightness::implementation
                                 UINT finalMods = s_capturePeakMods & ~modBit;
                                 s_capturePeakMods = 0;
                                 s_captureModOnly = false;
-                                s_currentCaptureInstance->HandleCapturedKey(normVk, finalMods);
+                                auto* inst = s_currentCaptureInstance;
+                                if (auto dq = inst->DispatcherQueue())
+                                {
+                                    auto weak = inst->get_weak();
+                                    dq.TryEnqueue([weak, normVk, finalMods]() {
+                                        if (auto strong = weak.get())
+                                        {
+                                            strong->HandleCapturedKey(normVk, finalMods);
+                                        }
+                                    });
+                                }
                                 return 1;
                             }
                         }
-                        s_currentCaptureInstance->UpdateCaptureHint(s_captureMods);
+                        auto* inst = s_currentCaptureInstance;
+                        UINT modsSnapshot = s_captureMods;
+                        if (auto dq = inst->DispatcherQueue())
+                        {
+                            auto weak = inst->get_weak();
+                            dq.TryEnqueue([weak, modsSnapshot]() {
+                                if (auto strong = weak.get())
+                                {
+                                    strong->UpdateCaptureHint(modsSnapshot);
+                                }
+                            });
+                        }
                         return 1;
                     }
 
@@ -6710,7 +6775,18 @@ namespace winrt::ClickBrightness::implementation
                     {
                         s_captureModOnly = false;
                         s_capturePeakMods = 0;
-                        s_currentCaptureInstance->HandleCapturedKey(vkCode, s_captureMods);
+                        auto* inst = s_currentCaptureInstance;
+                        UINT modsSnapshot = s_captureMods;
+                        if (auto dq = inst->DispatcherQueue())
+                        {
+                            auto weak = inst->get_weak();
+                            dq.TryEnqueue([weak, vkCode, modsSnapshot]() {
+                                if (auto strong = weak.get())
+                                {
+                                    strong->HandleCapturedKey(vkCode, modsSnapshot);
+                                }
+                            });
+                        }
                     }
                     return 1;
                 }
@@ -7734,7 +7810,10 @@ namespace winrt::ClickBrightness::implementation
     winrt::fire_and_forget SettingsWindow::DetectScheduleLocationAsync()
     {
         auto weak = get_weak();
+        auto dispatcher = DispatcherQueue();
+        winrt::apartment_context uiThread;
         std::wstring initialMonitorId = m_selectedConfigMonitorId;
+        bool showError = false;
         try
         {
             auto access = co_await winrt::Windows::Devices::Geolocation::Geolocator::RequestAccessAsync();
@@ -7742,6 +7821,7 @@ namespace winrt::ClickBrightness::implementation
             {
                 winrt::Windows::Devices::Geolocation::Geolocator geolocator;
                 auto pos = co_await geolocator.GetGeopositionAsync();
+                co_await uiThread;
                 auto self = weak.get();
                 if (!self || self->m_isClosing || self->m_isAppExiting) co_return;
                 double lat = pos.Coordinate().Point().Position().Latitude;
@@ -7750,7 +7830,7 @@ namespace winrt::ClickBrightness::implementation
                     lat < -90.0 || lat > 90.0 || lon < -180.0 || lon > 180.0 ||
                     (std::abs(lat) < 0.0001 && std::abs(lon) < 0.0001))
                 {
-                    ScheduleLocationText().Text(L"Could not detect location (using saved coordinates)");
+                    self->ScheduleLocationText().Text(L"Could not detect location (using saved coordinates)");
                     co_return;
                 }
                 if (!initialMonitorId.empty() && _wcsicmp(initialMonitorId.c_str(), self->m_selectedConfigMonitorId.c_str()) != 0)
@@ -7764,31 +7844,38 @@ namespace winrt::ClickBrightness::implementation
                 }
                 g_Settings.scheduleLatitude = lat;
                 g_Settings.scheduleLongitude = lon;
-                bool prev = m_isUpdatingUI;
-                m_isUpdatingUI = true;
-                ScheduleLatNumberBox().Value(lat);
-                ScheduleLonNumberBox().Value(lon);
-                m_isUpdatingUI = prev;
-                UpdateScheduleSunPreview();
-                ApplyAndSave();
+                bool prev = self->m_isUpdatingUI;
+                self->m_isUpdatingUI = true;
+                self->ScheduleLatNumberBox().Value(lat);
+                self->ScheduleLonNumberBox().Value(lon);
+                self->m_isUpdatingUI = prev;
+                self->UpdateScheduleSunPreview();
+                self->ApplyAndSave();
                 ScheduleManager::Refresh();
             }
             else
             {
+                co_await uiThread;
                 auto self = weak.get();
                 if (self && !self->m_isClosing && !self->m_isAppExiting)
                 {
-                    ScheduleLocationText().Text(L"Location permission denied (using saved coordinates)");
+                    self->ScheduleLocationText().Text(L"Location permission denied (using saved coordinates)");
                 }
             }
         }
         catch (...)
         {
-            auto self = weak.get();
-            if (self && !self->m_isClosing && !self->m_isAppExiting)
-            {
-                ScheduleLocationText().Text(L"Could not detect location (using saved coordinates)");
-            }
+            showError = true;
+        }
+        if (showError && dispatcher)
+        {
+            dispatcher.TryEnqueue([weak]() {
+                auto self = weak.get();
+                if (self && !self->m_isClosing && !self->m_isAppExiting)
+                {
+                    self->ScheduleLocationText().Text(L"Could not detect location (using saved coordinates)");
+                }
+            });
         }
     }
 }

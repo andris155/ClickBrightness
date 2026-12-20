@@ -38,14 +38,20 @@ public:
                     ++j;
                 }
                 while (j < tmpl.size() && iswdigit(tmpl[j])) {
-                    width = width * 10 + (tmpl[j] - L'0');
+                    if (width < 64) {
+                        width = width * 10 + (tmpl[j] - L'0');
+                    }
                     ++j;
+                }
+                if (width > 64) {
+                    width = 64;
                 }
                 if (j < tmpl.size() && (tmpl[j] == L's' || tmpl[j] == L'd' || tmpl[j] == L'i' || tmpl[j] == L'u')) {
                     if (it != args.end()) {
                         std::wstring val = *it++;
                         if (tmpl[j] != L's' && width > 0 && static_cast<int>(val.size()) < width) {
-                            val.insert(0, static_cast<size_t>(width) - val.size(), zeroPad ? L'0' : L' ');
+                            size_t insertPos = (zeroPad && !val.empty() && val[0] == L'-') ? 1 : 0;
+                            val.insert(insertPos, static_cast<size_t>(width) - val.size(), zeroPad ? L'0' : L' ');
                         }
                         out += val;
                     }

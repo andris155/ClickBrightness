@@ -18,6 +18,8 @@ HotkeyManager::~HotkeyManager() {
 bool HotkeyManager::RegisterAll(HWND hwnd) {
     m_hwnd = hwnd;
     UnregisterAll(hwnd);
+    ++m_generation;
+    if (!hwnd) return false;
 
     bool allOk = true;
     int nextId = 2001;

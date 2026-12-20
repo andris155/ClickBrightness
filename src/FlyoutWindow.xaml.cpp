@@ -673,6 +673,7 @@ namespace winrt::ClickBrightness::implementation
         m_lastSyncSignature = sig;
 
         m_syncEntries.clear();
+        m_separateDragCount = 0;
         SyncHeadersPanel().Children().Clear();
         SyncMonitorsPanel().Children().Clear();
 
@@ -1415,7 +1416,7 @@ namespace winrt::ClickBrightness::implementation
 
         if (m_hwnd)
         {
-            SetWindowPos(m_hwnd, NULL, 0, 0, width, height, SWP_NOZORDER | SWP_NOACTIVATE);
+            SetWindowPos(m_hwnd, NULL, 0, 0, width, height, SWP_NOMOVE | SWP_NOZORDER | SWP_NOACTIVATE);
         }
         SetBrightnessVisual(m_syncBaseBrightness);
         RootGrid().UpdateLayout();

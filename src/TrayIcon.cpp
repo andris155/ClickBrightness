@@ -509,7 +509,8 @@ winrt::Windows::Foundation::IAsyncOperation<winrt::hstring> TrayIcon::PickCustom
             if (_wcsicmp(ext.c_str(), L".dll") == 0 ||
                 _wcsicmp(ext.c_str(), L".exe") == 0 ||
                 _wcsicmp(ext.c_str(), L".icl") == 0) {
-                std::wstring chosen = PickCustomIcon(hWndParent, path + L",0");
+                HWND safeParent = IsWindow(hWndParent) ? hWndParent : NULL;
+                std::wstring chosen = PickCustomIcon(safeParent, path + L",0");
                 co_return winrt::hstring{ chosen };
             }
         }
@@ -517,7 +518,8 @@ winrt::Windows::Foundation::IAsyncOperation<winrt::hstring> TrayIcon::PickCustom
     }
     catch (...) {
         // Fallback to shell32 PickIconDlg if Windows App SDK picker is unavailable
-        co_return winrt::hstring{ PickCustomIcon(hWndParent, currentSpec) };
+        HWND safeParent = IsWindow(hWndParent) ? hWndParent : NULL;
+        co_return winrt::hstring{ PickCustomIcon(safeParent, currentSpec) };
     }
 }
 
@@ -1050,7 +1052,8 @@ HICON TrayIcon::CreateBrightnessIconForConfig(int brightness, const MonitorContr
         }
     }
 
-    int maskBytes = (size * size + 7) / 8;
+    int maskStride = ((size + 15) / 16) * 2;
+    int maskBytes = maskStride * size;
     BYTE maskStack[512] = { 0 };
     BYTE* pMaskBits = maskStack;
     std::unique_ptr<BYTE[]> heapMask;

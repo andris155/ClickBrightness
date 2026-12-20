@@ -71,6 +71,51 @@ struct ToggleKeyState {
     ULONGLONG lastTick = 0;
 };
 static std::map<WPARAM, ToggleKeyState> s_toggleStates;
+static uint64_t s_lastHotkeyGeneration = 0;
+static winrt::Microsoft::UI::Xaml::Window s_simWin{ nullptr };
+static winrt::Microsoft::UI::Xaml::Controls::TextBlock s_simText{ nullptr };
+static winrt::Microsoft::UI::Dispatching::DispatcherQueueTimer s_simTimer{ nullptr };
+static std::vector<std::wstring> s_recentSimMsgs;
+
+static void StopIpcAndCloseHandles()
+{
+    s_ipcRunning = false;
+    for (int i = 0; i < 4; ++i)
+    {
+        if (s_hEvents[i])
+        {
+            SetEvent(s_hEvents[i]);
+        }
+    }
+    if (s_ipcThread.joinable())
+    {
+        s_ipcThread.join();
+    }
+    for (int i = 0; i < 4; ++i)
+    {
+        if (s_hEvents[i])
+        {
+            CloseHandle(s_hEvents[i]);
+            s_hEvents[i] = NULL;
+        }
+    }
+}
+
+static void DestroySimToast()
+{
+    if (s_simTimer)
+    {
+        try { s_simTimer.Stop(); } catch (...) {}
+        s_simTimer = nullptr;
+    }
+    if (s_simWin)
+    {
+        try { s_simWin.Close(); } catch (...) {}
+        s_simWin = nullptr;
+    }
+    s_simText = nullptr;
+    s_recentSimMsgs.clear();
+}
 
 static bool s_pendingFullGpuReset = false;
 static int s_wakeResyncCount = 0;
@@ -667,11 +712,6 @@ static LRESULT CALLBACK MainWndProc(HWND hwnd, UINT uMsg, WPARAM wParam, LPARAM 
         auto msgs = MonitorManager::PopPendingSimMessages();
         if (!msgs.empty())
         {
-            static winrt::Microsoft::UI::Xaml::Window s_simWin{ nullptr };
-            static winrt::Microsoft::UI::Xaml::Controls::TextBlock s_simText{ nullptr };
-            static winrt::Microsoft::UI::Dispatching::DispatcherQueueTimer s_simTimer{ nullptr };
-            static std::vector<std::wstring> s_recentSimMsgs;
-
             for (auto& m : msgs)
             {
                 s_recentSimMsgs.push_back(std::move(m));
@@ -1032,6 +1072,13 @@ static LRESULT CALLBACK MainWndProc(HWND hwnd, UINT uMsg, WPARAM wParam, LPARAM 
         // One-shot toggle handling with per-hotkey hold suppression
         if (action == 4)
         {
+            uint64_t gen = g_HotkeyManager.GetGeneration();
+            if (gen != s_lastHotkeyGeneration)
+            {
+                s_lastHotkeyGeneration = gen;
+                s_toggleStates.clear();
+                DestroyTimer(s_presetToggleReleaseTimer);
+            }
             auto& ts = s_toggleStates[wParam];
             if (ts.held)
             {
@@ -1238,6 +1285,8 @@ static LRESULT CALLBACK MainWndProc(HWND hwnd, UINT uMsg, WPARAM wParam, LPARAM 
     {
         DestroyTimer(s_presetToggleReleaseTimer);
         s_toggleStates.clear();
+        DestroySimToast();
+        StopIpcAndCloseHandles();
         DestroyTimer(s_monitorRetryTimer);
         DestroyTimer(s_wakeResyncTimer);
         DestroyTimer(s_powerStatusResyncTimer);
@@ -1285,28 +1334,10 @@ void ExitApp()
     g_TrayIcon.Destroy();
 
     // 1. Terminate IPC listener thread
-    s_ipcRunning = false;
-    for (int i = 0; i < 4; ++i)
-    {
-        if (s_hEvents[i])
-        {
-            SetEvent(s_hEvents[i]);
-        }
-    }
-    if (s_ipcThread.joinable())
-    {
-        s_ipcThread.join();
-    }
-    for (int i = 0; i < 4; ++i)
-    {
-        if (s_hEvents[i])
-        {
-            CloseHandle(s_hEvents[i]);
-            s_hEvents[i] = NULL;
-        }
-    }
+    StopIpcAndCloseHandles();
 
     // 2. Tear down UI windows cleanly
+    DestroySimToast();
     CloseSettingsWindow();
     CloseTrayMenu();
 
@@ -1482,13 +1513,17 @@ namespace winrt::ClickBrightness::implementation
             s_hEvents[1] = CreateEventW(NULL, FALSE, FALSE, EVENT_NAME_EXIT);
             s_hEvents[2] = CreateEventW(NULL, FALSE, FALSE, EVENT_NAME_BRIGHTNESS_UP);
             s_hEvents[3] = CreateEventW(NULL, FALSE, FALSE, EVENT_NAME_BRIGHTNESS_DOWN);
+            bool allEventsValid = true;
             for (int i = 0; i < 4; ++i)
             {
                 if (s_hEvents[i]) ResetEvent(s_hEvents[i]);
+                else allEventsValid = false;
             }
-            s_ipcRunning = true;
+            if (allEventsValid)
+            {
+                s_ipcRunning = true;
 
-            s_ipcThread = std::thread([]()
+                s_ipcThread = std::thread([]()
             {
                 while (s_ipcRunning)
                 {
@@ -1522,6 +1557,7 @@ namespace winrt::ClickBrightness::implementation
                     }
                 }
             });
+            }
 
             // Check command line for initial actions
             LPWSTR cmdLine = GetCommandLineW();

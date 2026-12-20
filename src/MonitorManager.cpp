@@ -1562,6 +1562,7 @@ int MonitorManager::GetCurrentBrightness() {
     std::vector<ReadCandidate> fallbackCandidates;
     {
         std::lock_guard<std::mutex> lock(m_mutex);
+        std::lock_guard<std::recursive_mutex> cfgLock(AppSettings::GetMutex());
         if (!m_driverAvailable || m_monitors.empty()) {
             return m_cachedBrightness;
         }
@@ -1643,7 +1644,10 @@ int MonitorManager::GetCurrentBrightness() {
         }
         outPct = SafeCalcBrightnessPercent(curB, effMin, effMax);
         m_cachedBrightness = outPct;
-        g_Settings.cachedBrightness = outPct;
+        {
+            std::lock_guard<std::recursive_mutex> cfgLock(AppSettings::GetMutex());
+            g_Settings.cachedBrightness = outPct;
+        }
         m_consecutiveFailures = 0;
         return true;
     };

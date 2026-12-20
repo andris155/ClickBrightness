@@ -117,7 +117,8 @@ struct IniFile {
 const std::wstring& AppSettings::GetIniFilePath() {
     static std::wstring s_normalIniPath;
     static std::wstring s_simIniPath;
-    if (s_normalIniPath.empty()) {
+    static std::once_flag s_initFlag;
+    std::call_once(s_initFlag, []() {
         // If running in portable mode (settings.ini, simulated_settings.ini, or portable.txt exists next to exe), keep settings app-local
         wchar_t exePath[MAX_PATH] = { 0 };
         DWORD len = GetModuleFileNameW(NULL, exePath, MAX_PATH);
@@ -161,7 +162,7 @@ const std::wstring& AppSettings::GetIniFilePath() {
                 s_simIniPath = L"simulated_settings.ini";
             }
         }
-    }
+    });
     return g_Settings.IsSimulatedMode() ? s_simIniPath : s_normalIniPath;
 }
 
@@ -206,7 +207,22 @@ void AppSettings::Load() {
     }
 
     if (!ImportFromFile(ini)) {
-        // Fallback when normal ini is empty/corrupt on startup
+        // Only reset and overwrite settings.ini when it is actually empty/corrupt,
+        // not on transient sharing/lock/access errors.
+        HANDLE hProbe = CreateFileW(ini.c_str(), GENERIC_READ, FILE_SHARE_READ | FILE_SHARE_WRITE, NULL, OPEN_EXISTING, FILE_ATTRIBUTE_NORMAL, NULL);
+        if (hProbe == INVALID_HANDLE_VALUE) {
+            DWORD err = GetLastError();
+            if (err == ERROR_SHARING_VIOLATION || err == ERROR_LOCK_VIOLATION || err == ERROR_ACCESS_DENIED) {
+                return;
+            }
+        } else {
+            LARGE_INTEGER sz{};
+            bool tooLarge = GetFileSizeEx(hProbe, &sz) && sz.QuadPart > 4 * 1024 * 1024;
+            CloseHandle(hProbe);
+            if (tooLarge) {
+                return;
+            }
+        }
         ResetToDefaults();
         Save();
     }
@@ -857,15 +873,27 @@ bool AppSettings::ExportToFile(const std::wstring& path) const {
         addLine(L"CachedBrightness", std::to_wstring(cfg.cachedBrightness));
     }
 
-    HANDLE hFile = CreateFileW(ini.c_str(), GENERIC_WRITE, FILE_SHARE_READ, NULL, CREATE_ALWAYS, FILE_ATTRIBUTE_NORMAL, NULL);
+    std::wstring tmpIni = ini + L".tmp";
+    HANDLE hFile = CreateFileW(tmpIni.c_str(), GENERIC_WRITE, 0, NULL, CREATE_ALWAYS, FILE_ATTRIBUTE_NORMAL, NULL);
     if (hFile == INVALID_HANDLE_VALUE) {
         return false;
     }
     DWORD bytesToWrite = static_cast<DWORD>(out.size() * sizeof(wchar_t));
     DWORD written = 0;
     BOOL ok = WriteFile(hFile, out.data(), bytesToWrite, &written, NULL);
+    if (ok != FALSE && written == bytesToWrite) {
+        FlushFileBuffers(hFile);
+    }
     CloseHandle(hFile);
-    return (ok != FALSE && written == bytesToWrite);
+    if (ok == FALSE || written != bytesToWrite) {
+        DeleteFileW(tmpIni.c_str());
+        return false;
+    }
+    if (!MoveFileExW(tmpIni.c_str(), ini.c_str(), MOVEFILE_REPLACE_EXISTING | MOVEFILE_WRITE_THROUGH)) {
+        DeleteFileW(tmpIni.c_str());
+        return false;
+    }
+    return true;
 }
 
 bool AppSettings::IsStartWithWindowsEnabled() {
@@ -1012,7 +1040,7 @@ float AppSettings::ParseYOffset(const std::wstring& str, bool* outUseComma) {
     }
     wchar_t* endPtr = nullptr;
     float val = wcstof(normalized.c_str(), &endPtr);
-    if (endPtr == normalized.c_str()) return 0.0f;
+    if (endPtr == normalized.c_str() || !std::isfinite(val)) return 0.0f;
     if (val < -10.0f) val = -10.0f;
     if (val > 10.0f) val = 10.0f;
     return val;
@@ -1215,6 +1243,14 @@ MonitorControlConfig AppSettings::GetEffectiveMonitorConfig(const std::wstring& 
     MonitorControlConfig result;
     if (!mainMonitorId.empty()) {
         auto mainIt = monitorConfigs.find(mainMonitorId);
+        if (mainIt == monitorConfigs.end()) {
+            for (auto cand = monitorConfigs.begin(); cand != monitorConfigs.end(); ++cand) {
+                if (_wcsicmp(cand->first.c_str(), mainMonitorId.c_str()) == 0) {
+                    mainIt = cand;
+                    break;
+                }
+            }
+        }
         if (mainIt != monitorConfigs.end()) {
             result = mainIt->second;
         }

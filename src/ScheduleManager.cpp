@@ -165,12 +165,14 @@ void Init(HWND hWnd) {
                 using namespace winrt::Microsoft::Windows::System::Power;
                 s_powerSupplyToken = PowerManager::PowerSupplyStatusChanged([dq](auto&&, auto&&) {
                     dq.TryEnqueue([]() {
+                        if (!s_hWnd.load(std::memory_order_acquire)) return;
                         s_hasAcDcOverride = false;
                         CheckPowerRules(false, true);
                     });
                 });
                 s_energySaverToken = PowerManager::EnergySaverStatusChanged([dq](auto&&, auto&&) {
                     dq.TryEnqueue([]() {
+                        if (!s_hWnd.load(std::memory_order_acquire)) return;
                         CheckPowerRules(false, true);
                     });
                 });
@@ -504,9 +506,11 @@ static void ProcessGradualTransitions() {
             int nextB = static_cast<int>(std::round(tr.startBrightness + (tr.targetBrightness - tr.startBrightness) * progress));
             nextB = (std::clamp)(nextB, minB, maxB);
             if (nextB != tr.lastSentBrightness) {
-                s_applyingGradualStep.store(true, std::memory_order_release);
+                struct GradualFlagGuard {
+                    GradualFlagGuard() { s_applyingGradualStep.store(true, std::memory_order_release); }
+                    ~GradualFlagGuard() { s_applyingGradualStep.store(false, std::memory_order_release); }
+                } flagGuard;
                 g_MonitorManager.SetMonitorBrightnessTarget(tr.targetId, nextB, true);
-                s_applyingGradualStep.store(false, std::memory_order_release);
                 if (tr.isMainTarget) {
                     g_TrayIcon.UpdateBrightness(nextB);
                     g_FlyoutWindow.SetBrightness(nextB, false);

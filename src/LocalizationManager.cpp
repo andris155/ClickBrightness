@@ -92,10 +92,16 @@ void LocalizationManager::Initialize(const std::wstring& baseDir) {
     ScanLanguageFiles();
 
     // Load en-US from disk if available to override/update fallback baseline
+    // without discarding built-in defaults for any keys absent from disk.
     fs::path enPath = fs::path(m_langDir) / L"en-US.json";
     std::wstring code, name;
     if (fs::exists(enPath)) {
-        LoadLanguageFile(enPath.wstring(), m_fallbackStrings, code, name);
+        std::unordered_map<std::wstring, std::wstring> enOverrides;
+        if (LoadLanguageFile(enPath.wstring(), enOverrides, code, name)) {
+            for (auto& kv : enOverrides) {
+                m_fallbackStrings[kv.first] = std::move(kv.second);
+            }
+        }
     }
 
     // Apply configured language
@@ -255,9 +261,7 @@ void LocalizationManager::SetLanguage(const std::wstring& langCode) {
     // Fallback to en-US if still not loaded
     if (!loaded) {
         fs::path enPath = fs::path(m_langDir) / L"en-US.json";
-        if (fs::exists(enPath)) {
-            LoadLanguageFile(enPath.wstring(), m_strings, code, name);
-        } else {
+        if (!fs::exists(enPath) || !LoadLanguageFile(enPath.wstring(), m_strings, code, name)) {
             m_strings = m_fallbackStrings;
         }
         m_effectiveLang = L"en-US";
