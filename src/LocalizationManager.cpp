@@ -316,6 +316,8 @@ void LocalizationManager::LoadBuiltInDefaults() {
         { L"Desc_MonitorMaxBrightness", L"Highest brightness percentage allowed for this display (0-100%)" },
         { L"Opt_MonitorForceVcp10", L"Force Low-Level DDC/CI (VCP 0x10)" },
         { L"Desc_MonitorForceVcp10", L"Use direct VCP 0x10 commands instead of standard Windows DDC/CI brightness APIs for this display" },
+        { L"Opt_MonitorBlockDdcCi", L"Block DDC/CI Communication" },
+        { L"Desc_MonitorBlockDdcCi", L"Skip all DDC/CI probing and commands for this display model to avoid stalls from unresponsive cables or adapters" },
         { L"Opt_MonitorOffset", L"Brightness Offset (%)" },
         { L"Desc_MonitorOffset", L"Relative brightness offset applied compared to the Main Display" },
         { L"Opt_SyncOverscrollMax", L"Overscroll at maximum limit" },

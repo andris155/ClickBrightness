@@ -33,6 +33,8 @@
   "Desc_MonitorMaxBrightness": "Highest brightness percentage allowed for this display (0-100%)",
   "Opt_MonitorForceVcp10": "Force Low-Level DDC/CI (VCP 0x10)",
   "Desc_MonitorForceVcp10": "Use direct VCP 0x10 commands instead of standard Windows DDC/CI brightness APIs for this display",
+  "Opt_MonitorBlockDdcCi": "Block DDC/CI Communication",
+  "Desc_MonitorBlockDdcCi": "Skip all DDC/CI probing and commands for this display model to avoid stalls from unresponsive cables or adapters",
   "Opt_MonitorOffset": "Brightness Offset (%)",
   "Desc_MonitorOffset": "Relative brightness offset applied compared to the Main Display",
   "Opt_SyncOverscrollMax": "Overscroll at maximum limit",

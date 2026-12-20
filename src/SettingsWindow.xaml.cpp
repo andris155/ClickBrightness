@@ -1021,6 +1021,7 @@ namespace winrt::ClickBrightness::implementation
                 { g_Loc.Get(L"Opt_MonitorMinBrightness", L"Minimum Brightness (%)").c_str(), catMon, L"minimum min brightness range clamp limit", L"Monitors_Brightness", MonitorMinBrightnessSlider() },
                 { g_Loc.Get(L"Opt_MonitorMaxBrightness", L"Maximum Brightness (%)").c_str(), catMon, L"maximum max brightness range clamp limit", L"Monitors_Brightness", MonitorMaxBrightnessSlider() },
                 { g_Loc.Get(L"Opt_MonitorForceVcp10", L"Force Low-Level DDC/CI (VCP 0x10)").c_str(), catMon, L"vcp 0x10 low level ddcci force compatibility", L"Monitors_Brightness", MonitorForceVcp10Toggle() },
+                { g_Loc.Get(L"Opt_MonitorBlockDdcCi", L"Block DDC/CI Communication").c_str(), catMon, L"block disable ddcci i2c probe stall freeze adapter cable", L"Monitors_Brightness", MonitorBlockDdcCiToggle() },
                 { g_Loc.Get(L"Opt_MonitorOffset", L"Brightness Offset (%)").c_str(), catMon, L"offset relative sync main display", L"Monitors_Brightness", MonitorOffsetSlider() },
 
                 // Shortcuts (under Monitors)
@@ -1942,6 +1943,18 @@ namespace winrt::ClickBrightness::implementation
             bool on = MonitorForceVcp10Toggle().IsOn();
             g_Settings.GetOrCreateMonitorConfig(m_selectedConfigMonitorId).forceLowLevelVcp10 = on;
             MonitorForceVcp10StatusText().Text(on ? g_Loc.Get(L"Common_On", L"On") : g_Loc.Get(L"Common_Off", L"Off"));
+            ApplyAndSave();
+            g_MonitorManager.Reinitialize();
+            g_FlyoutWindow.RefreshOnDisplayChange();
+        });
+
+        // Per-Monitor Block DDC/CI Communication (keyed by model ID)
+        MonitorBlockDdcCiToggle().Toggled([this](auto&&, auto&&)
+        {
+            if (m_isUpdatingUI || m_selectedConfigMonitorId.empty()) return;
+            bool on = MonitorBlockDdcCiToggle().IsOn();
+            g_Settings.GetOrCreateMonitorConfig(m_selectedConfigMonitorId).blockDdcCi = on;
+            MonitorBlockDdcCiStatusText().Text(on ? g_Loc.Get(L"Common_On", L"On") : g_Loc.Get(L"Common_Off", L"Off"));
             ApplyAndSave();
             g_MonitorManager.Reinitialize();
             g_FlyoutWindow.RefreshOnDisplayChange();
@@ -5664,6 +5677,8 @@ namespace winrt::ClickBrightness::implementation
         ApplyMonitorLimitsButton().IsEnabled(false);
         MonitorForceVcp10Toggle().IsOn(cfg->forceLowLevelVcp10);
         MonitorForceVcp10StatusText().Text(cfg->forceLowLevelVcp10 ? g_Loc.Get(L"Common_On", L"On") : g_Loc.Get(L"Common_Off", L"Off"));
+        MonitorBlockDdcCiToggle().IsOn(cfg->blockDdcCi);
+        MonitorBlockDdcCiStatusText().Text(cfg->blockDdcCi ? g_Loc.Get(L"Common_On", L"On") : g_Loc.Get(L"Common_Off", L"Off"));
         MonitorOffsetSlider().Value(cfg->offset);
         MonitorOffsetNumberBox().Value(cfg->offset);
         ApplyMonitorOffsetButton().IsEnabled(false);
@@ -6021,6 +6036,8 @@ namespace winrt::ClickBrightness::implementation
         MonitorMaxBrightnessDescText().Text(g_Loc.Get(L"Desc_MonitorMaxBrightness", L"Highest brightness percentage allowed for this display (0-100%)"));
         MonitorForceVcp10TitleText().Text(g_Loc.Get(L"Opt_MonitorForceVcp10", L"Force Low-Level DDC/CI (VCP 0x10)"));
         MonitorForceVcp10DescText().Text(g_Loc.Get(L"Desc_MonitorForceVcp10", L"Use direct VCP 0x10 commands instead of standard Windows DDC/CI brightness APIs for this display"));
+        MonitorBlockDdcCiTitleText().Text(g_Loc.Get(L"Opt_MonitorBlockDdcCi", L"Block DDC/CI Communication"));
+        MonitorBlockDdcCiDescText().Text(g_Loc.Get(L"Desc_MonitorBlockDdcCi", L"Skip all DDC/CI probing and commands for this display model to avoid stalls from unresponsive cables or adapters"));
         MonitorOffsetTitleText().Text(g_Loc.Get(L"Opt_MonitorOffset", L"Brightness Offset (%)"));
         MonitorOffsetDescText().Text(g_Loc.Get(L"Desc_MonitorOffset", L"Relative brightness offset applied compared to the Main Display"));
         SyncOverscrollMaxTitleText().Text(g_Loc.Get(L"Opt_SyncOverscrollMax", L"Overscroll at maximum limit"));

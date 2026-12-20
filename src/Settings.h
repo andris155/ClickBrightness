@@ -27,6 +27,7 @@ struct MonitorControlConfig {
     bool syncOverscrollMax = true;     // Allow overscrolling when a synced display is already at its maximum limit
     bool syncOverscrollMin = true;     // Allow overscrolling when a synced display is already at its minimum limit
     bool forceLowLevelVcp10 = false;   // Force low-level VCP 0x10 instead of high-level Dxva2 brightness APIs
+    bool blockDdcCi = false;           // Skip all DDC/CI probing and commands for this display model
 
     // Shortcuts (without timings)
     bool hotkeyAdjustEnabled = false;
@@ -348,6 +349,7 @@ struct AppSettings {
     static std::wstring FormatColor(COLORREF c);
 
     bool IsMonitorSelected(const std::wstring& monitorId) const;
+    bool IsDdcModelBlocked(const std::wstring& modelId) const;
 
     static std::wstring SanitizeMonitorName(const std::wstring& name, size_t maxLen = 20);
     static int ComputeSyncedBrightness(int mainBrightness, const MonitorControlConfig& cfg);

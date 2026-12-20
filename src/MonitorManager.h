@@ -35,6 +35,7 @@ struct PhysicalMonitorInfo {
     bool isPrimary;
     bool isInternal;
     bool useLowLevelVcp10 = false;
+    bool ddcBlocked = false;
     bool isPoweredOff = false;
     int consecutiveWriteFailures = 0;
     ULONGLONG lastPowerCheckTick = 0;
@@ -103,6 +104,7 @@ private:
 
     mutable std::mutex m_mutex;
     mutable std::mutex m_enumMutex;
+    mutable std::mutex m_ioMutex; // Serializes physical handle destruction with unlocked DDC/CI & WMI I/O
     std::vector<PHYSICAL_MONITOR> m_rawMonitors;
     std::vector<PhysicalMonitorInfo> m_monitors;
     int m_cachedBrightness;
@@ -116,6 +118,8 @@ private:
     std::atomic<bool> m_hasPendingWrite{ false };
     std::atomic<int> m_consecutiveFailures;
     ULONGLONG m_lastEnumTick;
+    int m_unresponsiveEnumAttempts{ 0 };
+    ULONGLONG m_nextUnresponsiveReenumTick{ 0 };
 
     struct PendingTargetWrite {
         std::wstring targetId; // empty = Main/Sync group
@@ -132,6 +136,7 @@ private:
     std::wstring m_activeWriteTargetId;
     int m_activeWriteBrightness{ -9999 };
     bool m_pendingReinit;
+    ULONGLONG m_pendingReinitDueTick{ 0 };
     bool m_pendingPowerCheck{ false };
     bool m_stopWorker;
 

@@ -33,6 +33,8 @@
   "Desc_MonitorMaxBrightness": "A kijelzőhöz engedélyezett legmagasabb fényerő-százalék (0-100%)",
   "Opt_MonitorForceVcp10": "Alacsony szintű DDC/CI kényszerítése (VCP 0x10)",
   "Desc_MonitorForceVcp10": "Közvetlen VCP 0x10 parancsok használata a szabványos Windows DDC/CI fényerő API helyett ehhez a kijelzőhöz",
+  "Opt_MonitorBlockDdcCi": "DDC/CI kommunikáció tiltása",
+  "Desc_MonitorBlockDdcCi": "Minden DDC/CI lekérdezés és parancs kihagyása ennél a kijelzőmodellnél, hogy a nem válaszoló kábelek vagy adapterek ne akasszák meg a rendszert",
   "Opt_MonitorOffset": "Fényerő-eltolás (%)",
   "Desc_MonitorOffset": "A Fő kijelzőhöz viszonyított relatív fényerő-eltolás",
   "Opt_SyncOverscrollMax": "Túlcsúsztatás a felső korlátnál",
