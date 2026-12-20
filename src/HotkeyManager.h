@@ -26,7 +26,6 @@ public:
 
 private:
     HWND m_hwnd;
-    bool m_registered;
     std::vector<RegisteredHotkeyTarget> m_bindings;
 };
 

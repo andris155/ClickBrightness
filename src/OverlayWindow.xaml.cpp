@@ -593,11 +593,6 @@ namespace winrt::ClickBrightness::implementation
         g_FlyoutWindow.SetBrightnessForTarget(targetMonitorId, target, false);
     }
 
-    void OverlayWindow::TriggerTrayWheel(int delta)
-    {
-        TriggerTrayWheelForTarget(L"", delta);
-    }
-
     void OverlayWindow::TriggerTrayWheelForTarget(const std::wstring& targetMonitorId, int delta, int showOsdOverride)
     {
         g_FlyoutWindow.ApplyPendingBrightness();

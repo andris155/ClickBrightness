@@ -7639,24 +7639,6 @@ namespace winrt::ClickBrightness::implementation
     }
 }
 
-void InitSettingsWindow(bool show)
-{
-    if (!s_settingsWindow)
-    {
-        try
-        {
-            s_settingsWindow = winrt::make<winrt::ClickBrightness::implementation::SettingsWindow>();
-        }
-        catch (...)
-        {
-        }
-    }
-    if (show)
-    {
-        ShowSettingsWindow();
-    }
-}
-
 void ShowSettingsWindow()
 {
     if (s_settingsWindow)
@@ -7713,13 +7695,6 @@ void CloseSettingsWindow()
         }
         catch (...) {}
     }
-}
-
-bool IsSettingsWindowOpen()
-{
-    if (!s_settingsWindow) return false;
-    auto impl = winrt::get_self<winrt::ClickBrightness::implementation::SettingsWindow>(s_settingsWindow);
-    return (impl && !impl->IsClosing());
 }
 
 void OnSettingsThemeChanged()

@@ -40,11 +40,6 @@ void OverlayWindow::TriggerBrightnessDelta(int delta, bool showOsd)
     TriggerBrightnessDeltaForTarget(L"", delta, showOsd);
 }
 
-void OverlayWindow::TriggerTrayWheel(int delta)
-{
-    TriggerTrayWheelForTarget(L"", delta);
-}
-
 void OverlayWindow::TriggerBrightnessSet(int target, bool showOsd)
 {
     TriggerBrightnessSetForTarget(L"", target, showOsd);

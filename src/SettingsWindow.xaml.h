@@ -155,9 +155,7 @@ namespace winrt::ClickBrightness::factory_implementation
     };
 }
 
-void InitSettingsWindow(bool show);
 void ShowSettingsWindow();
 void CloseSettingsWindow();
-bool IsSettingsWindowOpen();
 void OnSettingsThemeChanged();
 void OnSettingsDisplayChanged();

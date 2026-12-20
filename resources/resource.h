@@ -21,9 +21,6 @@
 // Hotkey IDs
 #define ID_HOTKEY_UP                    2001
 #define ID_HOTKEY_DOWN                  2002
-#define ID_HOTKEY_PRESET1               2003
-#define ID_HOTKEY_PRESET2               2004
-#define ID_HOTKEY_PRESET_TOGGLE         2005
 
 // IPC Event Names
 #define EVENT_NAME_SHOW_SETTINGS        L"ClickBrightness_Event_ShowSettings"

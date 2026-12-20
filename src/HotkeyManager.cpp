@@ -6,7 +6,7 @@
 HotkeyManager g_HotkeyManager;
 
 HotkeyManager::HotkeyManager()
-    : m_hwnd(NULL), m_registered(false) {
+    : m_hwnd(NULL) {
 }
 
 HotkeyManager::~HotkeyManager() {
@@ -65,8 +65,7 @@ bool HotkeyManager::RegisterAll(HWND hwnd) {
         }
     }
 
-    m_registered = allOk;
-    return m_registered;
+    return allOk;
 }
 
 void HotkeyManager::UnregisterAll(HWND hwnd) {
@@ -76,10 +75,6 @@ void HotkeyManager::UnregisterAll(HWND hwnd) {
     m_bindings.clear();
     UnregisterHotKey(hwnd, ID_HOTKEY_UP);
     UnregisterHotKey(hwnd, ID_HOTKEY_DOWN);
-    UnregisterHotKey(hwnd, ID_HOTKEY_PRESET1);
-    UnregisterHotKey(hwnd, ID_HOTKEY_PRESET2);
-    UnregisterHotKey(hwnd, ID_HOTKEY_PRESET_TOGGLE);
-    m_registered = false;
 }
 
 bool HotkeyManager::ResolveHotkey(int id, std::wstring& outTargetMonitorId, int& outAction, UINT& outVkCode) const {

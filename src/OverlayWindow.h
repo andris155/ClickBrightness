@@ -12,7 +12,6 @@ public:
 
     bool Create();
     void TriggerBrightnessDelta(int delta, bool showOsd = true);
-    void TriggerTrayWheel(int delta);
     void TriggerBrightnessSet(int target, bool showOsd = true);
     void TriggerBrightnessDeltaForTarget(const std::wstring& targetMonitorId, int delta, bool showOsd = true);
     void TriggerTrayWheelForTarget(const std::wstring& targetMonitorId, int delta, int showOsdOverride = -1);
