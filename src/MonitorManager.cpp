@@ -1507,7 +1507,7 @@ int MonitorManager::GetCurrentBrightness() {
         if (cand.isHdr) {
             ok = GetHdrSdrWhiteLevelPercent(cand.hdrAdapterId, cand.hdrTargetId, curB);
         } else if (cand.isInternal) {
-            ok = GetActiveSchemeBrightness(curB) || GetInternalBrightnessWmi(cand.wmiInstanceName, curB);
+            ok = GetInternalBrightnessWmi(cand.wmiInstanceName, curB) || GetActiveSchemeBrightness(curB);
         } else {
             ok = GetMonitorBrightnessWithRetry(cand.hPhysical, &minB, &curB, &maxB, cand.useLowLevelVcp10);
         }
@@ -1666,7 +1666,7 @@ int MonitorManager::GetMonitorBrightnessById(const std::wstring& monitorId) {
     if (isHdr) {
         ok = GetHdrSdrWhiteLevelPercent(hdrAdapterId, hdrTargetId, curB);
     } else if (isInternal) {
-        ok = GetActiveSchemeBrightness(curB) || GetInternalBrightnessWmi(wmiInstanceName, curB);
+        ok = GetInternalBrightnessWmi(wmiInstanceName, curB) || GetActiveSchemeBrightness(curB);
     } else {
         ok = GetMonitorBrightnessWithRetry(hPhysical, &minB, &curB, &maxB, useLowLevelVcp10);
     }
@@ -2035,13 +2035,15 @@ bool MonitorManager::SetMonitorBrightnessTarget(const std::wstring& targetMonito
         } else if (tgt.isInternal) {
             m_lastAppInternalWriteTick = GetTickCount64();
             m_lastAppInternalWriteVal = (int)tgt.targetVal;
-            // Power scheme is primary for internal panels (matches Monitorian); fall back to WMI
-            if (SyncActivePowerSchemeBrightness(tgt.targetVal)) {
+            // Prefer targeted WMI write for live per-panel brightness, then sync the active power scheme.
+            // Fall back to power scheme if WMI is unavailable or fails.
+            if (ConnectWmiServices(pWmiSync) && SetInternalBrightnessWmi(pWmiSync.Get(), tgt.wmiInstanceName, tgt.targetVal)) {
                 anySuccess = true;
-            } else if (!ConnectWmiServices(pWmiSync) || !SetInternalBrightnessWmi(pWmiSync.Get(), tgt.wmiInstanceName, tgt.targetVal)) {
-                allSuccess = false;
+                SyncActivePowerSchemeBrightness(tgt.targetVal);
+            } else if (SyncActivePowerSchemeBrightness(tgt.targetVal)) {
+                anySuccess = true;
             } else {
-                anySuccess = true;
+                allSuccess = false;
             }
         } else {
             if (!SetMonitorBrightnessWithRetry(tgt.hPhysical, tgt.targetVal, tgt.useLowLevelVcp10)) {
@@ -2315,16 +2317,19 @@ void MonitorManager::WorkerLoop() {
                     } else if (tgt.isInternal) {
                         m_lastAppInternalWriteTick = GetTickCount64();
                         m_lastAppInternalWriteVal = (int)tgt.targetVal;
-                        // Power scheme is primary for internal panels (matches Monitorian); fall back to WMI
-                        if (SyncActivePowerSchemeBrightness(tgt.targetVal)) {
+                        // Prefer targeted WMI write for live per-panel brightness, then sync the active power scheme.
+                        // Fall back to power scheme if WMI is unavailable or fails.
+                        if (ConnectWmiServices(pWmiSvc) && SetInternalBrightnessWmi(pWmiSvc.Get(), tgt.wmiInstanceName, tgt.targetVal)) {
                             ok = true;
-                        } else if (!ConnectWmiServices(pWmiSvc) || !SetInternalBrightnessWmi(pWmiSvc.Get(), tgt.wmiInstanceName, tgt.targetVal)) {
-                            pWmiSvc.Reset();
-                            if (ConnectWmiServices(pWmiSvc)) {
-                                ok = SetInternalBrightnessWmi(pWmiSvc.Get(), tgt.wmiInstanceName, tgt.targetVal);
-                            }
+                            SyncActivePowerSchemeBrightness(tgt.targetVal);
                         } else {
-                            ok = true;
+                            pWmiSvc.Reset();
+                            if (ConnectWmiServices(pWmiSvc) && SetInternalBrightnessWmi(pWmiSvc.Get(), tgt.wmiInstanceName, tgt.targetVal)) {
+                                ok = true;
+                                SyncActivePowerSchemeBrightness(tgt.targetVal);
+                            } else if (SyncActivePowerSchemeBrightness(tgt.targetVal)) {
+                                ok = true;
+                            }
                         }
                     } else {
                         ok = SetPhysicalBrightnessRaw(tgt.hPhysical, tgt.targetVal, tgt.useLowLevelVcp10);
