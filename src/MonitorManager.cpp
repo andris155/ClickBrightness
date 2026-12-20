@@ -1089,6 +1089,7 @@ static BOOL CALLBACK MonitorEnumCallback(HMONITOR hMonitor, HDC hdcMonitor, LPRE
                     info.isPrimary = isPrimary;
                     info.isInternal = false;
                     info.isHdr = hdrActive;
+                    info.displayIsHdr = targetIsHdr;
                     info.hdrAdapterId = hdrActive ? targetAdapterId : LUID{};
                     info.hdrTargetId = hdrActive ? targetId : 0;
                     info.useLowLevelVcp10 = useLowLevel;
@@ -1297,6 +1298,8 @@ void MonitorManager::EnumMonitorsInternal() {
     }
 
     std::vector<PHYSICAL_MONITOR> oldRawMonitors;
+    bool shouldSyncHdrChange = false;
+    int hdrSyncBrightness = 0;
     {
         std::lock_guard<std::mutex> lock(m_mutex);
         oldRawMonitors.swap(m_rawMonitors);
@@ -1368,10 +1371,16 @@ void MonitorManager::EnumMonitorsInternal() {
             if (!m_hasPendingWrite.load()) {
                 // Prioritize Main Display for cached brightness
                 bool foundMain = false;
+                bool foundExactMain = false;
+                bool newMainDisplayHdr = false;
+                bool newMainIsHdr = false;
                 for (const auto& mon : m_monitors) {
                     if (!mon.ddcBlocked && _wcsicmp(mon.id.c_str(), g_Settings.mainMonitorId.c_str()) == 0) {
                         m_cachedBrightness = SafeCalcBrightnessPercent(mon.currentBrightness, mon.minBrightness, mon.maxBrightness);
+                        newMainDisplayHdr = mon.displayIsHdr;
+                        newMainIsHdr = mon.isHdr;
                         foundMain = true;
+                        foundExactMain = true;
                         break;
                     }
                 }
@@ -1392,6 +1401,34 @@ void MonitorManager::EnumMonitorsInternal() {
                 if (m_cachedBrightness > 100) m_cachedBrightness = 100;
                 m_syncBaseBrightness = m_cachedBrightness;
                 g_Settings.cachedBrightness = m_cachedBrightness;
+
+                // If HDR mode toggled on/off on Main (or control source switched between HDR SDR white level
+                // and DDC/CI, including after a transient unresponsive re-enum) and its effective brightness
+                // changed, propagate the new brightness to connected Sync-mode monitors only.
+                if (foundExactMain) {
+                    bool sameMainAsPrev = !m_lastObservedMainId.empty() &&
+                                          _wcsicmp(m_lastObservedMainId.c_str(), g_Settings.mainMonitorId.c_str()) == 0;
+                    bool hdrModeChanged = (m_lastObservedMainDisplayHdr != newMainDisplayHdr) ||
+                                          (m_lastObservedMainIsHdr != newMainIsHdr);
+                    if (sameMainAsPrev && m_lastObservedMainBrightness >= 0 &&
+                        hdrModeChanged &&
+                        m_lastObservedMainBrightness != m_cachedBrightness) {
+                        for (const auto& mon : m_monitors) {
+                            if (mon.ddcBlocked) continue;
+                            if (_wcsicmp(mon.id.c_str(), g_Settings.mainMonitorId.c_str()) == 0) continue;
+                            const auto* cfg = g_Settings.FindMonitorConfig(mon.id);
+                            if (cfg && !cfg->enabled) continue;
+                            if (cfg && cfg->controlMode != 0) continue;
+                            shouldSyncHdrChange = true;
+                            hdrSyncBrightness = m_cachedBrightness;
+                            break;
+                        }
+                    }
+                    m_lastObservedMainId = g_Settings.mainMonitorId;
+                    m_lastObservedMainDisplayHdr = newMainDisplayHdr;
+                    m_lastObservedMainIsHdr = newMainIsHdr;
+                    m_lastObservedMainBrightness = m_cachedBrightness;
+                }
 
                 HWND hMain = FindWindowW(L"ClickBrightness_MessageWndClass", L"ClickBrightness_HiddenMsgWindow");
                 if (!hMain) hMain = FindWindowW(L"ClickBrightness_MessageWndClass", NULL);
@@ -1420,6 +1457,10 @@ void MonitorManager::EnumMonitorsInternal() {
     if (!oldRawMonitors.empty()) {
         std::lock_guard<std::mutex> ioLock(m_ioMutex);
         DestroyPhysicalMonitors((DWORD)oldRawMonitors.size(), oldRawMonitors.data());
+    }
+
+    if (shouldSyncHdrChange) {
+        SetMonitorBrightnessTarget(L"__SYNC__", hdrSyncBrightness, true);
     }
 }
 
@@ -2543,6 +2584,7 @@ void MonitorManager::OnPowerSuspend() {
     m_driverAvailable = false;
     m_unresponsiveEnumAttempts = 0;
     m_nextUnresponsiveReenumTick = 0;
+    m_lastObservedMainBrightness = -1;
 }
 
 void MonitorManager::OnPowerResume() {

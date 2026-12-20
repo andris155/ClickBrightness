@@ -37,6 +37,7 @@ struct PhysicalMonitorInfo {
     bool isPrimary = false;
     bool isInternal = false;
     bool isHdr = false;
+    bool displayIsHdr = false;
     LUID hdrAdapterId = {};
     UINT32 hdrTargetId = 0;
     bool useLowLevelVcp10 = false;
@@ -115,6 +116,10 @@ private:
     std::vector<PhysicalMonitorInfo> m_monitors;
     int m_cachedBrightness;
     int m_syncBaseBrightness{ 45 };
+    std::wstring m_lastObservedMainId;
+    bool m_lastObservedMainDisplayHdr{ false };
+    bool m_lastObservedMainIsHdr{ false };
+    int m_lastObservedMainBrightness{ -1 };
     std::atomic<bool> m_driverAvailable;
     std::atomic<bool> m_displayPoweredOn;
     std::atomic<bool> m_hasUnresponsiveMonitor{ false };
