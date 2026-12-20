@@ -121,6 +121,13 @@ static bool SetHdrSdrWhiteLevelPercent(LUID adapterId, UINT32 targetId, DWORD pe
 
 static std::wstring QueryDisplayMonitorFriendlyName(const std::wstring& monitorDevicePath) {
     if (monitorDevicePath.empty()) return L"";
+    APTTYPE aptType = APTTYPE_CURRENT;
+    APTTYPEQUALIFIER aptQualifier = APTTYPEQUALIFIER_NONE;
+    if (SUCCEEDED(CoGetApartmentType(&aptType, &aptQualifier)) &&
+        (aptType == APTTYPE_STA || aptType == APTTYPE_MAINSTA)) {
+        // Calling .get() on an async WinRT op from an STA/UI thread can throw or deadlock.
+        return L"";
+    }
     try {
         auto dispMon = winrt::Windows::Devices::Display::DisplayMonitor::FromInterfaceIdAsync(monitorDevicePath).get();
         if (dispMon) {
@@ -1186,10 +1193,17 @@ static std::vector<std::wstring> s_pendingSimMessages;
 
 static void NotifySimulatedWrite(const std::wstring& monitorName, bool isInternal, DWORD value) {
     const wchar_t* protocol = isInternal ? L"WMI" : L"DDC";
-    const wchar_t* fmt = L"[%s] %s \u2192 %lu%%";
+    const wchar_t* defaultFmt = L"[%s] %s \u2192 %lu%%";
     std::wstring locFmt = LocalizationManager::GetInstance().Get(L"Sim_MessageLine");
+    const wchar_t* fmt = defaultFmt;
     if (!locFmt.empty() && locFmt != L"Sim_MessageLine") {
-        fmt = locFmt.c_str();
+        // Validate exact format specifiers (%s, %s, %lu) to avoid invalid parameter crash on malformed translations
+        size_t s1 = locFmt.find(L"%s");
+        size_t s2 = (s1 != std::wstring::npos) ? locFmt.find(L"%s", s1 + 2) : std::wstring::npos;
+        size_t u1 = (s2 != std::wstring::npos) ? locFmt.find(L"%lu", s2 + 2) : std::wstring::npos;
+        if (s1 != std::wstring::npos && s2 != std::wstring::npos && u1 != std::wstring::npos) {
+            fmt = locFmt.c_str();
+        }
     }
     wchar_t buf[256] = {};
     swprintf_s(buf, fmt, protocol, monitorName.c_str(), static_cast<unsigned long>(value));
@@ -1320,6 +1334,7 @@ void MonitorManager::EnumMonitorsInternal() {
 
         if (!m_monitors.empty()) {
             m_driverAvailable = true;
+            std::lock_guard<std::recursive_mutex> cfgLock(AppSettings::GetMutex());
 
             // Migrate legacy DISPLAY#i or modelId#i configs to instance-stable model IDs on first encounter
             bool migratedAny = false;
@@ -2031,12 +2046,14 @@ bool MonitorManager::SetMonitorBrightnessTarget(const std::wstring& targetMonito
         if (isSyncTarget) {
             m_syncBaseBrightness = brightness;
             m_cachedBrightness = (std::clamp)(brightness, 0, 100);
+            std::lock_guard<std::recursive_mutex> cfgLock(AppSettings::GetMutex());
             g_Settings.cachedBrightness = m_cachedBrightness;
             if (!g_Settings.mainMonitorId.empty()) {
                 auto it = g_Settings.monitorConfigs.find(g_Settings.mainMonitorId);
                 if (it != g_Settings.monitorConfigs.end()) it->second.cachedBrightness = m_cachedBrightness;
             }
         } else {
+            std::lock_guard<std::recursive_mutex> cfgLock(AppSettings::GetMutex());
             auto it = g_Settings.monitorConfigs.find(targetMonitorId);
             if (it != g_Settings.monitorConfigs.end()) it->second.cachedBrightness = brightness;
         }
@@ -2827,6 +2844,7 @@ void MonitorManager::HandleWmiBrightnessEvent(const std::wstring& instanceName, 
     } else {
         {
             std::lock_guard<std::mutex> lock(m_mutex);
+            std::lock_guard<std::recursive_mutex> cfgLock(AppSettings::GetMutex());
             auto* cfg = const_cast<MonitorControlConfig*>(g_Settings.FindMonitorConfig(matchedId));
             if (cfg) cfg->cachedBrightness = brightness;
         }

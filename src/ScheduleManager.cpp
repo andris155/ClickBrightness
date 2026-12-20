@@ -21,7 +21,7 @@
 
 namespace ScheduleManager {
 
-static HWND s_hWnd = NULL;
+static std::atomic<HWND> s_hWnd{ NULL };
 static winrt::Microsoft::UI::Dispatching::DispatcherQueueTimer s_tickTimer{ nullptr };
 static winrt::Microsoft::UI::Dispatching::DispatcherQueueTimer s_exactTimer{ nullptr };
 static winrt::event_token s_powerSupplyToken{};
@@ -65,8 +65,9 @@ static std::atomic<int> s_effectivePowerMode{ -1 };
 
 static _Function_class_(EFFECTIVE_POWER_MODE_CALLBACK) VOID WINAPI EffectivePowerModeCallback(EFFECTIVE_POWER_MODE mode, VOID*) {
     s_effectivePowerMode.store(static_cast<int>(mode));
-    if (s_hWnd) {
-        PostMessageW(s_hWnd, WM_APP_EFFECTIVE_POWER_MODE, static_cast<WPARAM>(mode), 0);
+    HWND h = s_hWnd.load(std::memory_order_acquire);
+    if (h) {
+        PostMessageW(h, WM_APP_EFFECTIVE_POWER_MODE, static_cast<WPARAM>(mode), 0);
     }
 }
 
@@ -139,7 +140,7 @@ static void ApplyTargetBrightness(const std::wstring& targetId, int targetB, boo
 }
 
 void Init(HWND hWnd) {
-    s_hWnd = hWnd;
+    s_hWnd.store(hWnd, std::memory_order_release);
     s_initialMonitorsEvaluated = false;
     auto dq = winrt::Microsoft::UI::Dispatching::DispatcherQueue::GetForCurrentThread();
     if (dq) {
@@ -221,7 +222,7 @@ void Uninit() {
         s_exactTimer.Stop();
         s_exactTimer = nullptr;
     }
-    s_hWnd = NULL;
+    s_hWnd.store(NULL, std::memory_order_release);
     s_initialMonitorsEvaluated = false;
     s_hasAcDcOverride = false;
     s_acDcOverride = false;
@@ -423,7 +424,7 @@ static bool GetDesiredEnergyStateAndBrightnessForConfig(const MonitorControlConf
 }
 
 static void ScheduleExactNextSecondIfImminent(const MonitorControlConfig& cfg, const SYSTEMTIME& st) {
-    if ((!s_hWnd && !s_exactTimer) || !cfg.scheduleEnabled) return;
+    if ((!s_hWnd.load(std::memory_order_acquire) && !s_exactTimer) || !cfg.scheduleEnabled) return;
     int nowM = st.wHour * 60 + st.wMinute;
     int nextM = (nowM + 1) % 1440;
     bool hit = false;
@@ -496,7 +497,7 @@ static void ProcessGradualTransitions() {
         int sentB = tr.lastSentBrightness;
         bool shouldUpdateTick = false;
 
-        if (now - tr.lastSentTick >= kMinGradualIntervalMs || progress >= 1.0) {
+        if (now - tr.lastSentTick + 1000ULL >= kMinGradualIntervalMs || progress >= 1.0) {
             shouldUpdateTick = true;
             int minB = 0, maxB = 100;
             g_MonitorManager.GetTargetBounds(tr.targetId, minB, maxB);

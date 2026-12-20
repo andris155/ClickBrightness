@@ -38,6 +38,7 @@ static DWORD s_wheelHookThreadId = 0;
 static std::mutex s_wheelHookCtrlMutex;
 static std::condition_variable s_wheelHookReadyCv;
 static bool s_wheelHookReady = false;
+static bool s_wheelHookActive = false;
 
 struct MainTrayKeyBinding {
     UINT token;
@@ -200,10 +201,26 @@ static LRESULT CALLBACK TrayWheelHookProc(int nCode, WPARAM wParam, LPARAM lPara
 
 static void StartWheelHookThread()
 {
+    std::thread staleThread;
+    {
+        std::unique_lock<std::mutex> lock(s_wheelHookCtrlMutex);
+        if (s_wheelHookThread.joinable())
+        {
+            if (s_wheelHookActive) return;
+            staleThread = std::move(s_wheelHookThread);
+            s_wheelHookThreadId = 0;
+        }
+    }
+    if (staleThread.joinable())
+    {
+        staleThread.join();
+    }
+
     std::unique_lock<std::mutex> lock(s_wheelHookCtrlMutex);
     if (s_wheelHookThread.joinable()) return;
 
     s_wheelHookReady = false;
+    s_wheelHookActive = false;
     s_wheelHookThreadId = 0;
     s_wheelHookThread = std::thread([]()
     {
@@ -216,6 +233,7 @@ static void StartWheelHookThread()
             std::lock_guard<std::mutex> lk(s_wheelHookCtrlMutex);
             s_wheelHookThreadId = GetCurrentThreadId();
             s_hTrayWheelHook = hook;
+            s_wheelHookActive = (hook != NULL);
             s_wheelHookReady = true;
         }
         s_wheelHookReadyCv.notify_all();
@@ -233,6 +251,7 @@ static void StartWheelHookThread()
             {
                 s_hTrayWheelHook = NULL;
             }
+            s_wheelHookActive = false;
         }
     });
 
@@ -743,19 +762,22 @@ void TrayIcon::UpdateWheelHook() {
         }
 
         // Collect separate-mode monitor bindings targeting the main tray icon
-        for (const auto& kv : g_Settings.monitorConfigs) {
-            if (_wcsicmp(kv.first.c_str(), g_Settings.mainMonitorId.c_str()) == 0) continue;
-            const auto& cfg = kv.second;
-            if (!cfg.enabled || cfg.controlMode != 1) continue;
-            if (cfg.trayMainWheelEnabled && cfg.trayMainWheelKey != 0) {
-                MainTrayKeyBinding b;
-                b.token = getStableToken(kv.first);
-                b.targetMonitorId = kv.first;
-                b.key = cfg.trayMainWheelKey;
-                b.mods = cfg.trayMainWheelMods;
-                b.step = (std::clamp)(cfg.trayMainWheelStep, 1, 50);
-                b.showOsd = cfg.trayMainWheelShowOsd;
-                newBindings.push_back(std::move(b));
+        {
+            std::lock_guard<std::recursive_mutex> cfgLock(AppSettings::GetMutex());
+            for (const auto& kv : g_Settings.monitorConfigs) {
+                if (_wcsicmp(kv.first.c_str(), g_Settings.mainMonitorId.c_str()) == 0) continue;
+                const auto& cfg = kv.second;
+                if (!cfg.enabled || cfg.controlMode != 1) continue;
+                if (cfg.trayMainWheelEnabled && cfg.trayMainWheelKey != 0) {
+                    MainTrayKeyBinding b;
+                    b.token = getStableToken(kv.first);
+                    b.targetMonitorId = kv.first;
+                    b.key = cfg.trayMainWheelKey;
+                    b.mods = cfg.trayMainWheelMods;
+                    b.step = (std::clamp)(cfg.trayMainWheelStep, 1, 50);
+                    b.showOsd = cfg.trayMainWheelShowOsd;
+                    newBindings.push_back(std::move(b));
+                }
             }
         }
 

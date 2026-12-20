@@ -91,6 +91,7 @@ namespace winrt::ClickBrightness::implementation
             winrt::Microsoft::UI::Xaml::Controls::TextBlock header{ nullptr };
             winrt::Microsoft::UI::Xaml::Controls::Slider slider{ nullptr };
             winrt::Microsoft::UI::Xaml::Controls::StackPanel sepButtons{ nullptr };
+            std::shared_ptr<bool> isDragging;
         };
         std::vector<SyncSliderEntry> m_syncEntries;
         std::map<std::wstring, int> m_pendingSeparateBrightness;

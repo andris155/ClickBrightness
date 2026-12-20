@@ -5,6 +5,7 @@
 #include <string>
 #include <vector>
 #include <map>
+#include <mutex>
 
 struct ScheduleSlot {
     int hour = 12;
@@ -328,6 +329,7 @@ struct AppSettings {
         return count > 0;
     }
 
+    static std::recursive_mutex& GetMutex();
     void Load();
     void ResetToDefaults();
     void Save() const;

@@ -9,6 +9,11 @@
 
 AppSettings g_Settings;
 
+std::recursive_mutex& AppSettings::GetMutex() {
+    static std::recursive_mutex s_mutex;
+    return s_mutex;
+}
+
 namespace {
 struct IniFile {
     std::unordered_map<std::wstring, std::unordered_map<std::wstring, std::wstring>> sections;
@@ -161,6 +166,7 @@ const std::wstring& AppSettings::GetIniFilePath() {
 }
 
 void AppSettings::ResetToDefaults() {
+    std::lock_guard<std::recursive_mutex> lock(GetMutex());
     int savedCachedBrightness = cachedBrightness;
     bool savedStartWithWindows = startWithWindows;
     int savedSimCount = simulateMonitorsCount;
@@ -219,6 +225,8 @@ bool AppSettings::ImportFromFile(const std::wstring& path) {
     if (!iniFile.LoadFromFile(path)) {
         return false;
     }
+
+    std::lock_guard<std::recursive_mutex> lock(GetMutex());
 
     const bool isImport = (_wcsicmp(path.c_str(), GetIniFilePath().c_str()) != 0);
     if (isImport) {
@@ -624,6 +632,7 @@ void AppSettings::Save() const {
 
 bool AppSettings::ExportToFile(const std::wstring& path) const {
     if (path.empty()) return false;
+    std::lock_guard<std::recursive_mutex> lock(GetMutex());
     const std::wstring& ini = path;
 
     std::wstring out;
@@ -1090,6 +1099,7 @@ std::wstring AppSettings::FormatColor(COLORREF c) {
 }
 
 bool AppSettings::IsMonitorSelected(const std::wstring& monitorId) const {
+    std::lock_guard<std::recursive_mutex> lock(GetMutex());
     auto it = monitorConfigs.find(monitorId);
     if (it != monitorConfigs.end()) {
         return it->second.enabled;
@@ -1099,6 +1109,7 @@ bool AppSettings::IsMonitorSelected(const std::wstring& monitorId) const {
 
 bool AppSettings::IsDdcModelBlocked(const std::wstring& modelId) const {
     if (modelId.empty()) return false;
+    std::lock_guard<std::recursive_mutex> lock(GetMutex());
     for (const auto& kv : monitorConfigs) {
         if (!kv.second.blockDdcCi) continue;
         std::wstring key = kv.first;
@@ -1124,6 +1135,7 @@ std::wstring AppSettings::SanitizeMonitorName(const std::wstring& name, size_t m
 }
 
 MonitorControlConfig& AppSettings::GetOrCreateMonitorConfig(const std::wstring& monitorId, const std::wstring& defaultName) {
+    std::lock_guard<std::recursive_mutex> lock(GetMutex());
     auto it = monitorConfigs.find(monitorId);
     if (it != monitorConfigs.end()) {
         if (it->second.customName.empty() && !defaultName.empty()) {
@@ -1146,6 +1158,7 @@ MonitorControlConfig& AppSettings::GetOrCreateMonitorConfig(const std::wstring& 
 }
 
 const MonitorControlConfig* AppSettings::FindMonitorConfig(const std::wstring& monitorId) const {
+    std::lock_guard<std::recursive_mutex> lock(GetMutex());
     auto it = monitorConfigs.find(monitorId);
     return (it != monitorConfigs.end()) ? &it->second : nullptr;
 }
@@ -1213,6 +1226,7 @@ void AppSettings::ClearMatchingTrayWheelKey(MonitorControlConfig& cfg, UINT vk, 
 }
 
 MonitorControlConfig AppSettings::GetEffectiveMonitorConfig(const std::wstring& monitorId) const {
+    std::lock_guard<std::recursive_mutex> lock(GetMutex());
     auto it = monitorConfigs.find(monitorId);
     if (it != monitorConfigs.end() && it->second.controlMode == 1) {
         return it->second;

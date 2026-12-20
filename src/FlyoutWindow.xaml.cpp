@@ -970,7 +970,7 @@ namespace winrt::ClickBrightness::implementation
 
                 SyncHeadersPanel().Children().Append(hdr);
                 SyncMonitorsPanel().Children().Append(colHost);
-                m_syncEntries.push_back({ mon.id, monName, isSeparate, hdr, sl, sepButtons });
+                m_syncEntries.push_back({ mon.id, monName, isSeparate, hdr, sl, sepButtons, isDraggingSep });
                 ApplySliderBrushesForControl(sl, mon.id);
             }
         }
@@ -1787,8 +1787,9 @@ namespace winrt::ClickBrightness::implementation
                 m_separateDragCount = 0;
                 for (const auto& entry : m_syncEntries)
                 {
-                    if (entry.isSeparate && entry.slider)
+                    if (entry.isSeparate && entry.slider && entry.isDragging && *entry.isDragging)
                     {
+                        *entry.isDragging = false;
                         int minB = 0, maxB = 100;
                         g_MonitorManager.GetTargetBounds(entry.monitorId, minB, maxB);
                         int v = (std::clamp)(static_cast<int>(std::round(entry.slider.Value())), minB, maxB);

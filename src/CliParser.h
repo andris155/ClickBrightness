@@ -271,11 +271,11 @@ inline CliCommand ParseCommandLine(const std::wstring& cmdLine)
         {
             skipArgIndices.push_back(i);
         }
-        else if (arg.rfind(L"--monitor=", 0) == 0)
+        else if (arg.size() > 10 && _wcsnicmp(arg.c_str(), L"--monitor=", 10) == 0)
         {
             cmd.monitorSelector = arg.substr(10);
         }
-        else if (arg.rfind(L"-mon=", 0) == 0)
+        else if (arg.size() > 5 && _wcsnicmp(arg.c_str(), L"-mon=", 5) == 0)
         {
             cmd.monitorSelector = arg.substr(5);
         }
@@ -286,7 +286,8 @@ inline CliCommand ParseCommandLine(const std::wstring& cmdLine)
         if (std::find(skipArgIndices.begin(), skipArgIndices.end(), i) != skipArgIndices.end()) continue;
         std::wstring arg = argv[i];
         if (_wcsicmp(arg.c_str(), L"--monitor") == 0 || _wcsicmp(arg.c_str(), L"-mon") == 0 ||
-            arg.rfind(L"--monitor=", 0) == 0 || arg.rfind(L"-mon=", 0) == 0 ||
+            (arg.size() >= 10 && _wcsnicmp(arg.c_str(), L"--monitor=", 10) == 0) ||
+            (arg.size() >= 5 && _wcsnicmp(arg.c_str(), L"-mon=", 5) == 0) ||
             _wcsicmp(arg.c_str(), L"--all") == 0 || _wcsicmp(arg.c_str(), L"-a") == 0)
         {
             continue;

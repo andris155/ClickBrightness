@@ -520,7 +520,7 @@ static LRESULT CALLBACK MainWndProc(HWND hwnd, UINT uMsg, WPARAM wParam, LPARAM 
                 for (const auto& tgt : getCliTargets())
                 {
                     const auto& effCfg = g_Settings.GetEffectiveMonitorConfig(tgt.empty() ? g_Settings.mainMonitorId : tgt);
-                    int delta = (cmd.value > 0) ? cmd.value : effCfg.hotkeyStep;
+                    int delta = (cmd.value >= 0) ? cmd.value : effCfg.hotkeyStep;
                     g_OverlayWindow.TriggerBrightnessDeltaForTarget(tgt, +delta, cmd.showOsd);
                 }
                 return 1;
@@ -531,7 +531,7 @@ static LRESULT CALLBACK MainWndProc(HWND hwnd, UINT uMsg, WPARAM wParam, LPARAM 
                 for (const auto& tgt : getCliTargets())
                 {
                     const auto& effCfg = g_Settings.GetEffectiveMonitorConfig(tgt.empty() ? g_Settings.mainMonitorId : tgt);
-                    int delta = (cmd.value > 0) ? cmd.value : effCfg.hotkeyStep;
+                    int delta = (cmd.value >= 0) ? cmd.value : effCfg.hotkeyStep;
                     g_OverlayWindow.TriggerBrightnessDeltaForTarget(tgt, -delta, cmd.showOsd);
                 }
                 return 1;
@@ -1589,7 +1589,7 @@ namespace winrt::ClickBrightness::implementation
                 for (const auto& tgt : getColdCliTargets())
                 {
                     const auto& effCfg = g_Settings.GetEffectiveMonitorConfig(tgt.empty() ? g_Settings.mainMonitorId : tgt);
-                    int delta = (cmd.value > 0) ? cmd.value : effCfg.hotkeyStep;
+                    int delta = (cmd.value >= 0) ? cmd.value : effCfg.hotkeyStep;
                     g_OverlayWindow.TriggerBrightnessDeltaForTarget(tgt, +delta, cmd.showOsd);
                 }
                 break;
@@ -1597,7 +1597,7 @@ namespace winrt::ClickBrightness::implementation
                 for (const auto& tgt : getColdCliTargets())
                 {
                     const auto& effCfg = g_Settings.GetEffectiveMonitorConfig(tgt.empty() ? g_Settings.mainMonitorId : tgt);
-                    int delta = (cmd.value > 0) ? cmd.value : effCfg.hotkeyStep;
+                    int delta = (cmd.value >= 0) ? cmd.value : effCfg.hotkeyStep;
                     g_OverlayWindow.TriggerBrightnessDeltaForTarget(tgt, -delta, cmd.showOsd);
                 }
                 break;
