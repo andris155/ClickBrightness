@@ -18,4 +18,5 @@ void ShowSettingsAboutPage();
 void CloseSettingsWindow();
 void OnSettingsThemeChanged();
 void OnSettingsDisplayChanged();
+void SyncPowerStatePollTimer();
 void ExitApp();

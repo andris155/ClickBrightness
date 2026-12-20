@@ -23,6 +23,7 @@
 #include "ScheduleManager.h"
 
 extern void ExitApp();
+extern void SyncPowerStatePollTimer();
 
 #include <microsoft.ui.xaml.window.h>
 #include <winrt/Microsoft.UI.Composition.SystemBackdrops.h>
@@ -1697,6 +1698,7 @@ namespace winrt::ClickBrightness::implementation
             g_Settings.disableTurnedOffControl = on;
             DisableTurnedOffControlStatusText().Text(on ? g_Loc.Get(L"Common_On", L"On") : g_Loc.Get(L"Common_Off", L"Off"));
             ApplyAndSave();
+            SyncPowerStatePollTimer();
             if (on)
             {
                 g_MonitorManager.RefreshExternalPowerStatesAsync();

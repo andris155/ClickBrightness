@@ -165,7 +165,6 @@ static void StartMonitorRetryTimer();
 static void StartWakeResyncTimer();
 static void StartPowerStatusResyncTimer(int ms);
 static void StartPowerRuleDelayTimer();
-static void StartPowerStatePollTimer();
 static void StartPresetToggleReleaseTimer();
 
 static void UnsubscribePowerManager()
@@ -196,11 +195,13 @@ static void HandleDisplayStatusChange()
     {
         StopTimer(s_wakeResyncTimer);
         g_MonitorManager.OnDisplayPowerOff();
+        SyncPowerStatePollTimer();
     }
     else
     {
         bool wasOff = !g_MonitorManager.IsDisplayPoweredOn();
         g_MonitorManager.OnDisplayPowerOn();
+        SyncPowerStatePollTimer();
         ScheduleManager::Refresh();
         ScheduleManager::CheckPowerRules();
         if (wasOff)
@@ -220,10 +221,12 @@ static void HandleSuspendStatusChange()
     {
         StopTimer(s_wakeResyncTimer);
         g_MonitorManager.OnPowerSuspend();
+        SyncPowerStatePollTimer();
     }
     else if (status == SystemSuspendStatus::AutoResume || status == SystemSuspendStatus::ManualResume)
     {
         g_MonitorManager.OnPowerResume();
+        SyncPowerStatePollTimer();
         int b = g_MonitorManager.GetCachedBrightness();
         g_TrayIcon.UpdateBrightness(b);
         ScheduleManager::OnPowerResume();
@@ -239,6 +242,7 @@ static void OnGpuResetCooldownTick()
 
     // 1. Re-initialize physical monitors on the new display/GPU state
     g_MonitorManager.Reinitialize();
+    SyncPowerStatePollTimer();
     g_HotkeyManager.RegisterAll(g_hMainWnd);
 
     // 2. Recreate tray graphics (DPI/theme), and only tear down XAML backdrops on actual GPU/session resets
@@ -425,8 +429,17 @@ static void StartPowerRuleDelayTimer()
     s_powerRuleDelayTimer.Start();
 }
 
-static void StartPowerStatePollTimer()
+void SyncPowerStatePollTimer()
 {
+    bool shouldPoll = g_hMainWnd &&
+                      (g_Settings.disableTurnedOffControl || g_MonitorManager.HasUnresponsiveMonitor()) &&
+                      g_MonitorManager.IsDisplayPoweredOn();
+    if (!shouldPoll)
+    {
+        StopTimer(s_powerStatePollTimer);
+        return;
+    }
+
     auto dq = winrt::Microsoft::UI::Dispatching::DispatcherQueue::GetForCurrentThread();
     if (!dq) return;
     if (!s_powerStatePollTimer)
@@ -440,10 +453,16 @@ static void StartPowerStatePollTimer()
             {
                 g_MonitorManager.RefreshExternalPowerStatesAsync();
             }
+            else
+            {
+                StopTimer(s_powerStatePollTimer);
+            }
         });
     }
-    s_powerStatePollTimer.Stop();
-    s_powerStatePollTimer.Start();
+    if (!s_powerStatePollTimer.IsRunning())
+    {
+        s_powerStatePollTimer.Start();
+    }
 }
 
 static void StartPresetToggleReleaseTimer()
@@ -649,6 +668,7 @@ static LRESULT CALLBACK MainWndProc(HWND hwnd, UINT uMsg, WPARAM wParam, LPARAM 
 
     case WM_APP_BRIGHTNESS_UPDATED:
     {
+        SyncPowerStatePollTimer();
         if (g_OverlayWindow.HasPendingChange() || g_FlyoutWindow.IsInteracting())
         {
             return 0;
@@ -663,6 +683,7 @@ static LRESULT CALLBACK MainWndProc(HWND hwnd, UINT uMsg, WPARAM wParam, LPARAM 
 
     case WM_APP_POWER_STATE_UPDATED:
     {
+        SyncPowerStatePollTimer();
         if (g_OverlayWindow.HasPendingChange() || g_FlyoutWindow.IsInteracting())
         {
             return 0;
@@ -1168,10 +1189,12 @@ static LRESULT CALLBACK MainWndProc(HWND hwnd, UINT uMsg, WPARAM wParam, LPARAM 
             {
                 StopTimer(s_wakeResyncTimer);
                 g_MonitorManager.OnPowerSuspend();
+                SyncPowerStatePollTimer();
             }
             else if (wParam == PBT_APMRESUMEAUTOMATIC || wParam == PBT_APMRESUMESUSPEND)
             {
                 g_MonitorManager.OnPowerResume();
+                SyncPowerStatePollTimer();
                 int b = g_MonitorManager.GetCachedBrightness();
                 g_TrayIcon.UpdateBrightness(b);
                 ScheduleManager::OnPowerResume();
@@ -1423,8 +1446,8 @@ namespace winrt::ClickBrightness::implementation
                     g_HotkeyManager.RegisterAll(g_hMainWnd);
                 }
 
-                // Low-frequency (5s) background check for external monitor power state (VCP 0xD6)
-                StartPowerStatePollTimer();
+                // Low-frequency (5s) background check for external monitor power state (VCP 0xD6), active only when needed
+                SyncPowerStatePollTimer();
             }
 
             // Pre-create main flyout immediately; defer secondary prewarms (OSD & separate-monitor flyout)
