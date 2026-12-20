@@ -1144,15 +1144,13 @@ static LRESULT CALLBACK MainWndProc(HWND hwnd, UINT uMsg, WPARAM wParam, LPARAM 
     case WM_SETTINGCHANGE:
     case WM_THEMECHANGED:
     case WM_DWMCOLORIZATIONCOLORCHANGED:
+    case WM_SYSCOLORCHANGE:
     {
-        if (!s_uiColorChangedSubscribed)
-        {
-            ThemeHelper::GetAccentColors(true);
-            g_OverlayWindow.OnThemeChanged();
-            g_FlyoutWindow.OnThemeChanged();
-            g_TrayIcon.OnThemeChanged();
-            OnSettingsThemeChanged();
-        }
+        ThemeHelper::GetAccentColors(true);
+        g_OverlayWindow.OnThemeChanged();
+        g_FlyoutWindow.OnThemeChanged();
+        g_TrayIcon.OnThemeChanged();
+        OnSettingsThemeChanged();
         return 0;
     }
 
