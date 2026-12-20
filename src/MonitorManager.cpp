@@ -26,6 +26,7 @@ struct DisplayConfigTargetInfo {
     std::wstring friendlyName;
     std::wstring modelId;
     std::wstring connectionName;
+    bool isInternal = false;
 };
 
 struct ActiveDisplayDeviceInfo {
@@ -201,10 +202,11 @@ static DisplayConfigSummary QueryDisplayConfigInfo() {
         summary.modelIds[sourceName.viewGdiDeviceName].push_back(modelId);
         summary.connectionNames[sourceName.viewGdiDeviceName].push_back(connName);
         std::wstring devInstId = ExtractDeviceInstanceIdFromPath(targetName.monitorDevicePath);
+        bool isInternal = IsInternalOutputTechnology(paths[i].targetInfo.outputTechnology);
         if (!devInstId.empty()) {
-            summary.targets.push_back({ devInstId, sourceName.viewGdiDeviceName, friendly, modelId, connName });
+            summary.targets.push_back({ devInstId, sourceName.viewGdiDeviceName, friendly, modelId, connName, isInternal });
         }
-        if (IsInternalOutputTechnology(paths[i].targetInfo.outputTechnology) && summary.internalDeviceName.empty()) {
+        if (isInternal && summary.internalDeviceName.empty()) {
             summary.internalDeviceName = sourceName.viewGdiDeviceName;
             summary.internalFriendlyName = !friendly.empty() ? friendly : L"Internal Display";
         }
@@ -678,6 +680,7 @@ static BOOL CALLBACK MonitorEnumCallback(HMONITOR hMonitor, HDC hdcMonitor, LPRE
                 std::wstring modelId;
                 std::wstring dispFriendly;
                 std::wstring connLabel;
+                bool targetIsInternal = false;
                 bool matchedTarget = false;
 
                 // 1) Unambiguous physical description match against QueryDisplayConfig targets
@@ -703,6 +706,7 @@ static BOOL CALLBACK MonitorEnumCallback(HMONITOR hMonitor, HDC hdcMonitor, LPRE
                             modelId = descTarget->modelId;
                             dispFriendly = descTarget->friendlyName;
                             connLabel = descTarget->connectionName;
+                            targetIsInternal = descTarget->isInternal;
                             ctx->claimedTargetKeys.insert(descTarget->deviceInstanceId);
                             matchedTarget = true;
                         }
@@ -724,6 +728,7 @@ static BOOL CALLBACK MonitorEnumCallback(HMONITOR hMonitor, HDC hdcMonitor, LPRE
                                         if (_wcsicmp(t.deviceInstanceId.c_str(), dev.deviceInstanceId.c_str()) == 0) {
                                             dispFriendly = t.friendlyName;
                                             connLabel = t.connectionName;
+                                            targetIsInternal = t.isInternal;
                                             if (modelId.empty()) modelId = t.modelId;
                                             break;
                                         }
@@ -746,6 +751,7 @@ static BOOL CALLBACK MonitorEnumCallback(HMONITOR hMonitor, HDC hdcMonitor, LPRE
                                     modelId = t.modelId;
                                     dispFriendly = t.friendlyName;
                                     connLabel = t.connectionName;
+                                    targetIsInternal = t.isInternal;
                                     ctx->claimedTargetKeys.insert(t.deviceInstanceId);
                                     matchedTarget = true;
                                 }
@@ -753,6 +759,19 @@ static BOOL CALLBACK MonitorEnumCallback(HMONITOR hMonitor, HDC hdcMonitor, LPRE
                             }
                             foundCount++;
                         }
+                    }
+                }
+
+                if (targetIsInternal && !devName.empty()) {
+                    bool isClaimedInternal = false;
+                    for (const auto& ex : ctx->excludedWmiDevices) {
+                        if (_wcsicmp(devName.c_str(), ex.c_str()) == 0) {
+                            isClaimedInternal = true;
+                            break;
+                        }
+                    }
+                    if (isClaimedInternal) {
+                        continue; // Already claimed by WMI internal panel in cloned display setup
                     }
                 }
 
@@ -1843,7 +1862,26 @@ void MonitorManager::WorkerLoop() {
             bool anyChanged = false;
             ULONGLONG checkNow = GetTickCount64();
             for (const auto& item : toCheck) {
-                bool isOff = IsExternalMonitorPoweredOffVcp(item.hPhysical);
+                bool isOff = false;
+                bool handleValid = false;
+                {
+                    std::lock_guard<std::mutex> ioLock(m_ioMutex);
+                    {
+                        std::lock_guard<std::mutex> lock(m_mutex);
+                        for (const auto& mon : m_monitors) {
+                            if (!mon.isInternal && !mon.ddcBlocked && mon.hPhysical == item.hPhysical) {
+                                handleValid = true;
+                                break;
+                            }
+                        }
+                    }
+                    if (handleValid) {
+                        isOff = IsExternalMonitorPoweredOffVcp(item.hPhysical);
+                    }
+                }
+                if (!handleValid) {
+                    continue;
+                }
                 std::lock_guard<std::mutex> lock(m_mutex);
                 for (auto& mon : m_monitors) {
                     if (!mon.isInternal && mon.hPhysical == item.hPhysical) {
