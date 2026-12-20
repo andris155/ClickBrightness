@@ -24,6 +24,8 @@ enum class CliAction {
     ListMonitors,
     SimAc,
     SimDc,
+    SimHdr,
+    SimSdr,
     Exit
 };
 
@@ -95,6 +97,8 @@ inline std::wstring GetHelpText()
            L"  --settings, -s              Open the Settings configuration window\r\n"
            L"  --sim-ac                    Simulate AC power mode (for battery brightness testing)\r\n"
            L"  --sim-dc, --sim-battery     Simulate DC/battery mode (for battery brightness testing)\r\n"
+           L"  --sim-hdr                   Simulate HDR enabled on simulated monitors\r\n"
+           L"  --sim-sdr                   Simulate HDR disabled (SDR) on simulated monitors\r\n"
            L"  --exit, -e                  Cleanly terminate running background instance\r\n"
            L"  --help, -h, /?              Show this help information\r\n\r\n"
            L"Options:\r\n"
@@ -325,6 +329,16 @@ inline CliCommand ParseCommandLine(const std::wstring& cmdLine)
         if (_wcsicmp(arg.c_str(), L"--sim-dc") == 0 || _wcsicmp(arg.c_str(), L"--sim-battery") == 0)
         {
             cmd.action = CliAction::SimDc;
+            break;
+        }
+        if (_wcsicmp(arg.c_str(), L"--sim-hdr") == 0)
+        {
+            cmd.action = CliAction::SimHdr;
+            break;
+        }
+        if (_wcsicmp(arg.c_str(), L"--sim-sdr") == 0)
+        {
+            cmd.action = CliAction::SimSdr;
             break;
         }
 

@@ -1258,10 +1258,18 @@ void MonitorManager::EnumMonitorsInternal() {
                 info.isPrimary = false;
                 info.isInternal = false;
             }
+            const auto* cfg = g_Settings.FindMonitorConfig(info.id);
+            bool simHdr = g_Settings.cliSimulateHdr;
+            bool preferDdcOverHdr = (cfg && cfg->preferDdcOverHdr);
+            info.displayIsHdr = simHdr;
+            info.isHdr = simHdr && !preferDdcOverHdr;
+            if (info.isHdr) {
+                info.description = info.isInternal ? L"Simulated Internal Panel (HDR)" : L"Simulated Display (HDR)";
+            }
             auto prevIt = prevSimValues.find(info.id);
             if (prevIt != prevSimValues.end()) {
                 info.currentBrightness = prevIt->second;
-            } else if (const auto* cfg = g_Settings.FindMonitorConfig(info.id)) {
+            } else if (cfg) {
                 info.currentBrightness = (DWORD)(std::clamp)(cfg->cachedBrightness, 0, 100);
             } else {
                 info.currentBrightness = (i == 0) ? 60 : 50;

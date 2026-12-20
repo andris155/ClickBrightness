@@ -320,6 +320,7 @@ struct AppSettings {
     // Debug / Simulation Mode (0 = disabled, 1-16 = simulated monitors)
     int simulateMonitorsCount = 0;
     int cliSimulateMonitorsOverride = -1;
+    bool cliSimulateHdr = false;
     std::wstring cliSimulateVersionOverride;
 
     bool IsSimulatedMode() const {

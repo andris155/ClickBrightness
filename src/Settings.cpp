@@ -165,6 +165,7 @@ void AppSettings::ResetToDefaults() {
     bool savedStartWithWindows = startWithWindows;
     int savedSimCount = simulateMonitorsCount;
     int savedCliSimOverride = cliSimulateMonitorsOverride;
+    bool savedCliSimHdr = cliSimulateHdr;
     std::wstring savedCliSimVersionOverride = cliSimulateVersionOverride;
     std::wstring savedMainMonitorId = mainMonitorId;
     auto savedConfigs = monitorConfigs;
@@ -175,6 +176,7 @@ void AppSettings::ResetToDefaults() {
     startWithWindows = savedStartWithWindows;
     simulateMonitorsCount = savedSimCount;
     cliSimulateMonitorsOverride = savedCliSimOverride;
+    cliSimulateHdr = savedCliSimHdr;
     cliSimulateVersionOverride = savedCliSimVersionOverride;
     mainMonitorId = savedMainMonitorId;
     monitorConfigs = std::move(savedConfigs);
@@ -238,6 +240,7 @@ bool AppSettings::ImportFromFile(const std::wstring& path) {
     auto applyIni = [&](const IniFile& f, bool importMode) {
         int savedSimCount = simulateMonitorsCount;
         int savedCliSimOverride = cliSimulateMonitorsOverride;
+        bool savedCliSimHdr = cliSimulateHdr;
         std::wstring savedCliSimVersionOverride = cliSimulateVersionOverride;
         bool savedHasPlacement = settingsWindowHasPlacement;
         int savedWinX = settingsWindowX;
@@ -384,6 +387,7 @@ bool AppSettings::ImportFromFile(const std::wstring& path) {
             settingsWindowMaximized = savedWinMax;
             simulateMonitorsCount = savedSimCount;
             cliSimulateMonitorsOverride = savedCliSimOverride;
+            cliSimulateHdr = savedCliSimHdr;
             cliSimulateVersionOverride = savedCliSimVersionOverride;
         } else {
             settingsWindowHasPlacement = (f.GetInt(L"State", L"SettingsWindowHasPlacement", 0) != 0);

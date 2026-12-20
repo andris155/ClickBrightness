@@ -596,6 +596,18 @@ static LRESULT CALLBACK MainWndProc(HWND hwnd, UINT uMsg, WPARAM wParam, LPARAM 
                 ScheduleManager::OnAcDcBroadcast(true, cmd.showOsd, true);
                 return 1;
             }
+            case CliAction::SimHdr:
+            {
+                g_Settings.cliSimulateHdr = true;
+                g_MonitorManager.Reinitialize();
+                return 1;
+            }
+            case CliAction::SimSdr:
+            {
+                g_Settings.cliSimulateHdr = false;
+                g_MonitorManager.Reinitialize();
+                return 1;
+            }
             case CliAction::Exit:
             {
                 PostMessageW(hwnd, WM_COMMAND, MAKEWPARAM(IDM_TRAY_EXIT, 0), 0);

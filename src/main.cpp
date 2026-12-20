@@ -68,6 +68,14 @@ int WINAPI wWinMain(_In_ HINSTANCE hInstance, _In_opt_ HINSTANCE hPrevInstance, 
             }
         };
         tryParseSimVersion(fullCmd);
+
+        std::wstring lowerCmd = fullCmd;
+        if (!lowerCmd.empty()) CharLowerBuffW(&lowerCmd[0], (DWORD)lowerCmd.size());
+        if (lowerCmd.find(L"--sim-hdr") != std::wstring::npos) {
+            g_Settings.cliSimulateHdr = true;
+        } else if (lowerCmd.find(L"--sim-sdr") != std::wstring::npos) {
+            g_Settings.cliSimulateHdr = false;
+        }
     }
 
     // Initialize WinRT apartment early for AppLifecycle single-instance check
@@ -208,7 +216,8 @@ int WINAPI wWinMain(_In_ HINSTANCE hInstance, _In_opt_ HINSTANCE hPrevInstance, 
         return 0;
     }
 
-    if (cmd.action == CliAction::Exit || cmd.action == CliAction::SimAc || cmd.action == CliAction::SimDc)
+    if (cmd.action == CliAction::Exit || cmd.action == CliAction::SimAc || cmd.action == CliAction::SimDc ||
+        ((cmd.action == CliAction::SimHdr || cmd.action == CliAction::SimSdr) && !g_Settings.IsSimulatedMode()))
     {
         PrintToConsole(L"ClickBrightness is not running.\r\n");
         if (hMutex) { ReleaseMutex(hMutex); CloseHandle(hMutex); }
