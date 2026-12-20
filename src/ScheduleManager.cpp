@@ -162,8 +162,12 @@ void Init(HWND hWnd) {
                 using namespace winrt::Microsoft::Windows::System::Power;
                 s_powerSupplyToken = PowerManager::PowerSupplyStatusChanged([dq](auto&&, auto&&) {
                     dq.TryEnqueue([]() {
-                        bool onBattery = (PowerManager::PowerSupplyStatus() == PowerSupplyStatus::NotPresent);
-                        OnAcDcBroadcast(onBattery, true, true);
+                        try {
+                            bool onBattery = (PowerManager::PowerSupplyStatus() == PowerSupplyStatus::NotPresent);
+                            OnAcDcBroadcast(onBattery, true, true);
+                        } catch (...) {
+                            OnAcDcBroadcast(IsOnBatteryOnly(), true, true);
+                        }
                     });
                 });
                 s_energySaverToken = PowerManager::EnergySaverStatusChanged([dq](auto&&, auto&&) {
@@ -218,6 +222,10 @@ void Uninit() {
     }
     s_hWnd = NULL;
     s_initialMonitorsEvaluated = false;
+    s_hasAcDcOverride = false;
+    s_acDcOverride = false;
+    s_effectivePowerMode = -1;
+    s_applyingGradualStep = false;
     s_lastEvaluatedStates.clear();
     s_powerStates.clear();
 }

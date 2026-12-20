@@ -74,6 +74,7 @@ static void UnsubscribeAppNotifications()
 static bool EnsureAppNotificationsRegistered(winrt::Microsoft::UI::Dispatching::DispatcherQueue const& dq)
 {
     if (s_appNotificationRegistered) return true;
+    bool subscribed = false;
     try
     {
         using namespace winrt::Microsoft::Windows::AppNotifications;
@@ -87,12 +88,23 @@ static bool EnsureAppNotificationsRegistered(winrt::Microsoft::UI::Dispatching::
                     ShowSettingsAboutPage();
                 });
             });
+        subscribed = true;
         manager.Register();
         s_appNotificationRegistered = true;
         return true;
     }
     catch (...)
     {
+        if (subscribed)
+        {
+            try
+            {
+                winrt::Microsoft::Windows::AppNotifications::AppNotificationManager::Default()
+                    .NotificationInvoked(s_appNotificationToken);
+            }
+            catch (...) {}
+            s_appNotificationToken = {};
+        }
         s_appNotificationRegistered = false;
         return false;
     }
@@ -509,9 +521,11 @@ static LRESULT CALLBACK MainWndProc(HWND hwnd, UINT uMsg, WPARAM wParam, LPARAM 
     case WM_COPYDATA:
     {
         PCOPYDATASTRUCT pcds = (PCOPYDATASTRUCT)lParam;
-        if (pcds && pcds->lpData && pcds->dwData == 0xCB01)
+        if (pcds && pcds->lpData && pcds->dwData == 0xCB01 && pcds->cbData >= sizeof(wchar_t))
         {
-            std::wstring cmdStr = (const wchar_t*)pcds->lpData;
+            size_t wcharCount = pcds->cbData / sizeof(wchar_t);
+            std::wstring cmdStr(static_cast<const wchar_t*>(pcds->lpData), wcharCount);
+            while (!cmdStr.empty() && cmdStr.back() == L'\0') cmdStr.pop_back();
             CliCommand cmd = ParseCommandLine(cmdStr);
 
             auto getCliTargets = [&]() -> std::vector<std::wstring>
@@ -1101,7 +1115,7 @@ static LRESULT CALLBACK MainWndProc(HWND hwnd, UINT uMsg, WPARAM wParam, LPARAM 
         }
         else if (action == 4 && effCfg.hotkeyPresetToggleEnabled)
         {
-            int curB = g_MonitorManager.GetMonitorBrightnessById(targetMonId);
+            int curB = g_MonitorManager.GetTargetControlBrightness(targetMonId);
             int p1 = effCfg.hotkeyPresetToggle1Brightness;
             int p2 = effCfg.hotkeyPresetToggle2Brightness;
             int target = (curB == p1) ? p2 : ((curB == p2) ? p1 : (abs(curB - p1) < abs(curB - p2) ? p2 : p1));
@@ -1541,6 +1555,38 @@ namespace winrt::ClickBrightness::implementation
             LPWSTR cmdLine = GetCommandLineW();
             CliCommand cmd = ParseCommandLine(cmdLine ? cmdLine : L"");
 
+            auto getColdCliTargets = [&]() -> std::vector<std::wstring>
+            {
+                std::vector<std::wstring> targets;
+                if (cmd.allMonitors)
+                {
+                    targets.push_back(L"");
+                    for (const auto& mon : g_MonitorManager.GetMonitors())
+                    {
+                        if (!g_Settings.mainMonitorId.empty() && _wcsicmp(mon.id.c_str(), g_Settings.mainMonitorId.c_str()) == 0)
+                            continue;
+                        const auto* cfg = g_Settings.FindMonitorConfig(mon.id);
+                        if (cfg && cfg->enabled && cfg->controlMode == 1)
+                        {
+                            targets.push_back(mon.id);
+                        }
+                    }
+                }
+                else if (!cmd.monitorSelector.empty())
+                {
+                    std::wstring resolvedId;
+                    if (ResolveCliMonitorTarget(g_MonitorManager, cmd.monitorSelector, resolvedId))
+                    {
+                        targets.push_back(resolvedId);
+                    }
+                }
+                else
+                {
+                    targets.push_back(L"");
+                }
+                return targets;
+            };
+
             switch (cmd.action)
             {
             case CliAction::ShowSettings:
@@ -1550,47 +1596,65 @@ namespace winrt::ClickBrightness::implementation
             {
                 POINT pt;
                 GetCursorPos(&pt);
-                g_FlyoutWindow.Show(&pt);
+                std::wstring resolvedId;
+                if (!cmd.monitorSelector.empty())
+                {
+                    ResolveCliMonitorTarget(g_MonitorManager, cmd.monitorSelector, resolvedId);
+                }
+                g_FlyoutWindow.Show(&pt, resolvedId);
                 break;
             }
             case CliAction::SetBrightness:
                 if (cmd.value >= 0 && cmd.value <= 100)
                 {
-                    g_OverlayWindow.TriggerBrightnessSet(cmd.value, cmd.showOsd);
+                    for (const auto& tgt : getColdCliTargets())
+                    {
+                        g_OverlayWindow.TriggerBrightnessSetForTarget(tgt, cmd.value, cmd.showOsd);
+                    }
                 }
                 break;
             case CliAction::StepUp:
-            {
-                int delta = (cmd.value > 0) ? cmd.value : g_Settings.hotkeyStep;
-                g_OverlayWindow.TriggerBrightnessDelta(+delta, cmd.showOsd);
+                for (const auto& tgt : getColdCliTargets())
+                {
+                    const auto& effCfg = g_Settings.GetEffectiveMonitorConfig(tgt.empty() ? g_Settings.mainMonitorId : tgt);
+                    int delta = (cmd.value > 0) ? cmd.value : effCfg.hotkeyStep;
+                    g_OverlayWindow.TriggerBrightnessDeltaForTarget(tgt, +delta, cmd.showOsd);
+                }
                 break;
-            }
             case CliAction::StepDown:
-            {
-                int delta = (cmd.value > 0) ? cmd.value : g_Settings.hotkeyStep;
-                g_OverlayWindow.TriggerBrightnessDelta(-delta, cmd.showOsd);
+                for (const auto& tgt : getColdCliTargets())
+                {
+                    const auto& effCfg = g_Settings.GetEffectiveMonitorConfig(tgt.empty() ? g_Settings.mainMonitorId : tgt);
+                    int delta = (cmd.value > 0) ? cmd.value : effCfg.hotkeyStep;
+                    g_OverlayWindow.TriggerBrightnessDeltaForTarget(tgt, -delta, cmd.showOsd);
+                }
                 break;
-            }
             case CliAction::Preset1:
-                g_OverlayWindow.TriggerBrightnessSet(g_Settings.hotkeyPreset1Brightness, cmd.showOsd);
+                for (const auto& tgt : getColdCliTargets())
+                {
+                    const auto& effCfg = g_Settings.GetEffectiveMonitorConfig(tgt.empty() ? g_Settings.mainMonitorId : tgt);
+                    g_OverlayWindow.TriggerBrightnessSetForTarget(tgt, effCfg.hotkeyPreset1Brightness, cmd.showOsd);
+                }
                 break;
             case CliAction::Preset2:
-                g_OverlayWindow.TriggerBrightnessSet(g_Settings.hotkeyPreset2Brightness, cmd.showOsd);
+                for (const auto& tgt : getColdCliTargets())
+                {
+                    const auto& effCfg = g_Settings.GetEffectiveMonitorConfig(tgt.empty() ? g_Settings.mainMonitorId : tgt);
+                    g_OverlayWindow.TriggerBrightnessSetForTarget(tgt, effCfg.hotkeyPreset2Brightness, cmd.showOsd);
+                }
                 break;
             case CliAction::Toggle:
-            {
-                int curB = g_MonitorManager.GetCachedBrightness();
-                int p1 = g_Settings.hotkeyPresetToggle1Brightness;
-                int p2 = g_Settings.hotkeyPresetToggle2Brightness;
-                int target = (curB == p1) ? p2 : ((curB == p2) ? p1 : (abs(curB - p1) < abs(curB - p2) ? p2 : p1));
-                g_OverlayWindow.TriggerBrightnessSet(target, cmd.showOsd);
-                break;
-            }
-            default:
-                if (cmdLine && (wcsstr(cmdLine, L"--settings") || wcsstr(cmdLine, L"-s")))
+                for (const auto& tgt : getColdCliTargets())
                 {
-                    ShowSettingsWindow();
+                    const auto& effCfg = g_Settings.GetEffectiveMonitorConfig(tgt.empty() ? g_Settings.mainMonitorId : tgt);
+                    int curB = g_MonitorManager.GetTargetControlBrightness(tgt);
+                    int p1 = effCfg.hotkeyPresetToggle1Brightness;
+                    int p2 = effCfg.hotkeyPresetToggle2Brightness;
+                    int target = (curB == p1) ? p2 : ((curB == p2) ? p1 : (abs(curB - p1) < abs(curB - p2) ? p2 : p1));
+                    g_OverlayWindow.TriggerBrightnessSetForTarget(tgt, target, cmd.showOsd);
                 }
+                break;
+            default:
                 break;
             }
 
@@ -1610,6 +1674,7 @@ namespace winrt::ClickBrightness::implementation
                         {
                             dq.TryEnqueue([dq, res = std::move(res)]()
                             {
+                                if (!g_hMainWnd) return;
                                 if (res.status == UpdateManager::CheckStatus::UpdateAvailable)
                                 {
                                     g_Settings.lastUpdateCheckUnix = UpdateManager::GetCurrentUnixTime();

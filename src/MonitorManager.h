@@ -153,6 +153,7 @@ private:
     bool m_stopWorker;
 
     // Laptop Fn-key WMI event listener
+    std::mutex m_fnSyncMutex;
     std::thread m_fnSyncThread;
     std::atomic<bool> m_fnSyncRunning{ false };
     HANDLE m_fnSyncStopEvent{ NULL };

@@ -227,7 +227,7 @@ inline CliCommand ParseCommandLine(const std::wstring& cmdLine)
     if (!argv || argc <= 0) return cmd;
 
     // Check for --no-osd / --osd / --all / --monitor anywhere in arguments
-    int skipArgIdx = -1;
+    std::vector<int> skipArgIndices;
     for (int i = 0; i < argc; ++i)
     {
         std::wstring arg = argv[i];
@@ -248,7 +248,7 @@ inline CliCommand ParseCommandLine(const std::wstring& cmdLine)
             if (i + 1 < argc)
             {
                 cmd.monitorSelector = argv[i + 1];
-                skipArgIdx = i + 1;
+                skipArgIndices.push_back(i + 1);
                 ++i;
             }
         }
@@ -264,7 +264,7 @@ inline CliCommand ParseCommandLine(const std::wstring& cmdLine)
 
     for (int i = 0; i < argc; ++i)
     {
-        if (i == skipArgIdx) continue;
+        if (std::find(skipArgIndices.begin(), skipArgIndices.end(), i) != skipArgIndices.end()) continue;
         std::wstring arg = argv[i];
         if (_wcsicmp(arg.c_str(), L"--monitor") == 0 || _wcsicmp(arg.c_str(), L"-mon") == 0 ||
             arg.rfind(L"--monitor=", 0) == 0 || arg.rfind(L"-mon=", 0) == 0 ||

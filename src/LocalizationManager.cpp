@@ -19,15 +19,26 @@ LocalizationManager::LocalizationManager()
     LoadBuiltInDefaults();
 }
 
+static bool MatchesLangPrefixInsensitive(const std::wstring& stem, const std::wstring& prefix) {
+    if (prefix.empty() || stem.size() < prefix.size()) return false;
+    if (_wcsnicmp(stem.c_str(), prefix.c_str(), prefix.size()) != 0) return false;
+    return stem.size() == prefix.size() || stem[prefix.size()] == L'-';
+}
+
 std::wstring LocalizationManager::GetWindowsDisplayLanguage() const {
+    std::wstring langDir;
+    {
+        std::lock_guard<std::recursive_mutex> lock(m_mutex);
+        langDir = m_langDir;
+    }
     try {
         auto languages = winrt::Windows::System::UserProfile::GlobalizationPreferences::Languages();
         if (languages && languages.Size() > 0) {
-            if (!m_langDir.empty() && fs::exists(m_langDir)) {
+            if (!langDir.empty() && fs::exists(langDir)) {
                 // First pass: exact match (e.g. "hu-HU.json")
                 for (auto const& lang : languages) {
                     std::wstring code = lang.c_str();
-                    if (fs::exists(fs::path(m_langDir) / (code + L".json"))) {
+                    if (fs::exists(fs::path(langDir) / (code + L".json"))) {
                         return code;
                     }
                 }
@@ -37,10 +48,10 @@ std::wstring LocalizationManager::GetWindowsDisplayLanguage() const {
                     size_t dashPos = code.find(L'-');
                     if (dashPos != std::wstring::npos) {
                         std::wstring prefix = code.substr(0, dashPos);
-                        for (const auto& entry : fs::directory_iterator(m_langDir)) {
+                        for (const auto& entry : fs::directory_iterator(langDir)) {
                             if (entry.is_regular_file() && entry.path().extension() == L".json") {
                                 std::wstring stem = entry.path().stem().wstring();
-                                if (stem.rfind(prefix, 0) == 0) {
+                                if (MatchesLangPrefixInsensitive(stem, prefix)) {
                                     return stem;
                                 }
                             }
@@ -196,6 +207,7 @@ bool LocalizationManager::LoadLanguageFile(const std::wstring& filePath,
 }
 
 void LocalizationManager::SetLanguage(const std::wstring& langCode) {
+    std::lock_guard<std::recursive_mutex> lock(m_mutex);
     m_configuredLang = langCode.empty() ? L"default" : langCode;
     m_strings.clear();
 
@@ -226,7 +238,7 @@ void LocalizationManager::SetLanguage(const std::wstring& langCode) {
                     for (const auto& entry : fs::directory_iterator(m_langDir)) {
                         if (entry.is_regular_file() && entry.path().extension() == L".json") {
                             std::wstring stem = entry.path().stem().wstring();
-                            if (stem.rfind(prefix, 0) == 0) {
+                            if (MatchesLangPrefixInsensitive(stem, prefix)) {
                                 loaded = LoadLanguageFile(entry.path().wstring(), m_strings, code, name);
                                 if (loaded) {
                                     m_effectiveLang = stem;

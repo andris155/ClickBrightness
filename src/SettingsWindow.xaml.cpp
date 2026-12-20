@@ -360,12 +360,10 @@ namespace winrt::ClickBrightness::implementation
             if (m_hIconBig)
             {
                 ::SendMessageW(m_hwnd, WM_SETICON, ICON_BIG, reinterpret_cast<LPARAM>(m_hIconBig));
-                ::SetClassLongPtrW(m_hwnd, GCLP_HICON, reinterpret_cast<LONG_PTR>(m_hIconBig));
             }
             if (m_hIconSmall)
             {
                 ::SendMessageW(m_hwnd, WM_SETICON, ICON_SMALL, reinterpret_cast<LPARAM>(m_hIconSmall));
-                ::SetClassLongPtrW(m_hwnd, GCLP_HICONSM, reinterpret_cast<LONG_PTR>(m_hIconSmall));
             }
 
             auto windowId = Microsoft::UI::GetWindowIdFromWindow(m_hwnd);
@@ -2417,7 +2415,11 @@ namespace winrt::ClickBrightness::implementation
         DelayNumberBox().ValueChanged([this](auto&&, auto&&)
         {
             if (m_isUpdatingUI) return;
-            int val = static_cast<int>(DelayNumberBox().Value());
+            double raw = DelayNumberBox().Value();
+            if (std::isnan(raw)) return;
+            int minV = static_cast<int>(DelaySlider().Minimum());
+            int maxV = static_cast<int>(DelaySlider().Maximum());
+            int val = (std::clamp)(static_cast<int>(std::round(raw)), minV, maxV);
             m_isUpdatingUI = true;
             DelaySlider().Value(val);
             m_isUpdatingUI = false;
@@ -2440,7 +2442,11 @@ namespace winrt::ClickBrightness::implementation
         RepeatNumberBox().ValueChanged([this](auto&&, auto&&)
         {
             if (m_isUpdatingUI) return;
-            int val = static_cast<int>(RepeatNumberBox().Value());
+            double raw = RepeatNumberBox().Value();
+            if (std::isnan(raw)) return;
+            int minV = static_cast<int>(RepeatSlider().Minimum());
+            int maxV = static_cast<int>(RepeatSlider().Maximum());
+            int val = (std::clamp)(static_cast<int>(std::round(raw)), minV, maxV);
             m_isUpdatingUI = true;
             RepeatSlider().Value(val);
             m_isUpdatingUI = false;
@@ -2498,7 +2504,11 @@ namespace winrt::ClickBrightness::implementation
         OverlayTimeoutNumberBox().ValueChanged([this](auto&&, auto&&)
         {
             if (m_isUpdatingUI) return;
-            int val = static_cast<int>(OverlayTimeoutNumberBox().Value());
+            double raw = OverlayTimeoutNumberBox().Value();
+            if (std::isnan(raw)) return;
+            int minV = static_cast<int>(OverlayTimeoutSlider().Minimum());
+            int maxV = static_cast<int>(OverlayTimeoutSlider().Maximum());
+            int val = (std::clamp)(static_cast<int>(std::round(raw)), minV, maxV);
             m_isUpdatingUI = true;
             OverlayTimeoutSlider().Value(val);
             m_isUpdatingUI = false;
@@ -2522,7 +2532,7 @@ namespace winrt::ClickBrightness::implementation
         {
             if (m_isUpdatingUI) return;
             bool enabled = OverlayUseWindowsAccentToggle().IsOn();
-            OverlayUseWindowsAccentStatusText().Text(enabled ? L"On" : L"Off");
+            OverlayUseWindowsAccentStatusText().Text(enabled ? g_Loc.Get(L"Common_On", L"On") : g_Loc.Get(L"Common_Off", L"Off"));
             g_Settings.overlayUseWindowsAccent = enabled;
             updateOverlayAccentUI(enabled);
             ApplyAndSave();
@@ -2620,17 +2630,20 @@ namespace winrt::ClickBrightness::implementation
 
         TrayCustomIconBrowseButton().Click([this](auto&&, auto&&) -> winrt::fire_and_forget
         {
+            auto weak = get_weak();
             HWND hwnd = m_hwnd;
             auto chosenHstr = co_await TrayIcon::PickCustomIconFileAsync(hwnd, g_Settings.trayCustomIcon);
+            auto strong = weak.get();
+            if (!strong || strong->m_isClosing || strong->m_isAppExiting) co_return;
             std::wstring chosen = chosenHstr.c_str();
-            if (!chosen.empty() && m_hwnd == hwnd && IsWindow(hwnd))
+            if (!chosen.empty() && strong->m_hwnd == hwnd && IsWindow(hwnd))
             {
                 g_Settings.trayCustomIcon = chosen;
-                m_isUpdatingUI = true;
-                SelectSunPresetInComboBox(TrayCustomIconPresetComboBox(), g_Settings.trayCustomIcon);
-                m_isUpdatingUI = false;
-                UpdateCustomIconPreview(TrayCustomIconPreview(), g_Settings.trayCustomIcon);
-                ApplyAndSave();
+                strong->m_isUpdatingUI = true;
+                SelectSunPresetInComboBox(strong->TrayCustomIconPresetComboBox(), g_Settings.trayCustomIcon);
+                strong->m_isUpdatingUI = false;
+                UpdateCustomIconPreview(strong->TrayCustomIconPreview(), g_Settings.trayCustomIcon);
+                strong->ApplyAndSave();
                 g_TrayIcon.OnThemeChanged();
             }
         });
@@ -2680,17 +2693,20 @@ namespace winrt::ClickBrightness::implementation
 
         TrayCustomIconDarkBrowseButton().Click([this](auto&&, auto&&) -> winrt::fire_and_forget
         {
+            auto weak = get_weak();
             HWND hwnd = m_hwnd;
             auto chosenHstr = co_await TrayIcon::PickCustomIconFileAsync(hwnd, g_Settings.trayCustomIconDark);
+            auto strong = weak.get();
+            if (!strong || strong->m_isClosing || strong->m_isAppExiting) co_return;
             std::wstring chosen = chosenHstr.c_str();
-            if (!chosen.empty() && m_hwnd == hwnd && IsWindow(hwnd))
+            if (!chosen.empty() && strong->m_hwnd == hwnd && IsWindow(hwnd))
             {
                 g_Settings.trayCustomIconDark = chosen;
-                m_isUpdatingUI = true;
-                SelectSunPresetInComboBox(TrayCustomIconDarkPresetComboBox(), g_Settings.trayCustomIconDark);
-                m_isUpdatingUI = false;
-                UpdateCustomIconPreview(TrayCustomIconDarkPreview(), g_Settings.trayCustomIconDark);
-                ApplyAndSave();
+                strong->m_isUpdatingUI = true;
+                SelectSunPresetInComboBox(strong->TrayCustomIconDarkPresetComboBox(), g_Settings.trayCustomIconDark);
+                strong->m_isUpdatingUI = false;
+                UpdateCustomIconPreview(strong->TrayCustomIconDarkPreview(), g_Settings.trayCustomIconDark);
+                strong->ApplyAndSave();
                 g_TrayIcon.OnThemeChanged();
             }
         });
@@ -2751,7 +2767,11 @@ namespace winrt::ClickBrightness::implementation
         TrayFontSizeNumberBox().ValueChanged([this](auto&&, auto&&)
         {
             if (m_isUpdatingUI) return;
-            int val = static_cast<int>(TrayFontSizeNumberBox().Value());
+            double raw = TrayFontSizeNumberBox().Value();
+            if (std::isnan(raw)) return;
+            int minV = static_cast<int>(TrayFontSizeSlider().Minimum());
+            int maxV = static_cast<int>(TrayFontSizeSlider().Maximum());
+            int val = (std::clamp)(static_cast<int>(std::round(raw)), minV, maxV);
             m_isUpdatingUI = true;
             TrayFontSizeSlider().Value(val);
             m_isUpdatingUI = false;
@@ -2776,7 +2796,11 @@ namespace winrt::ClickBrightness::implementation
         TrayFontSize100NumberBox().ValueChanged([this](auto&&, auto&&)
         {
             if (m_isUpdatingUI) return;
-            int val = static_cast<int>(TrayFontSize100NumberBox().Value());
+            double raw = TrayFontSize100NumberBox().Value();
+            if (std::isnan(raw)) return;
+            int minV = static_cast<int>(TrayFontSize100Slider().Minimum());
+            int maxV = static_cast<int>(TrayFontSize100Slider().Maximum());
+            int val = (std::clamp)(static_cast<int>(std::round(raw)), minV, maxV);
             m_isUpdatingUI = true;
             TrayFontSize100Slider().Value(val);
             m_isUpdatingUI = false;
@@ -3206,6 +3230,7 @@ namespace winrt::ClickBrightness::implementation
             ScheduleDayBrightnessSlider().Value(val);
             m_isUpdatingUI = false;
             updateScheduleApplyState();
+            UpdateScheduleTimeline();
         });
 
         // Schedule Nighttime Brightness Slider & NumberBox
@@ -3233,6 +3258,7 @@ namespace winrt::ClickBrightness::implementation
             ScheduleNightBrightnessSlider().Value(val);
             m_isUpdatingUI = false;
             updateScheduleApplyState();
+            UpdateScheduleTimeline();
         });
 
         ApplyScheduleBrightnessButton().Click([this, getScheduleBounds](auto&&, auto&&)
@@ -3418,6 +3444,7 @@ namespace winrt::ClickBrightness::implementation
                     sl.Value(val);
                     m_isUpdatingUI = false;
                     updateScheduleMoreApplyState();
+                    UpdateScheduleTimeline();
                 });
 
                 m_scheduleExtraSlotsUI.push_back({ slotContainer, timeTitleTxt, timeDescTxt, brightTitleTxt, brightDescTxt, tp, sl, nb });
@@ -3539,6 +3566,7 @@ namespace winrt::ClickBrightness::implementation
             ScheduleEnergyDayBrightnessSlider().Value(val);
             m_isUpdatingUI = false;
             updateScheduleEnergyApplyState();
+            RenderScheduleTimeline(true);
         });
 
         ScheduleEnergyNightBrightnessSlider().ValueChanged([this, getScheduleBounds, updateScheduleEnergyApplyState](auto&&, auto&&)
@@ -3565,6 +3593,7 @@ namespace winrt::ClickBrightness::implementation
             ScheduleEnergyNightBrightnessSlider().Value(val);
             m_isUpdatingUI = false;
             updateScheduleEnergyApplyState();
+            RenderScheduleTimeline(true);
         });
 
         ApplyScheduleEnergyBrightnessButton().Click([this, getScheduleBounds](auto&&, auto&&)
@@ -3769,6 +3798,7 @@ namespace winrt::ClickBrightness::implementation
                     sl.Value(val);
                     m_isUpdatingUI = false;
                     updateScheduleEnergyMoreApplyState();
+                    RenderScheduleTimeline(true);
                 });
 
                 m_scheduleEnergyExtraSlotsUI.push_back({ slotContainer, timeTitleTxt, timeDescTxt, brightTitleTxt, brightDescTxt, tp, sl, nb });
@@ -3892,6 +3922,7 @@ namespace winrt::ClickBrightness::implementation
             if (m_isUpdatingUI) return;
             auto totalSecs = std::chrono::duration_cast<std::chrono::seconds>(e.NewTime()).count();
             int totalMins = static_cast<int>(totalSecs / 60);
+            if (totalMins < 0) return;
             g_Settings.scheduleDayHour = (totalMins / 60) % 24;
             g_Settings.scheduleDayMinute = totalMins % 60;
             ApplyAndSave();
@@ -3903,6 +3934,7 @@ namespace winrt::ClickBrightness::implementation
             if (m_isUpdatingUI) return;
             auto totalSecs = std::chrono::duration_cast<std::chrono::seconds>(e.NewTime()).count();
             int totalMins = static_cast<int>(totalSecs / 60);
+            if (totalMins < 0) return;
             g_Settings.scheduleNightHour = (totalMins / 60) % 24;
             g_Settings.scheduleNightMinute = totalMins % 60;
             ApplyAndSave();
@@ -4008,7 +4040,11 @@ namespace winrt::ClickBrightness::implementation
         FlyoutScrollDelayNumberBox().ValueChanged([this](auto&&, auto&&)
         {
             if (m_isUpdatingUI) return;
-            int val = static_cast<int>(FlyoutScrollDelayNumberBox().Value());
+            double raw = FlyoutScrollDelayNumberBox().Value();
+            if (std::isnan(raw)) return;
+            int minV = static_cast<int>(FlyoutScrollDelaySlider().Minimum());
+            int maxV = static_cast<int>(FlyoutScrollDelaySlider().Maximum());
+            int val = (std::clamp)(static_cast<int>(std::round(raw)), minV, maxV);
             m_isUpdatingUI = true;
             FlyoutScrollDelaySlider().Value(val);
             m_isUpdatingUI = false;
@@ -4042,7 +4078,11 @@ namespace winrt::ClickBrightness::implementation
         FlyoutButtonDelayNumberBox().ValueChanged([this](auto&&, auto&&)
         {
             if (m_isUpdatingUI) return;
-            int val = static_cast<int>(FlyoutButtonDelayNumberBox().Value());
+            double raw = FlyoutButtonDelayNumberBox().Value();
+            if (std::isnan(raw)) return;
+            int minV = static_cast<int>(FlyoutButtonDelaySlider().Minimum());
+            int maxV = static_cast<int>(FlyoutButtonDelaySlider().Maximum());
+            int val = (std::clamp)(static_cast<int>(std::round(raw)), minV, maxV);
             m_isUpdatingUI = true;
             FlyoutButtonDelaySlider().Value(val);
             m_isUpdatingUI = false;
@@ -4054,7 +4094,7 @@ namespace winrt::ClickBrightness::implementation
         {
             if (m_isUpdatingUI) return;
             bool enabled = FlyoutUseWindowsAccentToggle().IsOn();
-            FlyoutUseWindowsAccentStatusText().Text(enabled ? L"On" : L"Off");
+            FlyoutUseWindowsAccentStatusText().Text(enabled ? g_Loc.Get(L"Common_On", L"On") : g_Loc.Get(L"Common_Off", L"Off"));
             g_Settings.flyoutUseWindowsAccent = enabled;
             updateFlyoutAccentUI(enabled);
             ApplyAndSave();
@@ -4157,6 +4197,7 @@ namespace winrt::ClickBrightness::implementation
         // Export Settings Button
         ExportSettingsButton().Click([this](auto&&, auto&&) -> winrt::fire_and_forget
         {
+            auto weak = get_weak();
             HWND hwnd = m_hwnd;
             if (!hwnd || !IsWindow(hwnd)) co_return;
 
@@ -4172,37 +4213,39 @@ namespace winrt::ClickBrightness::implementation
                 picker.FileTypeChoices().Insert(L"INI Settings File", iniFilter);
 
                 auto file = co_await picker.PickSaveFileAsync();
-                if (!file || m_hwnd != hwnd || !IsWindow(hwnd)) co_return;
+                auto strong = weak.get();
+                if (!strong || strong->m_isClosing || strong->m_isAppExiting || !file || strong->m_hwnd != hwnd || !IsWindow(hwnd)) co_return;
 
                 std::wstring path = file.Path().c_str();
                 if (path.empty()) co_return;
 
                 if (g_Settings.ExportToFile(path))
                 {
-                    ImportExportInfoBar().Severity(InfoBarSeverity::Success);
-                    ImportExportInfoBar().Title(g_Loc.Get(L"Msg_ExportSuccess_Title", L"Export successful"));
-                    ImportExportInfoBar().Message(path);
-                    ImportExportInfoBar().Margin({ 0, 0, 0, 4 });
-                    ImportExportInfoBar().IsOpen(true);
+                    strong->ImportExportInfoBar().Severity(InfoBarSeverity::Success);
+                    strong->ImportExportInfoBar().Title(g_Loc.Get(L"Msg_ExportSuccess_Title", L"Export successful"));
+                    strong->ImportExportInfoBar().Message(path);
+                    strong->ImportExportInfoBar().Margin({ 0, 0, 0, 4 });
+                    strong->ImportExportInfoBar().IsOpen(true);
                 }
                 else
                 {
-                    ImportExportInfoBar().Severity(InfoBarSeverity::Error);
-                    ImportExportInfoBar().Title(g_Loc.Get(L"Msg_ExportFailed_Title", L"Export failed"));
-                    ImportExportInfoBar().Message(g_Loc.Get(L"Msg_ExportFailed", L"Could not write settings to the selected file."));
-                    ImportExportInfoBar().Margin({ 0, 0, 0, 4 });
-                    ImportExportInfoBar().IsOpen(true);
+                    strong->ImportExportInfoBar().Severity(InfoBarSeverity::Error);
+                    strong->ImportExportInfoBar().Title(g_Loc.Get(L"Msg_ExportFailed_Title", L"Export failed"));
+                    strong->ImportExportInfoBar().Message(g_Loc.Get(L"Msg_ExportFailed", L"Could not write settings to the selected file."));
+                    strong->ImportExportInfoBar().Margin({ 0, 0, 0, 4 });
+                    strong->ImportExportInfoBar().IsOpen(true);
                 }
             }
             catch (...)
             {
-                if (m_hwnd == hwnd && IsWindow(hwnd))
+                auto strong = weak.get();
+                if (strong && !strong->m_isClosing && !strong->m_isAppExiting && strong->m_hwnd == hwnd && IsWindow(hwnd))
                 {
-                    ImportExportInfoBar().Severity(InfoBarSeverity::Error);
-                    ImportExportInfoBar().Title(g_Loc.Get(L"Msg_ExportFailed_Title", L"Export failed"));
-                    ImportExportInfoBar().Message(g_Loc.Get(L"Msg_ExportFailed", L"Could not write settings to the selected file."));
-                    ImportExportInfoBar().Margin({ 0, 0, 0, 4 });
-                    ImportExportInfoBar().IsOpen(true);
+                    strong->ImportExportInfoBar().Severity(InfoBarSeverity::Error);
+                    strong->ImportExportInfoBar().Title(g_Loc.Get(L"Msg_ExportFailed_Title", L"Export failed"));
+                    strong->ImportExportInfoBar().Message(g_Loc.Get(L"Msg_ExportFailed", L"Could not write settings to the selected file."));
+                    strong->ImportExportInfoBar().Margin({ 0, 0, 0, 4 });
+                    strong->ImportExportInfoBar().IsOpen(true);
                 }
             }
         });
@@ -4210,6 +4253,7 @@ namespace winrt::ClickBrightness::implementation
         // Import Settings Button
         ImportSettingsButton().Click([this](auto&&, auto&&) -> winrt::fire_and_forget
         {
+            auto weak = get_weak();
             HWND hwnd = m_hwnd;
             if (!hwnd || !IsWindow(hwnd)) co_return;
 
@@ -4222,25 +4266,26 @@ namespace winrt::ClickBrightness::implementation
                 picker.FileTypeFilter().Append(L".ini");
 
                 auto file = co_await picker.PickSingleFileAsync();
-                if (!file || m_hwnd != hwnd || !IsWindow(hwnd)) co_return;
+                auto strong = weak.get();
+                if (!strong || strong->m_isClosing || strong->m_isAppExiting || !file || strong->m_hwnd != hwnd || !IsWindow(hwnd)) co_return;
 
                 std::wstring path = file.Path().c_str();
                 if (path.empty()) co_return;
 
                 if (g_Settings.ImportFromFile(path))
                 {
-                    StopCapture(false);
+                    strong->StopCapture(false);
                     g_TrayIcon.UpdateWheelHook();
                     g_MonitorManager.UpdateFnSyncListener();
                     g_Loc.SetLanguage(g_Settings.language);
-                    UpdateLocalizedStrings();
-                    PopulateLanguageList();
-                    PopulateMonitorsSelectionList();
+                    strong->UpdateLocalizedStrings();
+                    strong->PopulateLanguageList();
+                    strong->PopulateMonitorsSelectionList();
 
-                    LoadSettingsToUI();
-                    SetupBackdrop();
-                    ApplyTheme();
-                    ApplyAndSave();
+                    strong->LoadSettingsToUI();
+                    strong->SetupBackdrop();
+                    strong->ApplyTheme();
+                    strong->ApplyAndSave();
 
                     g_OverlayWindow.OnThemeChanged();
                     g_FlyoutWindow.OnThemeChanged();
@@ -4248,30 +4293,31 @@ namespace winrt::ClickBrightness::implementation
                     g_TrayIcon.OnThemeChanged();
                     g_TrayIcon.OnLanguageChanged();
 
-                    ImportExportInfoBar().Severity(InfoBarSeverity::Success);
-                    ImportExportInfoBar().Title(g_Loc.Get(L"Msg_ImportSuccess_Title", L"Import successful"));
-                    ImportExportInfoBar().Message(path);
-                    ImportExportInfoBar().Margin({ 0, 0, 0, 4 });
-                    ImportExportInfoBar().IsOpen(true);
+                    strong->ImportExportInfoBar().Severity(InfoBarSeverity::Success);
+                    strong->ImportExportInfoBar().Title(g_Loc.Get(L"Msg_ImportSuccess_Title", L"Import successful"));
+                    strong->ImportExportInfoBar().Message(path);
+                    strong->ImportExportInfoBar().Margin({ 0, 0, 0, 4 });
+                    strong->ImportExportInfoBar().IsOpen(true);
                 }
                 else
                 {
-                    ImportExportInfoBar().Severity(InfoBarSeverity::Error);
-                    ImportExportInfoBar().Title(g_Loc.Get(L"Msg_ImportFailed_Title", L"Import failed"));
-                    ImportExportInfoBar().Message(g_Loc.Get(L"Msg_ImportFailed", L"The selected file is not a valid ClickBrightness settings file."));
-                    ImportExportInfoBar().Margin({ 0, 0, 0, 4 });
-                    ImportExportInfoBar().IsOpen(true);
+                    strong->ImportExportInfoBar().Severity(InfoBarSeverity::Error);
+                    strong->ImportExportInfoBar().Title(g_Loc.Get(L"Msg_ImportFailed_Title", L"Import failed"));
+                    strong->ImportExportInfoBar().Message(g_Loc.Get(L"Msg_ImportFailed", L"The selected file is not a valid ClickBrightness settings file."));
+                    strong->ImportExportInfoBar().Margin({ 0, 0, 0, 4 });
+                    strong->ImportExportInfoBar().IsOpen(true);
                 }
             }
             catch (...)
             {
-                if (m_hwnd == hwnd && IsWindow(hwnd))
+                auto strong = weak.get();
+                if (strong && !strong->m_isClosing && !strong->m_isAppExiting && strong->m_hwnd == hwnd && IsWindow(hwnd))
                 {
-                    ImportExportInfoBar().Severity(InfoBarSeverity::Error);
-                    ImportExportInfoBar().Title(g_Loc.Get(L"Msg_ImportFailed_Title", L"Import failed"));
-                    ImportExportInfoBar().Message(g_Loc.Get(L"Msg_ImportFailed", L"The selected file is not a valid ClickBrightness settings file."));
-                    ImportExportInfoBar().Margin({ 0, 0, 0, 4 });
-                    ImportExportInfoBar().IsOpen(true);
+                    strong->ImportExportInfoBar().Severity(InfoBarSeverity::Error);
+                    strong->ImportExportInfoBar().Title(g_Loc.Get(L"Msg_ImportFailed_Title", L"Import failed"));
+                    strong->ImportExportInfoBar().Message(g_Loc.Get(L"Msg_ImportFailed", L"The selected file is not a valid ClickBrightness settings file."));
+                    strong->ImportExportInfoBar().Margin({ 0, 0, 0, 4 });
+                    strong->ImportExportInfoBar().IsOpen(true);
                 }
             }
         });
@@ -4383,6 +4429,8 @@ namespace winrt::ClickBrightness::implementation
                 break;
             }
         }
+        bool prevUpdating = m_isUpdatingUI;
+        m_isUpdatingUI = true;
         if (foundFontIdx >= 0)
         {
             TrayFontComboBox().SelectedIndex(foundFontIdx);
@@ -4392,6 +4440,7 @@ namespace winrt::ClickBrightness::implementation
             TrayFontComboBox().Items().Append(box_value(curFont));
             TrayFontComboBox().SelectedIndex(static_cast<int>(TrayFontComboBox().Items().Size() - 1));
         }
+        m_isUpdatingUI = prevUpdating;
     }
 
     void SettingsWindow::EnsureAboutTabLoaded()
@@ -5118,15 +5167,16 @@ namespace winrt::ClickBrightness::implementation
         UpdateManager::ReleaseInfo releaseCopy = m_availableUpdate;
         auto dispatcher = DispatcherQueue();
         auto weakThis = get_weak();
+        auto exitingFlag = m_isAppExitingFlag;
         auto lastPct = std::make_shared<int>(-1);
 
-        std::thread([weakThis, dispatcher, releaseCopy, lastPct]()
+        std::thread([weakThis, exitingFlag, dispatcher, releaseCopy, lastPct]()
         {
-            auto dl = UpdateManager::DownloadReleaseSync(releaseCopy, [weakThis, dispatcher, lastPct](uint64_t downloaded, uint64_t total) -> bool
+            auto dl = UpdateManager::DownloadReleaseSync(releaseCopy, [exitingFlag, dispatcher, weakThis, lastPct](uint64_t downloaded, uint64_t total) -> bool
             {
-                if (auto s = weakThis.get())
+                if (exitingFlag && exitingFlag->load())
                 {
-                    if (s->m_isAppExiting) return false;
+                    return false;
                 }
                 if (total > 0)
                 {
@@ -6770,7 +6820,7 @@ namespace winrt::ClickBrightness::implementation
         OsdShowAnimStatusText().Text(g_Settings.osdShowAnimation ? g_Loc.Get(L"Common_On", L"On") : g_Loc.Get(L"Common_Off", L"Off"));
 
         OverlayUseWindowsAccentToggle().IsOn(g_Settings.overlayUseWindowsAccent);
-        OverlayUseWindowsAccentStatusText().Text(g_Settings.overlayUseWindowsAccent ? L"On" : L"Off");
+        OverlayUseWindowsAccentStatusText().Text(g_Settings.overlayUseWindowsAccent ? g_Loc.Get(L"Common_On", L"On") : g_Loc.Get(L"Common_Off", L"Off"));
         OverlayDualColorToggle().IsOn(g_Settings.overlayUseDualColors);
         OverlayDualColorStatusText().Text(g_Settings.overlayUseDualColors ? g_Loc.Get(L"Common_On", L"On") : g_Loc.Get(L"Common_Off", L"Off"));
         OverlayAccentColorCard().Visibility(g_Settings.overlayUseWindowsAccent ? winrt::Microsoft::UI::Xaml::Visibility::Collapsed : winrt::Microsoft::UI::Xaml::Visibility::Visible);

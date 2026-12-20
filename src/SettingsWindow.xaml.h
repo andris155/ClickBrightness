@@ -27,7 +27,7 @@ namespace winrt::ClickBrightness::implementation
         void StopCapture(bool saveKey);
         void UpdateCaptureHint(UINT mods);
         void HandleCapturedKey(UINT vkCode, UINT mods);
-        void SetExiting(bool exiting) { m_isAppExiting = exiting; }
+        void SetExiting(bool exiting) { m_isAppExiting = exiting; if (m_isAppExitingFlag) m_isAppExitingFlag->store(exiting); }
         bool IsClosing() const { return m_isClosing; }
         void SetClosing(bool closing) { m_isClosing = closing; }
 
@@ -92,6 +92,7 @@ namespace winrt::ClickBrightness::implementation
         bool m_pendingSaveHotkeys{ false };
         bool m_pendingSaveTray{ false };
         bool m_isAppExiting{ false };
+        std::shared_ptr<std::atomic<bool>> m_isAppExitingFlag{ std::make_shared<std::atomic<bool>>(false) };
         bool m_isClosing{ false };
         bool m_trayTabLoaded{ false };
         bool m_aboutTabLoaded{ false };

@@ -22,8 +22,10 @@ struct SystemAccentColors {
 class ThemeHelper {
 public:
     static SystemAccentColors GetAccentColors(bool refresh = false) {
+        static std::mutex s_mutex;
         static SystemAccentColors s_colors;
         static bool s_initialized = false;
+        std::lock_guard<std::mutex> lock(s_mutex);
         if (!s_initialized || refresh) {
             s_colors = QuerySystemAccentColors();
             s_initialized = true;

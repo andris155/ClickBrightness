@@ -6,6 +6,7 @@
 class AlwaysActiveAcrylicBackdrop
 {
 public:
+    ~AlwaysActiveAcrylicBackdrop() { Detach(); }
     bool IsAttached() const noexcept { return static_cast<bool>(m_controller); }
 
     template <typename TWindow>

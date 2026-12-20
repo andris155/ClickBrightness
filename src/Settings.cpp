@@ -34,7 +34,7 @@ struct IniFile {
         LARGE_INTEGER fileSize{};
         if (!GetFileSizeEx(hFile, &fileSize) || fileSize.QuadPart <= 0 || fileSize.QuadPart > 4 * 1024 * 1024) {
             CloseHandle(hFile);
-            return fileSize.QuadPart == 0;
+            return false;
         }
         std::string raw(static_cast<size_t>(fileSize.QuadPart), '\0');
         DWORD bytesRead = 0;
@@ -1059,7 +1059,7 @@ COLORREF AppSettings::ParseColor(const std::wstring& str, COLORREF defaultColor)
     if (s.length() == 6) {
         wchar_t* endPtr = nullptr;
         unsigned long val = wcstoul(s.c_str(), &endPtr, 16);
-        if (endPtr != s.c_str()) {
+        if (endPtr == s.c_str() + s.length()) {
             int r = (val >> 16) & 0xFF;
             int g = (val >> 8) & 0xFF;
             int b = val & 0xFF;
@@ -1068,7 +1068,7 @@ COLORREF AppSettings::ParseColor(const std::wstring& str, COLORREF defaultColor)
     } else if (s.length() == 3) {
         wchar_t* endPtr = nullptr;
         unsigned long val = wcstoul(s.c_str(), &endPtr, 16);
-        if (endPtr != s.c_str()) {
+        if (endPtr == s.c_str() + s.length()) {
             int r = ((val >> 8) & 0xF) * 17;
             int g = ((val >> 4) & 0xF) * 17;
             int b = (val & 0xF) * 17;

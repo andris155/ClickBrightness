@@ -40,6 +40,7 @@ public:
     }
 
     static int Scale(int value, UINT dpi) {
+        if (dpi == 0) dpi = 96;
         return MulDiv(value, dpi, 96);
     }
 };

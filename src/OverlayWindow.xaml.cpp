@@ -307,6 +307,7 @@ namespace winrt::ClickBrightness::implementation
             MultiRowsPanel().Visibility(winrt::Microsoft::UI::Xaml::Visibility::Collapsed);
             m_osdWidthDip = 194;
             m_osdHeightDip = 47;
+            PercentText().Opacity(1.0);
             UpdateContent(brightness);
             return;
         }
@@ -321,6 +322,7 @@ namespace winrt::ClickBrightness::implementation
             MultiRowsPanel().Visibility(winrt::Microsoft::UI::Xaml::Visibility::Collapsed);
             m_osdWidthDip = 194;
             m_osdHeightDip = 47;
+            PercentText().Opacity(1.0);
             UpdateContent(m_displayedBrightness);
             return;
         }
@@ -463,6 +465,7 @@ namespace winrt::ClickBrightness::implementation
         if (!m_hwnd || !m_appWindow) return;
 
         auto primary = Microsoft::UI::Windowing::DisplayArea::Primary();
+        if (!primary) return;
         auto workArea = primary.WorkArea();
         HMONITOR hMon = winrt::Microsoft::UI::GetMonitorFromDisplayId(primary.DisplayId());
 

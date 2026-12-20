@@ -116,6 +116,7 @@ int WINAPI wWinMain(_In_ HINSTANCE hInstance, _In_opt_ HINSTANCE hPrevInstance, 
             g_Settings.Load();
             MonitorManager monMgr;
             monMgr.Initialize();
+            monMgr.Reinitialize();
             PrintToConsole(GetMonitorsText(monMgr));
             monMgr.Cleanup();
             if (hMutex) CloseHandle(hMutex);
@@ -184,6 +185,7 @@ int WINAPI wWinMain(_In_ HINSTANCE hInstance, _In_opt_ HINSTANCE hPrevInstance, 
         g_Settings.Load();
         MonitorManager monMgr;
         monMgr.Initialize();
+        monMgr.Reinitialize();
         std::wstring targetId;
         int b = (!cmd.monitorSelector.empty() && ResolveCliMonitorTarget(monMgr, cmd.monitorSelector, targetId))
             ? monMgr.GetTargetControlBrightness(targetId)
@@ -199,6 +201,7 @@ int WINAPI wWinMain(_In_ HINSTANCE hInstance, _In_opt_ HINSTANCE hPrevInstance, 
         g_Settings.Load();
         MonitorManager monMgr;
         monMgr.Initialize();
+        monMgr.Reinitialize();
         PrintToConsole(GetMonitorsText(monMgr));
         monMgr.Cleanup();
         if (hMutex) { ReleaseMutex(hMutex); CloseHandle(hMutex); }

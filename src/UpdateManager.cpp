@@ -47,6 +47,14 @@ namespace UpdateManager
             }
             WinHttpHandle(const WinHttpHandle&) = delete;
             WinHttpHandle& operator=(const WinHttpHandle&) = delete;
+            void Reset(HINTERNET h = nullptr)
+            {
+                if (handle)
+                {
+                    WinHttpCloseHandle(handle);
+                }
+                handle = h;
+            }
             operator HINTERNET() const { return handle; }
             explicit operator bool() const { return handle != nullptr; }
         };
@@ -202,8 +210,13 @@ namespace UpdateManager
             std::vector<UCHAR> buffer(64 * 1024);
             DWORD bytesRead = 0;
             bool ok = true;
-            while (ReadFile(hFile, buffer.data(), static_cast<DWORD>(buffer.size()), &bytesRead, nullptr))
+            for (;;)
             {
+                if (!ReadFile(hFile, buffer.data(), static_cast<DWORD>(buffer.size()), &bytesRead, nullptr))
+                {
+                    ok = false;
+                    break;
+                }
                 if (bytesRead == 0) break;
                 if (!BCRYPT_SUCCESS(BCryptHashData(hHash, buffer.data(), bytesRead, 0)))
                 {
@@ -412,6 +425,8 @@ namespace UpdateManager
                 if (!readNumber(patch)) return false;
             }
         }
+        while (pos < versionStr.size() && std::iswspace(versionStr[pos])) pos++;
+        if (pos != versionStr.size()) return false;
         return true;
     }
 
@@ -543,8 +558,14 @@ namespace UpdateManager
         constexpr DWORD kMaxBodySize = 2 * 1024 * 1024;
         std::vector<char> chunk(8192);
         DWORD bytesRead = 0;
-        while (WinHttpReadData(hRequest, chunk.data(), static_cast<DWORD>(chunk.size()), &bytesRead))
+        bool readOk = true;
+        for (;;)
         {
+            if (!WinHttpReadData(hRequest, chunk.data(), static_cast<DWORD>(chunk.size()), &bytesRead))
+            {
+                readOk = false;
+                break;
+            }
             if (bytesRead == 0) break;
             if (bodyUtf8.size() + bytesRead > kMaxBodySize)
             {
@@ -553,6 +574,12 @@ namespace UpdateManager
                 return result;
             }
             bodyUtf8.append(chunk.data(), bytesRead);
+        }
+        if (!readOk)
+        {
+            result.status = CheckStatus::NetworkError;
+            result.errorMessage = L"Network error while reading GitHub Releases response.";
+            return result;
         }
 
         std::wstring bodyWide = Utf8ToWide(bodyUtf8);
@@ -742,17 +769,19 @@ namespace UpdateManager
             return result;
         }
 
-        // Prevent path traversal in asset filename
+        // Prevent path traversal and batch-unsafe characters in asset filename
         std::wstring safeName = std::filesystem::path(release.assetName).filename().wstring();
-        if (safeName.empty() || safeName != release.assetName)
+        if (safeName.empty() || safeName != release.assetName ||
+            safeName.find_first_of(L"\"%&^|<>;\r\n") != std::wstring::npos)
         {
             result.errorMessage = L"Invalid asset filename.";
             return result;
         }
 
+        std::wstring currentUrl = release.downloadUrl;
         std::wstring host, path;
         INTERNET_PORT port = INTERNET_DEFAULT_HTTPS_PORT;
-        if (!CrackHttpsUrl(release.downloadUrl, host, path, port))
+        if (!CrackHttpsUrl(currentUrl, host, path, port))
         {
             result.errorMessage = L"Blocked untrusted download URL.";
             return result;
@@ -780,40 +809,77 @@ namespace UpdateManager
         }
         WinHttpSetTimeouts(hSession, 15000, 15000, 30000, 60000);
 
-        WinHttpHandle hConnect(WinHttpConnect(hSession, host.c_str(), port, 0));
-        if (!hConnect)
-        {
-            result.errorMessage = L"Failed to connect to download server.";
-            return result;
-        }
-
-        WinHttpHandle hRequest(WinHttpOpenRequest(
-            hConnect,
-            L"GET",
-            path.c_str(),
-            nullptr,
-            WINHTTP_NO_REFERER,
-            WINHTTP_DEFAULT_ACCEPT_TYPES,
-            WINHTTP_FLAG_SECURE));
-        if (!hRequest)
-        {
-            result.errorMessage = L"Failed to create download request.";
-            return result;
-        }
-
-        DWORD redirectPolicy = WINHTTP_OPTION_REDIRECT_POLICY_ALWAYS;
-        WinHttpSetOption(hRequest, WINHTTP_OPTION_REDIRECT_POLICY, &redirectPolicy, sizeof(redirectPolicy));
-
-        if (!WinHttpSendRequest(hRequest, WINHTTP_NO_ADDITIONAL_HEADERS, 0, WINHTTP_NO_REQUEST_DATA, 0, 0, 0) ||
-            !WinHttpReceiveResponse(hRequest, nullptr))
-        {
-            result.errorMessage = L"Failed to start download.";
-            return result;
-        }
-
+        WinHttpHandle hConnect;
+        WinHttpHandle hRequest;
         DWORD statusCode = 0;
-        DWORD statusSize = sizeof(statusCode);
-        WinHttpQueryHeaders(hRequest, WINHTTP_QUERY_STATUS_CODE | WINHTTP_QUERY_FLAG_NUMBER, WINHTTP_HEADER_NAME_BY_INDEX, &statusCode, &statusSize, WINHTTP_NO_HEADER_INDEX);
+        constexpr int kMaxRedirects = 5;
+        for (int redirectCount = 0; redirectCount <= kMaxRedirects; ++redirectCount)
+        {
+            hConnect.Reset(WinHttpConnect(hSession, host.c_str(), port, 0));
+            if (!hConnect)
+            {
+                result.errorMessage = L"Failed to connect to download server.";
+                return result;
+            }
+
+            hRequest.Reset(WinHttpOpenRequest(
+                hConnect,
+                L"GET",
+                path.c_str(),
+                nullptr,
+                WINHTTP_NO_REFERER,
+                WINHTTP_DEFAULT_ACCEPT_TYPES,
+                WINHTTP_FLAG_SECURE));
+            if (!hRequest)
+            {
+                result.errorMessage = L"Failed to create download request.";
+                return result;
+            }
+
+            DWORD redirectPolicy = WINHTTP_OPTION_REDIRECT_POLICY_NEVER;
+            WinHttpSetOption(hRequest, WINHTTP_OPTION_REDIRECT_POLICY, &redirectPolicy, sizeof(redirectPolicy));
+
+            if (!WinHttpSendRequest(hRequest, WINHTTP_NO_ADDITIONAL_HEADERS, 0, WINHTTP_NO_REQUEST_DATA, 0, 0, 0) ||
+                !WinHttpReceiveResponse(hRequest, nullptr))
+            {
+                result.errorMessage = L"Failed to start download.";
+                return result;
+            }
+
+            statusCode = 0;
+            DWORD statusSize = sizeof(statusCode);
+            WinHttpQueryHeaders(hRequest, WINHTTP_QUERY_STATUS_CODE | WINHTTP_QUERY_FLAG_NUMBER, WINHTTP_HEADER_NAME_BY_INDEX, &statusCode, &statusSize, WINHTTP_NO_HEADER_INDEX);
+
+            if (statusCode == 301 || statusCode == 302 || statusCode == 303 || statusCode == 307 || statusCode == 308)
+            {
+                if (redirectCount == kMaxRedirects)
+                {
+                    result.errorMessage = L"Too many redirects while downloading update.";
+                    return result;
+                }
+                DWORD locSize = 0;
+                WinHttpQueryHeaders(hRequest, WINHTTP_QUERY_LOCATION, WINHTTP_HEADER_NAME_BY_INDEX, nullptr, &locSize, WINHTTP_NO_HEADER_INDEX);
+                if (locSize == 0 || locSize > 8192)
+                {
+                    result.errorMessage = L"Invalid redirect location.";
+                    return result;
+                }
+                std::wstring loc(locSize / sizeof(wchar_t), L'\0');
+                if (!WinHttpQueryHeaders(hRequest, WINHTTP_QUERY_LOCATION, WINHTTP_HEADER_NAME_BY_INDEX, loc.data(), &locSize, WINHTTP_NO_HEADER_INDEX))
+                {
+                    result.errorMessage = L"Failed to read redirect location.";
+                    return result;
+                }
+                while (!loc.empty() && loc.back() == L'\0') loc.pop_back();
+                if (!CrackHttpsUrl(loc, host, path, port))
+                {
+                    result.errorMessage = L"Blocked untrusted redirect URL.";
+                    return result;
+                }
+                continue;
+            }
+            break;
+        }
         if (statusCode != 200)
         {
             result.errorMessage = L"Download failed with HTTP " + std::to_wstring(statusCode) + L".";
@@ -845,9 +911,15 @@ namespace UpdateManager
         uint64_t downloaded = 0;
         bool cancelled = false;
         bool writeOk = true;
+        bool readOk = true;
 
-        while (WinHttpReadData(hRequest, buffer.data(), static_cast<DWORD>(buffer.size()), &bytesRead))
+        for (;;)
         {
+            if (!WinHttpReadData(hRequest, buffer.data(), static_cast<DWORD>(buffer.size()), &bytesRead))
+            {
+                readOk = false;
+                break;
+            }
             if (bytesRead == 0) break;
             DWORD bytesWritten = 0;
             if (!WriteFile(hFile, buffer.data(), bytesRead, &bytesWritten, nullptr) || bytesWritten != bytesRead)
@@ -871,7 +943,7 @@ namespace UpdateManager
             return result;
         }
 
-        if (!writeOk || downloaded == 0 || (totalBytes > 0 && downloaded != totalBytes))
+        if (!readOk || !writeOk || downloaded == 0 || (totalBytes > 0 && downloaded != totalBytes))
         {
             std::filesystem::remove(partPath, ec);
             result.errorMessage = L"Download was incomplete or interrupted.";
@@ -913,12 +985,37 @@ namespace UpdateManager
             return result;
         }
 
+        if (!release.expectedSha256.empty())
+        {
+            std::wstring actualSha = ComputeFileSha256Hex(downloadedPath);
+            if (actualSha.empty() || _wcsicmp(actualSha.c_str(), release.expectedSha256.c_str()) != 0)
+            {
+                std::filesystem::remove(downloadedPath, ec);
+                result.errorMessage = L"Downloaded update failed integrity verification.";
+                return result;
+            }
+        }
+
+        auto escapeBatchPercent = [](const std::wstring& s) -> std::wstring
+        {
+            std::wstring out;
+            out.reserve(s.size());
+            for (wchar_t ch : s)
+            {
+                if (ch == L'%') out += L"%%";
+                else out.push_back(ch);
+            }
+            return out;
+        };
+
         std::wstring exePath = GetExePath();
         if (exePath.empty())
         {
             result.errorMessage = L"Could not determine current executable path.";
             return result;
         }
+        std::wstring safeDownloaded = escapeBatchPercent(downloadedPath);
+        std::wstring safeExe = escapeBatchPercent(exePath);
 
         if (release.mode == UpdateMode::InstallerMsi)
         {
@@ -939,11 +1036,11 @@ namespace UpdateManager
                << L"  ping -n 2 127.0.0.1 >NUL\r\n"
                << L"  goto wait\r\n"
                << L")\r\n"
-               << L"msiexec.exe /i \"" << downloadedPath << L"\" /passive /norestart\r\n"
+               << L"msiexec.exe /i \"" << safeDownloaded << L"\" /passive /norestart\r\n"
                << L"set \"ERR=%ERRORLEVEL%\"\r\n"
-               << L"if \"%ERR%\"==\"0\" start \"\" \"" << exePath << L"\"\r\n"
-               << L"if \"%ERR%\"==\"3010\" start \"\" \"" << exePath << L"\"\r\n"
-               << L"del /q \"" << downloadedPath << L"\" >NUL 2>&1\r\n"
+               << L"if \"%ERR%\"==\"0\" start \"\" \"" << safeExe << L"\"\r\n"
+               << L"if \"%ERR%\"==\"3010\" start \"\" \"" << safeExe << L"\"\r\n"
+               << L"del /q \"" << safeDownloaded << L"\" >NUL 2>&1\r\n"
                << L"(goto) 2>nul & del \"%~f0\"\r\n";
 
             std::ofstream out(scriptPath, std::ios::binary | std::ios::trunc);
@@ -965,6 +1062,7 @@ namespace UpdateManager
             sei.nShow = SW_HIDE;
             if (!ShellExecuteExW(&sei))
             {
+                std::filesystem::remove(scriptPath, ec);
                 result.errorMessage = L"Failed to launch installer.";
                 return result;
             }
@@ -1007,6 +1105,9 @@ namespace UpdateManager
             std::filesystem::path scriptPath = tempDir / L"apply_portable_update.cmd";
             DWORD pid = GetCurrentProcessId();
 
+            std::wstring safeExtractDir = escapeBatchPercent(extractDir.wstring());
+            std::wstring safeAppDir = escapeBatchPercent(appDir.wstring());
+
             std::wstringstream ss;
             ss << L"@echo off\r\n"
                << L"chcp 65001 >nul\r\n"
@@ -1017,10 +1118,15 @@ namespace UpdateManager
                << L"  ping -n 2 127.0.0.1 >NUL\r\n"
                << L"  goto wait\r\n"
                << L")\r\n"
-               << L"robocopy \"" << extractDir.wstring() << L"\" \"" << appDir.wstring() << L"\" /E /IS /IT /R:5 /W:1 /XF settings.ini simulated_settings.ini *.log >NUL\r\n"
-               << L"start \"\" \"" << exePath << L"\"\r\n"
-               << L"rmdir /s /q \"" << extractDir.wstring() << L"\" >NUL 2>&1\r\n"
-               << L"del /q \"" << downloadedPath << L"\" >NUL 2>&1\r\n"
+               << L"robocopy \"" << safeExtractDir << L"\" \"" << safeAppDir << L"\" /E /IS /IT /R:5 /W:1 /XF settings.ini simulated_settings.ini *.log >NUL\r\n"
+               << L"set \"ERR=%ERRORLEVEL%\"\r\n"
+               << L"if %ERR% LSS 8 (\r\n"
+               << L"  start \"\" \"" << safeExe << L"\"\r\n"
+               << L"  rmdir /s /q \"" << safeExtractDir << L"\" >NUL 2>&1\r\n"
+               << L"  del /q \"" << safeDownloaded << L"\" >NUL 2>&1\r\n"
+               << L") else (\r\n"
+               << L"  start \"\" \"" << safeExe << L"\"\r\n"
+               << L")\r\n"
                << L"(goto) 2>nul & del \"%~f0\"\r\n";
 
             std::ofstream out(scriptPath, std::ios::binary | std::ios::trunc);
@@ -1042,6 +1148,8 @@ namespace UpdateManager
             sei.nShow = SW_HIDE;
             if (!ShellExecuteExW(&sei))
             {
+                std::filesystem::remove(scriptPath, ec);
+                std::filesystem::remove_all(extractDir, ec);
                 result.errorMessage = L"Failed to launch portable update helper.";
                 return result;
             }

@@ -1565,6 +1565,17 @@ int MonitorManager::GetCurrentBrightness() {
         } else if (cand.isInternal) {
             ok = GetInternalBrightnessWmi(cand.wmiInstanceName, curB) || GetActiveSchemeBrightness(curB);
         } else {
+            bool handleValid = false;
+            {
+                std::lock_guard<std::mutex> lock(m_mutex);
+                for (const auto& mon : m_monitors) {
+                    if (!mon.isInternal && !mon.isHdr && mon.id == cand.id && mon.hPhysical == cand.hPhysical && mon.hPhysical != NULL) {
+                        handleValid = true;
+                        break;
+                    }
+                }
+            }
+            if (!handleValid) return false;
             ok = GetMonitorBrightnessWithRetry(cand.hPhysical, &minB, &curB, &maxB, cand.useLowLevelVcp10);
         }
         if (!ok) return false;
@@ -1724,7 +1735,19 @@ int MonitorManager::GetMonitorBrightnessById(const std::wstring& monitorId) {
     } else if (isInternal) {
         ok = GetInternalBrightnessWmi(wmiInstanceName, curB) || GetActiveSchemeBrightness(curB);
     } else {
-        ok = GetMonitorBrightnessWithRetry(hPhysical, &minB, &curB, &maxB, useLowLevelVcp10);
+        bool handleValid = false;
+        {
+            std::lock_guard<std::mutex> lock(m_mutex);
+            for (const auto& mon : m_monitors) {
+                if (!mon.isInternal && !mon.isHdr && mon.id == matchedId && mon.hPhysical == hPhysical && mon.hPhysical != NULL) {
+                    handleValid = true;
+                    break;
+                }
+            }
+        }
+        if (handleValid) {
+            ok = GetMonitorBrightnessWithRetry(hPhysical, &minB, &curB, &maxB, useLowLevelVcp10);
+        }
     }
     std::lock_guard<std::mutex> lock(m_mutex);
     if (ok) {
@@ -1972,15 +1995,14 @@ bool MonitorManager::SetMonitorBrightnessTarget(const std::wstring& targetMonito
     brightness = (std::clamp)(brightness, minB, maxB);
 
     bool isSyncTarget = targetMonitorId.empty() || _wcsicmp(targetMonitorId.c_str(), L"__SYNC__") == 0;
-    if (!isSyncTarget && _wcsicmp(targetMonitorId.c_str(), g_Settings.mainMonitorId.c_str()) == 0) {
-        const auto* mainCfg = g_Settings.FindMonitorConfig(g_Settings.mainMonitorId);
-        if (!mainCfg || mainCfg->controlMode == 0) {
-            isSyncTarget = true;
-        }
-    }
-
     {
         std::lock_guard<std::mutex> lock(m_mutex);
+        if (!isSyncTarget && _wcsicmp(targetMonitorId.c_str(), g_Settings.mainMonitorId.c_str()) == 0) {
+            const auto* mainCfg = g_Settings.FindMonitorConfig(g_Settings.mainMonitorId);
+            if (!mainCfg || mainCfg->controlMode == 0) {
+                isSyncTarget = true;
+            }
+        }
         if (isSyncTarget) {
             m_syncBaseBrightness = brightness;
             m_cachedBrightness = (std::clamp)(brightness, 0, 100);
@@ -1996,9 +2018,9 @@ bool MonitorManager::SetMonitorBrightnessTarget(const std::wstring& targetMonito
     }
 
     if (async) {
-        m_hasPendingWrite = true;
         {
             std::lock_guard<std::mutex> lock(m_workerMutex);
+            m_hasPendingWrite = true;
             std::wstring normId = isSyncTarget ? L"" : targetMonitorId;
             bool updated = false;
             for (auto& pw : m_pendingWrites) {
@@ -2102,7 +2124,17 @@ bool MonitorManager::SetMonitorBrightnessTarget(const std::wstring& targetMonito
                 allSuccess = false;
             }
         } else {
-            if (!SetMonitorBrightnessWithRetry(tgt.hPhysical, tgt.targetVal, tgt.useLowLevelVcp10)) {
+            bool handleValid = false;
+            {
+                std::lock_guard<std::mutex> lock(m_mutex);
+                for (const auto& mon : m_monitors) {
+                    if (!mon.isInternal && !mon.isHdr && mon.id == tgt.id && mon.hPhysical == tgt.hPhysical && mon.hPhysical != NULL) {
+                        handleValid = true;
+                        break;
+                    }
+                }
+            }
+            if (!handleValid || !SetMonitorBrightnessWithRetry(tgt.hPhysical, tgt.targetVal, tgt.useLowLevelVcp10)) {
                 allSuccess = false;
             } else {
                 anySuccess = true;
@@ -2399,6 +2431,7 @@ void MonitorManager::WorkerLoop() {
                                 if (IsTransientDdcCiError(err)) {
                                     ok = SetPhysicalBrightnessRaw(tgt.hPhysical, tgt.targetVal, tgt.useLowLevelVcp10);
                                 }
+                                bool aborted = false;
                                 if (!ok) {
                                     const int retryDelaysMs[] = { 25, 120 };
                                     for (int delayMs : retryDelaysMs) {
@@ -2407,6 +2440,7 @@ void MonitorManager::WorkerLoop() {
                                         {
                                             std::lock_guard<std::mutex> lock(m_workerMutex);
                                             if (m_stopWorker || HasPendingWriteForTargetLocked(targetMonitorId) || m_pendingReinit) {
+                                                aborted = true;
                                                 ioLock.lock();
                                                 break;
                                             }
@@ -2424,6 +2458,10 @@ void MonitorManager::WorkerLoop() {
                                             break;
                                         }
                                     }
+                                }
+                                if (aborted) {
+                                    ioLock.unlock();
+                                    break;
                                 }
                             }
                         }
@@ -2674,11 +2712,13 @@ public:
         return l;
     }
     HRESULT STDMETHODCALLTYPE QueryInterface(REFIID riid, void** ppv) override {
+        if (!ppv) return E_POINTER;
         if (riid == IID_IUnknown || riid == IID_IWbemObjectSink) {
             *ppv = static_cast<IWbemObjectSink*>(this);
             AddRef();
             return WBEM_S_NO_ERROR;
         }
+        *ppv = nullptr;
         return E_NOINTERFACE;
     }
     HRESULT STDMETHODCALLTYPE Indicate(LONG lObjectCount, IWbemClassObject** apObjArray) override {
@@ -2745,8 +2785,11 @@ void MonitorManager::HandleWmiBrightnessEvent(const std::wstring& instanceName, 
             PostMessageW(hMain, WM_APP_BRIGHTNESS_UPDATED, (WPARAM)brightness, 0);
         }
     } else {
-        auto* cfg = const_cast<MonitorControlConfig*>(g_Settings.FindMonitorConfig(matchedId));
-        if (cfg) cfg->cachedBrightness = brightness;
+        {
+            std::lock_guard<std::mutex> lock(m_mutex);
+            auto* cfg = const_cast<MonitorControlConfig*>(g_Settings.FindMonitorConfig(matchedId));
+            if (cfg) cfg->cachedBrightness = brightness;
+        }
         HWND hMain = FindWindowW(L"ClickBrightness_MessageWndClass", L"ClickBrightness_HiddenMsgWindow");
         if (!hMain) hMain = FindWindowW(L"ClickBrightness_MessageWndClass", NULL);
         if (hMain) {
@@ -2756,18 +2799,23 @@ void MonitorManager::HandleWmiBrightnessEvent(const std::wstring& instanceName, 
 }
 
 void MonitorManager::UpdateFnSyncListener() {
+    std::lock_guard<std::mutex> lock(m_fnSyncMutex);
     bool shouldRun = (GetSimMonitorCount() == 0) && g_Settings.syncExternalWithLaptopFnKeys && IsMainDisplayInternal();
     if (!shouldRun) {
-        if (m_fnSyncRunning.load()) {
-            m_fnSyncRunning = false;
-            if (m_fnSyncStopEvent) SetEvent(m_fnSyncStopEvent);
-            if (m_fnSyncThread.joinable()) m_fnSyncThread.join();
-            if (m_fnSyncStopEvent) { CloseHandle(m_fnSyncStopEvent); m_fnSyncStopEvent = NULL; }
-        }
+        m_fnSyncRunning = false;
+        if (m_fnSyncStopEvent) SetEvent(m_fnSyncStopEvent);
+        if (m_fnSyncThread.joinable()) m_fnSyncThread.join();
+        if (m_fnSyncStopEvent) { CloseHandle(m_fnSyncStopEvent); m_fnSyncStopEvent = NULL; }
         return;
     }
 
-    if (m_fnSyncRunning.load()) return;
+    if (m_fnSyncRunning.load() && m_fnSyncThread.joinable()) return;
+
+    // If the previous thread exited early, join it before starting a new one.
+    if (m_fnSyncThread.joinable()) {
+        if (m_fnSyncStopEvent) SetEvent(m_fnSyncStopEvent);
+        m_fnSyncThread.join();
+    }
 
     if (!m_fnSyncStopEvent) {
         m_fnSyncStopEvent = CreateEventW(NULL, TRUE, FALSE, NULL);

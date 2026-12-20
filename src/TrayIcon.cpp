@@ -438,8 +438,15 @@ std::wstring TrayIcon::PickCustomIcon(HWND hWndParent, const std::wstring& curre
         initialFile = currentSpec;
         size_t commaPos = currentSpec.rfind(L',');
         if (commaPos != std::wstring::npos && commaPos + 1 < currentSpec.size()) {
-            initialFile = currentSpec.substr(0, commaPos);
-            iconIdx0 = _wtoi(currentSpec.c_str() + commaPos + 1);
+            std::wstring suffix = currentSpec.substr(commaPos + 1);
+            bool allDigits = !suffix.empty();
+            for (wchar_t ch : suffix) {
+                if (!iswdigit(ch) && ch != L'-') { allDigits = false; break; }
+            }
+            if (allDigits) {
+                initialFile = currentSpec.substr(0, commaPos);
+                iconIdx0 = _wtoi(suffix.c_str());
+            }
         }
         wchar_t expanded[MAX_PATH] = { 0 };
         ExpandEnvironmentStringsW(initialFile.c_str(), expanded, MAX_PATH);
@@ -603,9 +610,14 @@ static std::wstring FormatTrayTip(const std::wstring& name, int brightness, cons
             }
             return L"Brightness: " + offTag;
         }
-        wchar_t buf[128] = { 0 };
-        swprintf_s(buf, fmt.c_str(), brightness);
-        std::wstring res = buf;
+        std::wstring res;
+        size_t pctPos = fmt.find(L"%d%%");
+        if (pctPos != std::wstring::npos) {
+            fmt.replace(pctPos, 4, std::to_wstring(brightness) + L"%");
+            res = fmt;
+        } else {
+            res = L"Brightness: " + std::to_wstring(brightness) + L"%";
+        }
         if (isOff) {
             res += L" (" + g_Loc.Get(L"Common_Off", L"Off") + L")";
         }
@@ -828,7 +840,13 @@ HICON TrayIcon::CreateBrightnessIconForConfig(int brightness, const MonitorContr
     HBITMAP hOldBmp = (HBITMAP)SelectObject(hdcMem, hBmp);
 
     RECT rc = { 0, 0, size, size };
-    m_pDCRenderTarget->BindDC(hdcMem, &rc);
+    HRESULT bindHr = m_pDCRenderTarget->BindDC(hdcMem, &rc);
+    if (FAILED(bindHr)) {
+        SelectObject(hdcMem, hOldBmp);
+        DeleteObject(hBmp);
+        DeleteDC(hdcMem);
+        return NULL;
+    }
 
     std::wstring fontName = !cfg.trayFont.empty() ? cfg.trayFont : L"Segoe UI Variable Text";
 
@@ -924,9 +942,15 @@ HICON TrayIcon::CreateBrightnessIconForConfig(int brightness, const MonitorContr
     }
 
     hr = m_pDCRenderTarget->EndDraw();
-    if (hr == D2DERR_RECREATE_TARGET) {
-        m_pDCRenderTarget.Reset();
-        m_pBrush.Reset();
+    if (FAILED(hr)) {
+        if (hr == D2DERR_RECREATE_TARGET) {
+            m_pDCRenderTarget.Reset();
+            m_pBrush.Reset();
+        }
+        SelectObject(hdcMem, hOldBmp);
+        DeleteObject(hBmp);
+        DeleteDC(hdcMem);
+        return NULL;
     }
 
     SelectObject(hdcMem, hOldBmp);
@@ -997,7 +1021,7 @@ bool TrayIcon::UpdateBrightnessForTarget(const std::wstring& targetMonitorId, in
             }
             m_cachedMainMonitorId = g_Settings.mainMonitorId;
         }
-        brightness = g_MonitorManager.GetEffectiveSyncedBrightness(g_Settings.mainMonitorId, rawBrightness);
+        brightness = (std::clamp)(g_MonitorManager.GetEffectiveSyncedBrightness(g_Settings.mainMonitorId, rawBrightness), 0, 100);
         bool driverUnavailable = !g_MonitorManager.IsDriverAvailable() || g_MonitorManager.IsRemoteSession();
         if (!driverUnavailable) {
             m_lastBrightness = brightness;
@@ -1210,6 +1234,7 @@ void TrayIcon::SyncExtraTrayIcons(bool forceRefresh) {
             int b = d.isSyncSlot
                 ? g_MonitorManager.GetEffectiveSyncedBrightness(id, mainB)
                 : g_MonitorManager.GetMonitorBrightnessById(id);
+            b = (std::clamp)(b, 0, 100);
             slot.lastBrightness = b;
 
             bool isOffBlocked = (g_Settings.disableTurnedOffControl && g_MonitorManager.IsMonitorPoweredOff(id));
@@ -1328,7 +1353,9 @@ static void InitTrayMenu()
             DwmSetWindowAttribute(s_hTrayMenuWnd, DWMWA_TRANSITIONS_FORCEDISABLED, &forceDisableTransitions, sizeof(forceDisableTransitions));
 
             HRGN hEmptyRgn = CreateRectRgn(0, 0, 0, 0);
-            SetWindowRgn(s_hTrayMenuWnd, hEmptyRgn, TRUE);
+            if (hEmptyRgn && !SetWindowRgn(s_hTrayMenuWnd, hEmptyRgn, TRUE)) {
+                DeleteObject(hEmptyRgn);
+            }
         }
 
         s_trayMenuRoot = winrt::Microsoft::UI::Xaml::Controls::Grid();

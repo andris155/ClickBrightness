@@ -133,7 +133,9 @@ namespace winrt::ClickBrightness::implementation
                 return;
             }
 
-            int step = g_Settings.flyoutScrollStep > 0 ? g_Settings.flyoutScrollStep : 5;
+            const auto& effCfg = g_Settings.GetEffectiveMonitorConfig(
+                (m_targetMonitorId.empty() || _wcsicmp(m_targetMonitorId.c_str(), L"__SYNC__") == 0) ? g_Settings.mainMonitorId : m_targetMonitorId);
+            int step = effCfg.flyoutScrollStep > 0 ? effCfg.flyoutScrollStep : 5;
             if (key == winrt::Windows::System::VirtualKey::Up || key == winrt::Windows::System::VirtualKey::Right)
             {
                 OnScrollAdjust(m_syncBaseBrightness + step);
@@ -1268,9 +1270,11 @@ namespace winrt::ClickBrightness::implementation
 
     void FlyoutWindow::SetBrightnessForTarget(const std::wstring& targetMonitorId, int brightness, bool notifyHardware)
     {
-        bool match = (targetMonitorId.empty() && m_targetMonitorId.empty()) ||
+        bool thisIsSync = m_targetMonitorId.empty() || _wcsicmp(m_targetMonitorId.c_str(), L"__SYNC__") == 0;
+        bool targetIsSync = targetMonitorId.empty() || _wcsicmp(targetMonitorId.c_str(), L"__SYNC__") == 0;
+        bool match = (targetIsSync && thisIsSync) ||
                      (!targetMonitorId.empty() && _wcsicmp(targetMonitorId.c_str(), m_targetMonitorId.c_str()) == 0) ||
-                     (m_targetMonitorId.empty() && !targetMonitorId.empty() && _wcsicmp(targetMonitorId.c_str(), g_Settings.mainMonitorId.c_str()) == 0);
+                     (thisIsSync && !targetMonitorId.empty() && _wcsicmp(targetMonitorId.c_str(), g_Settings.mainMonitorId.c_str()) == 0);
         if (!match)
         {
             for (const auto& entry : m_syncEntries)
@@ -1736,7 +1740,7 @@ namespace winrt::ClickBrightness::implementation
             if (m_isDraggingSlider)
             {
                 m_isDraggingSlider = false;
-                CommitHardwareBrightness(m_brightness);
+                CommitHardwareBrightness(m_syncBaseBrightness);
             }
             ApplyPendingBrightness();
             if (m_hasSeparatePendingSave)
@@ -1825,22 +1829,24 @@ namespace winrt::ClickBrightness::implementation
                 return DefSubclassProc(hWnd, uMsg, wParam, lParam);
             }
 
-            int step = g_Settings.flyoutScrollStep > 0 ? g_Settings.flyoutScrollStep : 5;
+            const auto& effCfg = g_Settings.GetEffectiveMonitorConfig(
+                (pThis->m_targetMonitorId.empty() || _wcsicmp(pThis->m_targetMonitorId.c_str(), L"__SYNC__") == 0) ? g_Settings.mainMonitorId : pThis->m_targetMonitorId);
+            int step = effCfg.flyoutScrollStep > 0 ? effCfg.flyoutScrollStep : 5;
             switch (wParam)
             {
             case VK_UP:
             case VK_RIGHT:
-                pThis->OnScrollAdjust(pThis->m_brightness + step);
+                pThis->OnScrollAdjust(pThis->m_syncBaseBrightness + step);
                 return 0;
             case VK_DOWN:
             case VK_LEFT:
-                pThis->OnScrollAdjust(pThis->m_brightness - step);
+                pThis->OnScrollAdjust(pThis->m_syncBaseBrightness - step);
                 return 0;
             case VK_PRIOR: // Page Up
-                pThis->OnScrollAdjust(pThis->m_brightness + (step * 2 > 10 ? step * 2 : 10));
+                pThis->OnScrollAdjust(pThis->m_syncBaseBrightness + (step * 2 > 10 ? step * 2 : 10));
                 return 0;
             case VK_NEXT: // Page Down
-                pThis->OnScrollAdjust(pThis->m_brightness - (step * 2 > 10 ? step * 2 : 10));
+                pThis->OnScrollAdjust(pThis->m_syncBaseBrightness - (step * 2 > 10 ? step * 2 : 10));
                 return 0;
             case VK_HOME:
                 pThis->OnButtonClicked(0);
