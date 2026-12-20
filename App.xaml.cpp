@@ -1156,15 +1156,15 @@ static LRESULT CALLBACK MainWndProc(HWND hwnd, UINT uMsg, WPARAM wParam, LPARAM 
 
     case WM_POWERBROADCAST:
     {
-        if (!s_powerManagerSubscribed)
+        if (wParam == PBT_APMPOWERSTATUSCHANGE)
         {
-            if (wParam == PBT_APMPOWERSTATUSCHANGE)
-            {
-                StartPowerRuleDelayTimer();
-                s_powerStatusResyncCount = 0;
-                StartPowerStatusResyncTimer(1000);
-            }
-            else if (wParam == PBT_APMSUSPEND)
+            StartPowerRuleDelayTimer();
+            s_powerStatusResyncCount = 0;
+            StartPowerStatusResyncTimer(1000);
+        }
+        else if (!s_powerManagerSubscribed)
+        {
+            if (wParam == PBT_APMSUSPEND)
             {
                 StopTimer(s_wakeResyncTimer);
                 g_MonitorManager.OnPowerSuspend();
