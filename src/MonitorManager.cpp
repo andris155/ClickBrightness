@@ -355,7 +355,7 @@ static void EnumInternalMonitorsWmi(
     if (!ConnectWmiServices(pSvc)) return;
 
     ScopedBstr wql(L"WQL");
-    ScopedBstr query(L"SELECT InstanceName, CurrentBrightness, Active, Level FROM WmiMonitorBrightness");
+    ScopedBstr query(L"SELECT InstanceName, CurrentBrightness, Level FROM WmiMonitorBrightness");
     Microsoft::WRL::ComPtr<IEnumWbemClassObject> pEnum;
     HRESULT hr = pSvc->ExecQuery(wql, query, WBEM_FLAG_FORWARD_ONLY | WBEM_FLAG_RETURN_IMMEDIATELY, NULL, &pEnum);
     if (FAILED(hr) || !pEnum) return;
@@ -369,15 +369,9 @@ static void EnumInternalMonitorsWmi(
     Microsoft::WRL::ComPtr<IWbemClassObject> pObj;
     ULONG uReturn = 0;
     while (pEnum->Next(kWmiNextTimeoutMs, 1, &pObj, &uReturn) == WBEM_S_NO_ERROR && uReturn > 0) {
-        VARIANT vtActive;
-        VariantInit(&vtActive);
-        bool isActive = true;
-        if (SUCCEEDED(pObj->Get(L"Active", 0, &vtActive, 0, 0)) && vtActive.vt == VT_BOOL) {
-            isActive = (vtActive.boolVal != VARIANT_FALSE);
-        }
-        VariantClear(&vtActive);
-
-        if (isActive) {
+        // Do not gate on WmiMonitorBrightness.Active — drivers report it unreliably after resume/lid events.
+        // Stale instances are filtered against QueryDisplayConfig active targets below.
+        {
             VARIANT vtInst;
             VariantInit(&vtInst);
             std::wstring instName;
@@ -493,8 +487,8 @@ static bool SetInternalBrightnessWmi(IWbemServices* pSvc, const std::wstring& in
 
     VARIANT vtTimeout;
     VariantInit(&vtTimeout);
-    vtTimeout.vt = VT_I4;
-    vtTimeout.lVal = 0;
+    vtTimeout.vt = VT_UI4;
+    vtTimeout.ulVal = 0;
     pInInst->Put(L"Timeout", 0, &vtTimeout, 0);
     VariantClear(&vtTimeout);
 
@@ -508,15 +502,36 @@ static bool SetInternalBrightnessWmi(IWbemServices* pSvc, const std::wstring& in
     std::wstring objPath = L"WmiMonitorBrightnessMethods.InstanceName=\"" + EscapeWmiPathString(instanceName) + L"\"";
     ScopedBstr bstrPath(objPath.c_str());
 
-    HRESULT hr = pSvc->ExecMethod(bstrPath, methodName, 0, NULL, pInInst.Get(), NULL, NULL);
-    return SUCCEEDED(hr);
+    Microsoft::WRL::ComPtr<IWbemClassObject> pOutParams;
+    HRESULT hr = pSvc->ExecMethod(bstrPath, methodName, 0, NULL, pInInst.Get(), &pOutParams, NULL);
+    if (FAILED(hr)) return false;
+
+    if (pOutParams) {
+        VARIANT vtRet;
+        VariantInit(&vtRet);
+        if (SUCCEEDED(pOutParams->Get(L"ReturnValue", 0, &vtRet, 0, 0))) {
+            bool ok = true;
+            if (vtRet.vt == VT_I4) ok = (vtRet.lVal == 0);
+            else if (vtRet.vt == VT_UI4) ok = (vtRet.ulVal == 0);
+            else if (vtRet.vt == VT_I2) ok = (vtRet.iVal == 0);
+            else if (vtRet.vt == VT_UI2) ok = (vtRet.uiVal == 0);
+            else if (vtRet.vt == VT_UI1) ok = (vtRet.bVal == 0);
+            VariantClear(&vtRet);
+            return ok;
+        }
+        VariantClear(&vtRet);
+    }
+    return true;
 }
 
 static void SyncActivePowerSchemeBrightness(DWORD brightness) {
+    SYSTEM_POWER_STATUS sps = {};
+    if (!GetSystemPowerStatus(&sps) || (sps.ACLineStatus != 0 && sps.ACLineStatus != 1)) {
+        return; // Avoid overwriting DC brightness when AC/DC status is unknown (255)
+    }
     GUID* pActiveScheme = nullptr;
     if (PowerGetActiveScheme(NULL, &pActiveScheme) == ERROR_SUCCESS && pActiveScheme) {
-        SYSTEM_POWER_STATUS sps = {};
-        bool onAc = (GetSystemPowerStatus(&sps) && sps.ACLineStatus == 1);
+        bool onAc = (sps.ACLineStatus == 1);
         DWORD clamped = (std::min)(brightness, 100UL);
         DWORD res = onAc
             ? PowerWriteACValueIndex(NULL, pActiveScheme, &GUID_VIDEO_SUBGROUP, &GUID_DEVICE_POWER_POLICY_VIDEO_BRIGHTNESS, clamped)
