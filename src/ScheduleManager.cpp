@@ -743,7 +743,9 @@ static int GetDayNightStateForConfig(const MonitorControlConfig& cfg, bool forEn
     if (mode == 2) {
         auto times = SolarCalculator::Calculate(cfg.scheduleLatitude, cfg.scheduleLongitude, st);
         if (!times.hasSunrise || !times.hasSunset) {
-            return times.isPolarNight ? 0 : 1;
+            if (times.isPolarNight) return 0;
+            if (times.isPolarDay) return 1;
+            return -1;
         }
         dayM = (times.sunriseHour * 60 + times.sunriseMinute + cfg.scheduleSunriseOffset) % 1440;
         if (dayM < 0) dayM += 1440;
@@ -759,7 +761,7 @@ static int GetDayNightStateForConfig(const MonitorControlConfig& cfg, bool forEn
     } else if (nightM < dayM) {
         return (nowM >= nightM && nowM < dayM) ? 0 : 1;
     }
-    return 1;
+    return -1;
 }
 
 static int ResolveTargetBrightness(const MonitorControlConfig& cfg, int restoreMode, int defaultB) {
@@ -769,7 +771,9 @@ static int ResolveTargetBrightness(const MonitorControlConfig& cfg, int restoreM
         if (GetDesiredEnergyStateAndBrightnessForConfig(cfg, stateId, scheduledB)) {
             return scheduledB;
         }
-        return (GetDayNightStateForConfig(cfg, true) == 1) ? cfg.scheduleEnergyDayBrightness : cfg.scheduleEnergyNightBrightness;
+        int state = GetDayNightStateForConfig(cfg, true);
+        if (state == 1) return cfg.scheduleEnergyDayBrightness;
+        if (state == 0) return cfg.scheduleEnergyNightBrightness;
     }
     return defaultB;
 }
@@ -784,7 +788,9 @@ static int ResolveRestoreBrightness(const MonitorControlConfig& cfg, int restore
         if (GetDesiredStateAndBrightnessForConfig(cfg, stateId, scheduledB, true)) {
             return scheduledB;
         }
-        return (GetDayNightStateForConfig(cfg) == 1) ? cfg.scheduleDayBrightness : cfg.scheduleNightBrightness;
+        int state = GetDayNightStateForConfig(cfg);
+        if (state == 1) return cfg.scheduleDayBrightness;
+        if (state == 0) return cfg.scheduleNightBrightness;
     }
     return (preSwitchB >= 0) ? preSwitchB : curB;
 }

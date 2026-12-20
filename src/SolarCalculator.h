@@ -18,6 +18,10 @@ struct SolarTimes {
 
 inline SolarTimes Calculate(double lat, double lon, const SYSTEMTIME& stLocal) {
     SolarTimes result;
+    if (!std::isfinite(lat) || !std::isfinite(lon) ||
+        lat < -90.0 || lat > 90.0 || lon < -180.0 || lon > 180.0) {
+        return result;
+    }
     const double pi = 3.14159265358979323846;
     const double deg2rad = pi / 180.0;
     const double rad2deg = 180.0 / pi;
@@ -63,6 +67,15 @@ inline SolarTimes Calculate(double lat, double lon, const SYSTEMTIME& stLocal) {
         double cosDec = std::cos(std::asin(sinDec));
 
         double cosH = (std::cos(zenith * deg2rad) - (sinDec * std::sin(lat * deg2rad))) / (cosDec * std::cos(lat * deg2rad));
+        if (!std::isfinite(cosH)) {
+            double hemisphere = (lat >= 0.0) ? 1.0 : -1.0;
+            if (sinDec * hemisphere >= 0.0) {
+                result.isPolarDay = true;
+            } else {
+                result.isPolarNight = true;
+            }
+            return false;
+        }
         if (cosH > 1.0) {
             result.isPolarNight = true;
             return false;

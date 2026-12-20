@@ -21,7 +21,8 @@ struct BrightnessChangeEntry {
 };
 
 struct PhysicalMonitorInfo {
-    HANDLE hPhysical;
+    HANDLE hPhysical = NULL;
+    bool hasPhysicalHandle = false;
     std::wstring description;
     std::wstring friendlyName;
     std::wstring deviceName;
@@ -29,11 +30,14 @@ struct PhysicalMonitorInfo {
     std::wstring legacyId;
     std::wstring wmiInstanceName;
     std::vector<BYTE> wmiBrightnessLevels;
-    DWORD minBrightness;
-    DWORD maxBrightness;
-    DWORD currentBrightness;
-    bool isPrimary;
-    bool isInternal;
+    DWORD minBrightness = 0;
+    DWORD maxBrightness = 100;
+    DWORD currentBrightness = 0;
+    bool isPrimary = false;
+    bool isInternal = false;
+    bool isHdr = false;
+    LUID hdrAdapterId = {};
+    UINT32 hdrTargetId = 0;
     bool useLowLevelVcp10 = false;
     bool ddcBlocked = false;
     bool isPoweredOff = false;
@@ -116,6 +120,7 @@ private:
     std::atomic<bool> m_isRemoteSession{ false };
     std::atomic<bool> m_skipDdcSafeMode{ false };
     std::atomic<bool> m_hasPendingWrite{ false };
+    std::atomic<bool> m_pendingPostResumeRetry{ false };
     std::atomic<int> m_consecutiveFailures;
     ULONGLONG m_lastEnumTick;
     int m_unresponsiveEnumAttempts{ 0 };

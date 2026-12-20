@@ -11,6 +11,7 @@
 #include <wrl/client.h>
 #include <powrprof.h>
 #include <filesystem>
+#include <winrt/Windows.Devices.Display.h>
 
 #pragma comment(lib, "dxva2.lib")
 #pragma comment(lib, "wbemuuid.lib")
@@ -27,7 +28,110 @@ struct DisplayConfigTargetInfo {
     std::wstring modelId;
     std::wstring connectionName;
     bool isInternal = false;
+    bool isHdr = false;
+    LUID adapterId = {};
+    UINT32 targetId = 0;
 };
+
+struct CbDisplayConfigGetAdvancedColorInfo {
+    DISPLAYCONFIG_DEVICE_INFO_HEADER header;
+    UINT32 value;
+    UINT32 colorEncoding;
+    UINT32 bitsPerColorChannel;
+};
+
+struct CbDisplayConfigGetAdvancedColorInfo2 {
+    DISPLAYCONFIG_DEVICE_INFO_HEADER header;
+    UINT32 value;
+    UINT32 colorEncoding;
+    UINT32 bitsPerColorChannel;
+    UINT32 activeColorMode;
+};
+
+struct CbDisplayConfigSdrWhiteLevel {
+    DISPLAYCONFIG_DEVICE_INFO_HEADER header;
+    UINT32 SDRWhiteLevel;
+};
+
+struct CbDisplayConfigSetSdrWhiteLevel {
+    DISPLAYCONFIG_DEVICE_INFO_HEADER header;
+    UINT32 SDRWhiteLevel;
+    BYTE flag;
+};
+
+static constexpr DISPLAYCONFIG_DEVICE_INFO_TYPE kCbInfoGetAdvancedColorInfo = static_cast<DISPLAYCONFIG_DEVICE_INFO_TYPE>(9);
+static constexpr DISPLAYCONFIG_DEVICE_INFO_TYPE kCbInfoGetSdrWhiteLevel = static_cast<DISPLAYCONFIG_DEVICE_INFO_TYPE>(11);
+static constexpr DISPLAYCONFIG_DEVICE_INFO_TYPE kCbInfoGetAdvancedColorInfo2 = static_cast<DISPLAYCONFIG_DEVICE_INFO_TYPE>(15);
+static constexpr DISPLAYCONFIG_DEVICE_INFO_TYPE kCbInfoSetSdrWhiteLevel = static_cast<DISPLAYCONFIG_DEVICE_INFO_TYPE>(0xFFFFFFEE);
+static constexpr UINT32 kCbColorModeHdr = 2;
+static constexpr float kHdrMinWhiteLevelNits = 80.0f;
+static constexpr float kHdrMaxWhiteLevelNits = 480.0f;
+
+static bool IsDisplayConfigTargetHdr(LUID adapterId, UINT32 targetId) {
+    CbDisplayConfigGetAdvancedColorInfo2 info2 = {};
+    info2.header.type = kCbInfoGetAdvancedColorInfo2;
+    info2.header.size = sizeof(info2);
+    info2.header.adapterId = adapterId;
+    info2.header.id = targetId;
+    if (DisplayConfigGetDeviceInfo(&info2.header) == ERROR_SUCCESS) {
+        return info2.activeColorMode == kCbColorModeHdr;
+    }
+
+    CbDisplayConfigGetAdvancedColorInfo info = {};
+    info.header.type = kCbInfoGetAdvancedColorInfo;
+    info.header.size = sizeof(info);
+    info.header.adapterId = adapterId;
+    info.header.id = targetId;
+    if (DisplayConfigGetDeviceInfo(&info.header) == ERROR_SUCCESS) {
+        bool advancedColorEnabled = (info.value & 0x2) != 0;
+        bool wideColorEnforced = (info.value & 0x4) != 0;
+        return advancedColorEnabled && !wideColorEnforced;
+    }
+    return false;
+}
+
+static bool GetHdrSdrWhiteLevelPercent(LUID adapterId, UINT32 targetId, DWORD& outPercent) {
+    CbDisplayConfigSdrWhiteLevel whiteLevel = {};
+    whiteLevel.header.type = kCbInfoGetSdrWhiteLevel;
+    whiteLevel.header.size = sizeof(whiteLevel);
+    whiteLevel.header.adapterId = adapterId;
+    whiteLevel.header.id = targetId;
+    if (DisplayConfigGetDeviceInfo(&whiteLevel.header) != ERROR_SUCCESS) {
+        return false;
+    }
+    float nits = static_cast<float>(whiteLevel.SDRWhiteLevel) / 1000.0f * 80.0f;
+    float pct = (nits - kHdrMinWhiteLevelNits) / (kHdrMaxWhiteLevelNits - kHdrMinWhiteLevelNits) * 100.0f;
+    outPercent = static_cast<DWORD>((std::clamp)(std::lround(pct), 0L, 100L));
+    return true;
+}
+
+static bool SetHdrSdrWhiteLevelPercent(LUID adapterId, UINT32 targetId, DWORD percent) {
+    float clampedPct = static_cast<float>((std::clamp)(percent, 0UL, 100UL));
+    float nits = (clampedPct / 100.0f) * (kHdrMaxWhiteLevelNits - kHdrMinWhiteLevelNits) + kHdrMinWhiteLevelNits;
+    CbDisplayConfigSetSdrWhiteLevel whiteLevel = {};
+    whiteLevel.header.type = kCbInfoSetSdrWhiteLevel;
+    whiteLevel.header.size = sizeof(whiteLevel);
+    whiteLevel.header.adapterId = adapterId;
+    whiteLevel.header.id = targetId;
+    whiteLevel.SDRWhiteLevel = static_cast<UINT32>(std::lround(nits / 80.0f * 1000.0f));
+    whiteLevel.flag = 1;
+    return DisplayConfigSetDeviceInfo(&whiteLevel.header) == ERROR_SUCCESS;
+}
+
+static std::wstring QueryDisplayMonitorFriendlyName(const std::wstring& monitorDevicePath) {
+    if (monitorDevicePath.empty()) return L"";
+    try {
+        auto dispMon = winrt::Windows::Devices::Display::DisplayMonitor::FromInterfaceIdAsync(monitorDevicePath).get();
+        if (dispMon) {
+            winrt::hstring name = dispMon.DisplayName();
+            if (!name.empty()) {
+                return std::wstring(name.c_str());
+            }
+        }
+    } catch (...) {
+    }
+    return L"";
+}
 
 struct ActiveDisplayDeviceInfo {
     std::wstring adapterName;
@@ -196,6 +300,9 @@ static DisplayConfigSummary QueryDisplayConfigInfo() {
             continue;
         }
         std::wstring friendly = targetName.monitorFriendlyDeviceName;
+        if (friendly.empty()) {
+            friendly = QueryDisplayMonitorFriendlyName(targetName.monitorDevicePath);
+        }
         std::wstring modelId = ExtractMonitorModelId(targetName);
         std::wstring connName = GetOutputTechnologyLabel(paths[i].targetInfo.outputTechnology);
         summary.friendlyNames[sourceName.viewGdiDeviceName].push_back(friendly);
@@ -203,8 +310,9 @@ static DisplayConfigSummary QueryDisplayConfigInfo() {
         summary.connectionNames[sourceName.viewGdiDeviceName].push_back(connName);
         std::wstring devInstId = ExtractDeviceInstanceIdFromPath(targetName.monitorDevicePath);
         bool isInternal = IsInternalOutputTechnology(paths[i].targetInfo.outputTechnology);
+        bool isHdr = IsDisplayConfigTargetHdr(paths[i].targetInfo.adapterId, paths[i].targetInfo.id);
         if (!devInstId.empty()) {
-            summary.targets.push_back({ devInstId, sourceName.viewGdiDeviceName, friendly, modelId, connName, isInternal });
+            summary.targets.push_back({ devInstId, sourceName.viewGdiDeviceName, friendly, modelId, connName, isInternal, isHdr, paths[i].targetInfo.adapterId, paths[i].targetInfo.id });
         }
         if (isInternal && summary.internalDeviceName.empty()) {
             summary.internalDeviceName = sourceName.viewGdiDeviceName;
@@ -398,11 +506,17 @@ static void EnumInternalMonitorsWmi(
                 bool matchedPrimary = fallbackIsPrimary;
 
                 bool matchedTarget = false;
+                bool matchedIsHdr = false;
+                LUID matchedAdapterId = {};
+                UINT32 matchedTargetId = 0;
                 for (const auto& t : dispCfg.targets) {
                     if (IsWmiInstanceMatchingDeviceId(instName, t.deviceInstanceId)) {
                         matchedDevName = t.deviceName;
                         if (!t.friendlyName.empty()) matchedFriendly = t.friendlyName;
                         matchedPrimary = IsDevicePrimary(t.deviceName);
+                        matchedIsHdr = t.isHdr;
+                        matchedAdapterId = t.adapterId;
+                        matchedTargetId = t.targetId;
                         matchedTarget = true;
                         break;
                     }
@@ -423,11 +537,18 @@ static void EnumInternalMonitorsWmi(
                     }
                 }
 
+                std::vector<BYTE> levels = ReadWmiBrightnessLevels(pObj.Get());
+                if (levels.empty()) {
+                    pObj.Reset();
+                    continue; // Skip WMI instances with no reported brightness levels (matches Monitorian)
+                }
+
                 PhysicalMonitorInfo info;
                 info.hPhysical = NULL;
+                info.hasPhysicalHandle = false;
                 info.isInternal = true;
                 info.wmiInstanceName = instName;
-                info.wmiBrightnessLevels = ReadWmiBrightnessLevels(pObj.Get());
+                info.wmiBrightnessLevels = std::move(levels);
                 info.description = L"Internal Display (WMI)";
                 info.friendlyName = matchedFriendly;
                 info.deviceName = matchedDevName;
@@ -436,6 +557,16 @@ static void EnumInternalMonitorsWmi(
                 info.maxBrightness = 100;
                 info.currentBrightness = curB;
                 info.isPrimary = matchedPrimary;
+                if (matchedIsHdr) {
+                    DWORD hdrPct = 0;
+                    if (GetHdrSdrWhiteLevelPercent(matchedAdapterId, matchedTargetId, hdrPct)) {
+                        info.isHdr = true;
+                        info.hdrAdapterId = matchedAdapterId;
+                        info.hdrTargetId = matchedTargetId;
+                        info.currentBrightness = hdrPct;
+                        info.description = L"Internal Display (HDR)";
+                    }
+                }
                 monitors.push_back(info);
             }
         }
@@ -531,11 +662,34 @@ static bool SetInternalBrightnessWmi(IWbemServices* pSvc, const std::wstring& in
     return true;
 }
 
-static void SyncActivePowerSchemeBrightness(DWORD brightness) {
+static bool GetActiveSchemeBrightness(DWORD& outBrightness) {
     SYSTEM_POWER_STATUS sps = {};
     if (!GetSystemPowerStatus(&sps) || (sps.ACLineStatus != 0 && sps.ACLineStatus != 1)) {
-        return; // Avoid overwriting DC brightness when AC/DC status is unknown (255)
+        return false;
     }
+    GUID* pActiveScheme = nullptr;
+    bool ok = false;
+    if (PowerGetActiveScheme(NULL, &pActiveScheme) == ERROR_SUCCESS && pActiveScheme) {
+        bool onAc = (sps.ACLineStatus == 1);
+        DWORD val = 0;
+        DWORD res = onAc
+            ? PowerReadACValueIndex(NULL, pActiveScheme, &GUID_VIDEO_SUBGROUP, &GUID_DEVICE_POWER_POLICY_VIDEO_BRIGHTNESS, &val)
+            : PowerReadDCValueIndex(NULL, pActiveScheme, &GUID_VIDEO_SUBGROUP, &GUID_DEVICE_POWER_POLICY_VIDEO_BRIGHTNESS, &val);
+        if (res == ERROR_SUCCESS && val <= 100) {
+            outBrightness = val;
+            ok = true;
+        }
+        LocalFree(pActiveScheme);
+    }
+    return ok;
+}
+
+static bool SyncActivePowerSchemeBrightness(DWORD brightness) {
+    SYSTEM_POWER_STATUS sps = {};
+    if (!GetSystemPowerStatus(&sps) || (sps.ACLineStatus != 0 && sps.ACLineStatus != 1)) {
+        return false; // Avoid overwriting DC brightness when AC/DC status is unknown (255)
+    }
+    bool ok = false;
     GUID* pActiveScheme = nullptr;
     if (PowerGetActiveScheme(NULL, &pActiveScheme) == ERROR_SUCCESS && pActiveScheme) {
         bool onAc = (sps.ACLineStatus == 1);
@@ -544,10 +698,11 @@ static void SyncActivePowerSchemeBrightness(DWORD brightness) {
             ? PowerWriteACValueIndex(NULL, pActiveScheme, &GUID_VIDEO_SUBGROUP, &GUID_DEVICE_POWER_POLICY_VIDEO_BRIGHTNESS, clamped)
             : PowerWriteDCValueIndex(NULL, pActiveScheme, &GUID_VIDEO_SUBGROUP, &GUID_DEVICE_POWER_POLICY_VIDEO_BRIGHTNESS, clamped);
         if (res == ERROR_SUCCESS) {
-            PowerSetActiveScheme(NULL, pActiveScheme);
+            ok = (PowerSetActiveScheme(NULL, pActiveScheme) == ERROR_SUCCESS);
         }
         LocalFree(pActiveScheme);
     }
+    return ok;
 }
 
 struct EnumContext {
@@ -650,7 +805,6 @@ static bool SetMonitorBrightnessWithRetry(HANDLE hPhysical, DWORD val, bool useL
 }
 
 static bool IsExternalMonitorPoweredOffVcp(HANDLE hPhysical) {
-    if (!hPhysical) return false;
     DWORD currentPower = 0;
     if (GetVCPFeatureAndVCPFeatureReply(hPhysical, 0xD6, NULL, &currentPower, NULL)) {
         // VCP 0xD6 Power Mode: 0x01 = On, 0x02 = Standby, 0x03 = Suspend, 0x04 = Off, 0x05 = Power off
@@ -703,6 +857,9 @@ static BOOL CALLBACK MonitorEnumCallback(HMONITOR hMonitor, HDC hdcMonitor, LPRE
                 std::wstring dispFriendly;
                 std::wstring connLabel;
                 bool targetIsInternal = false;
+                bool targetIsHdr = false;
+                LUID targetAdapterId = {};
+                UINT32 targetId = 0;
                 bool matchedTarget = false;
 
                 // 1) Unambiguous physical description match against QueryDisplayConfig targets
@@ -729,6 +886,9 @@ static BOOL CALLBACK MonitorEnumCallback(HMONITOR hMonitor, HDC hdcMonitor, LPRE
                             dispFriendly = descTarget->friendlyName;
                             connLabel = descTarget->connectionName;
                             targetIsInternal = descTarget->isInternal;
+                            targetIsHdr = descTarget->isHdr;
+                            targetAdapterId = descTarget->adapterId;
+                            targetId = descTarget->targetId;
                             ctx->claimedTargetKeys.insert(descTarget->deviceInstanceId);
                             matchedTarget = true;
                         }
@@ -751,6 +911,9 @@ static BOOL CALLBACK MonitorEnumCallback(HMONITOR hMonitor, HDC hdcMonitor, LPRE
                                             dispFriendly = t.friendlyName;
                                             connLabel = t.connectionName;
                                             targetIsInternal = t.isInternal;
+                                            targetIsHdr = t.isHdr;
+                                            targetAdapterId = t.adapterId;
+                                            targetId = t.targetId;
                                             if (modelId.empty()) modelId = t.modelId;
                                             break;
                                         }
@@ -774,6 +937,9 @@ static BOOL CALLBACK MonitorEnumCallback(HMONITOR hMonitor, HDC hdcMonitor, LPRE
                                     dispFriendly = t.friendlyName;
                                     connLabel = t.connectionName;
                                     targetIsInternal = t.isInternal;
+                                    targetIsHdr = t.isHdr;
+                                    targetAdapterId = t.adapterId;
+                                    targetId = t.targetId;
                                     ctx->claimedTargetKeys.insert(t.deviceInstanceId);
                                     matchedTarget = true;
                                 }
@@ -811,8 +977,13 @@ static BOOL CALLBACK MonitorEnumCallback(HMONITOR hMonitor, HDC hdcMonitor, LPRE
 
                 DWORD minB = 0, curB = 0, maxB = 100;
                 bool readOk = false;
+                bool hdrActive = false;
                 if (isDdcBlocked) {
                     // Never probe blocked displays so unresponsive I2C/AUX links cannot stall the system
+                    readOk = true;
+                } else if (targetIsHdr && GetHdrSdrWhiteLevelPercent(targetAdapterId, targetId, curB)) {
+                    // HDR SDR white level control (matches Monitorian scan order: HDR -> WMI -> DDC/CI)
+                    hdrActive = true;
                     readOk = true;
                 } else if (forceVcp10) {
                     readOk = GetMonitorBrightnessWithRetry(phys[i].hPhysicalMonitor, &minB, &curB, &maxB, true);
@@ -827,6 +998,7 @@ static BOOL CALLBACK MonitorEnumCallback(HMONITOR hMonitor, HDC hdcMonitor, LPRE
                 if (readOk) {
                     PhysicalMonitorInfo info;
                     info.hPhysical = phys[i].hPhysicalMonitor;
+                    info.hasPhysicalHandle = true;
                     info.description = phys[i].szPhysicalMonitorDescription;
                     info.friendlyName = info.description;
                     info.deviceName = devName;
@@ -852,9 +1024,12 @@ static BOOL CALLBACK MonitorEnumCallback(HMONITOR hMonitor, HDC hdcMonitor, LPRE
                     info.currentBrightness = curB;
                     info.isPrimary = isPrimary;
                     info.isInternal = false;
+                    info.isHdr = hdrActive;
+                    info.hdrAdapterId = hdrActive ? targetAdapterId : LUID{};
+                    info.hdrTargetId = hdrActive ? targetId : 0;
                     info.useLowLevelVcp10 = useLowLevel;
                     info.ddcBlocked = isDdcBlocked;
-                    info.isPoweredOff = isDdcBlocked ? false : IsExternalMonitorPoweredOffVcp(phys[i].hPhysicalMonitor);
+                    info.isPoweredOff = (isDdcBlocked || hdrActive) ? false : IsExternalMonitorPoweredOffVcp(phys[i].hPhysicalMonitor);
                     info.consecutiveWriteFailures = 0;
                     ctx->monitors->push_back(info);
                 } else {
@@ -1037,6 +1212,13 @@ void MonitorManager::EnumMonitorsInternal() {
         ctx.activeDevices = EnumActiveDisplayDevicesOrdered();
 
         EnumInternalMonitorsWmi(newMonitors, dispCfg, ctx.activeDevices);
+        if (newMonitors.empty() && m_pendingPostResumeRetry.exchange(false)) {
+            // WmiMonitorBrightness enumeration can transiently fail right after resume
+            Sleep(400);
+            EnumInternalMonitorsWmi(newMonitors, dispCfg, ctx.activeDevices);
+        } else {
+            m_pendingPostResumeRetry = false;
+        }
         for (const auto& mon : newMonitors) {
             if (mon.isInternal && !mon.deviceName.empty()) {
                 ctx.excludedWmiDevices.push_back(mon.deviceName);
@@ -1200,6 +1382,9 @@ int MonitorManager::GetCurrentBrightness() {
         std::wstring id;
         HANDLE hPhysical;
         bool isInternal;
+        bool isHdr;
+        LUID hdrAdapterId;
+        UINT32 hdrTargetId;
         bool useLowLevelVcp10;
         std::wstring wmiInstanceName;
         DWORD minBrightness;
@@ -1246,7 +1431,7 @@ int MonitorManager::GetCurrentBrightness() {
 
         for (const auto& mon : m_monitors) {
             if (mon.ddcBlocked) continue;
-            ReadCandidate cand{ mon.id, mon.hPhysical, mon.isInternal, mon.useLowLevelVcp10, mon.wmiInstanceName, mon.minBrightness, mon.maxBrightness };
+            ReadCandidate cand{ mon.id, mon.hPhysical, mon.isInternal, mon.isHdr, mon.hdrAdapterId, mon.hdrTargetId, mon.useLowLevelVcp10, mon.wmiInstanceName, mon.minBrightness, mon.maxBrightness };
             fallbackCandidates.push_back(cand);
             if (g_Settings.IsMonitorSelected(mon.id)) {
                 if (mon.isPrimary) {
@@ -1262,9 +1447,14 @@ int MonitorManager::GetCurrentBrightness() {
     std::lock_guard<std::mutex> ioLock(m_ioMutex);
     auto tryReadCandidate = [this](const ReadCandidate& cand, int& outPct) -> bool {
         DWORD minB = 0, curB = 0, maxB = 100;
-        bool ok = cand.isInternal
-            ? GetInternalBrightnessWmi(cand.wmiInstanceName, curB)
-            : GetMonitorBrightnessWithRetry(cand.hPhysical, &minB, &curB, &maxB, cand.useLowLevelVcp10);
+        bool ok = false;
+        if (cand.isHdr) {
+            ok = GetHdrSdrWhiteLevelPercent(cand.hdrAdapterId, cand.hdrTargetId, curB);
+        } else if (cand.isInternal) {
+            ok = GetActiveSchemeBrightness(curB) || GetInternalBrightnessWmi(cand.wmiInstanceName, curB);
+        } else {
+            ok = GetMonitorBrightnessWithRetry(cand.hPhysical, &minB, &curB, &maxB, cand.useLowLevelVcp10);
+        }
         if (!ok) return false;
 
         std::lock_guard<std::mutex> lock(m_mutex);
@@ -1273,10 +1463,10 @@ int MonitorManager::GetCurrentBrightness() {
         for (auto& mon : m_monitors) {
             bool same = cand.isInternal
                 ? (mon.isInternal && mon.wmiInstanceName == cand.wmiInstanceName)
-                : (!mon.isInternal && mon.hPhysical == cand.hPhysical);
+                : (!mon.isInternal && mon.id == cand.id);
             if (same) {
                 mon.currentBrightness = curB;
-                if (!mon.isInternal) {
+                if (!mon.isInternal && !mon.isHdr) {
                     mon.minBrightness = minB;
                     mon.maxBrightness = maxB;
                 }
@@ -1285,7 +1475,7 @@ int MonitorManager::GetCurrentBrightness() {
                 break;
             }
         }
-        if (!cand.isInternal) {
+        if (!cand.isInternal && !cand.isHdr) {
             effMin = minB;
             effMax = maxB;
         }
@@ -1373,6 +1563,9 @@ int MonitorManager::GetMonitorBrightnessById(const std::wstring& monitorId) {
     std::wstring matchedId;
     HANDLE hPhysical = NULL;
     bool isInternal = false;
+    bool isHdr = false;
+    LUID hdrAdapterId = {};
+    UINT32 hdrTargetId = 0;
     bool useLowLevelVcp10 = false;
     std::wstring wmiInstanceName;
     DWORD minBrightness = 0;
@@ -1391,6 +1584,9 @@ int MonitorManager::GetMonitorBrightnessById(const std::wstring& monitorId) {
                 matchedId = mon.id;
                 hPhysical = mon.hPhysical;
                 isInternal = mon.isInternal;
+                isHdr = mon.isHdr;
+                hdrAdapterId = mon.hdrAdapterId;
+                hdrTargetId = mon.hdrTargetId;
                 useLowLevelVcp10 = mon.useLowLevelVcp10;
                 wmiInstanceName = mon.wmiInstanceName;
                 minBrightness = mon.minBrightness;
@@ -1406,20 +1602,25 @@ int MonitorManager::GetMonitorBrightnessById(const std::wstring& monitorId) {
 
     std::lock_guard<std::mutex> ioLock(m_ioMutex);
     DWORD minB = 0, curB = 0, maxB = 100;
-    bool ok = isInternal
-        ? GetInternalBrightnessWmi(wmiInstanceName, curB)
-        : GetMonitorBrightnessWithRetry(hPhysical, &minB, &curB, &maxB, useLowLevelVcp10);
+    bool ok = false;
+    if (isHdr) {
+        ok = GetHdrSdrWhiteLevelPercent(hdrAdapterId, hdrTargetId, curB);
+    } else if (isInternal) {
+        ok = GetActiveSchemeBrightness(curB) || GetInternalBrightnessWmi(wmiInstanceName, curB);
+    } else {
+        ok = GetMonitorBrightnessWithRetry(hPhysical, &minB, &curB, &maxB, useLowLevelVcp10);
+    }
     std::lock_guard<std::mutex> lock(m_mutex);
     if (ok) {
-        DWORD effMin = isInternal ? minBrightness : minB;
-        DWORD effMax = isInternal ? maxBrightness : maxB;
+        DWORD effMin = (isInternal || isHdr) ? minBrightness : minB;
+        DWORD effMax = (isInternal || isHdr) ? maxBrightness : maxB;
         for (auto& mon : m_monitors) {
             bool same = isInternal
                 ? (mon.isInternal && mon.wmiInstanceName == wmiInstanceName)
-                : (!mon.isInternal && mon.hPhysical == hPhysical);
+                : (!mon.isInternal && mon.id == matchedId);
             if (same) {
                 mon.currentBrightness = curB;
-                if (!mon.isInternal) {
+                if (!mon.isInternal && !mon.isHdr) {
                     mon.minBrightness = minB;
                     mon.maxBrightness = maxB;
                 }
@@ -1714,6 +1915,9 @@ bool MonitorManager::SetMonitorBrightnessTarget(const std::wstring& targetMonito
         std::wstring friendlyName;
         HANDLE hPhysical;
         bool isInternal;
+        bool isHdr;
+        LUID hdrAdapterId;
+        UINT32 hdrTargetId;
         bool useLowLevelVcp10;
         std::wstring wmiInstanceName;
         DWORD targetVal;
@@ -1745,10 +1949,10 @@ bool MonitorManager::SetMonitorBrightnessTarget(const std::wstring& targetMonito
             DWORD targetVal = CalcRawBrightnessFromPercent(effB, mon.minBrightness, mon.maxBrightness);
             if (isSim) {
                 mon.currentBrightness = targetVal;
-            } else if (mon.isInternal) {
+            } else if (mon.isInternal && !mon.isHdr) {
                 targetVal = SnapToWmiLevels(targetVal, mon.wmiBrightnessLevels);
             }
-            syncTargets.push_back({ mon.id, mon.friendlyName, mon.hPhysical, mon.isInternal, mon.useLowLevelVcp10, mon.wmiInstanceName, targetVal });
+            syncTargets.push_back({ mon.id, mon.friendlyName, mon.hPhysical, mon.isInternal, mon.isHdr, mon.hdrAdapterId, mon.hdrTargetId, mon.useLowLevelVcp10, mon.wmiInstanceName, targetVal });
         }
     }
 
@@ -1762,14 +1966,22 @@ bool MonitorManager::SetMonitorBrightnessTarget(const std::wstring& targetMonito
         if (isSim) {
             NotifySimulatedWrite(tgt.friendlyName.empty() ? tgt.id : tgt.friendlyName, tgt.isInternal, tgt.targetVal);
             anySuccess = true;
-        } else if (tgt.isInternal) {
-            m_lastAppInternalWriteTick = GetTickCount64();
-            m_lastAppInternalWriteVal = (int)tgt.targetVal;
-            if (!ConnectWmiServices(pWmiSync) || !SetInternalBrightnessWmi(pWmiSync.Get(), tgt.wmiInstanceName, tgt.targetVal)) {
+        } else if (tgt.isHdr) {
+            if (!SetHdrSdrWhiteLevelPercent(tgt.hdrAdapterId, tgt.hdrTargetId, tgt.targetVal)) {
                 allSuccess = false;
             } else {
                 anySuccess = true;
-                SyncActivePowerSchemeBrightness(tgt.targetVal);
+            }
+        } else if (tgt.isInternal) {
+            m_lastAppInternalWriteTick = GetTickCount64();
+            m_lastAppInternalWriteVal = (int)tgt.targetVal;
+            // Power scheme is primary for internal panels (matches Monitorian); fall back to WMI
+            if (SyncActivePowerSchemeBrightness(tgt.targetVal)) {
+                anySuccess = true;
+            } else if (!ConnectWmiServices(pWmiSync) || !SetInternalBrightnessWmi(pWmiSync.Get(), tgt.wmiInstanceName, tgt.targetVal)) {
+                allSuccess = false;
+            } else {
+                anySuccess = true;
             }
         } else {
             if (!SetMonitorBrightnessWithRetry(tgt.hPhysical, tgt.targetVal, tgt.useLowLevelVcp10)) {
@@ -1889,7 +2101,7 @@ void MonitorManager::WorkerLoop() {
             {
                 std::lock_guard<std::mutex> lock(m_mutex);
                 for (const auto& mon : m_monitors) {
-                    if (!mon.isInternal && !mon.ddcBlocked && mon.hPhysical != NULL) {
+                    if (!mon.isInternal && !mon.isHdr && !mon.ddcBlocked && mon.hasPhysicalHandle) {
                         toCheck.push_back({ mon.id, mon.hPhysical });
                     }
                 }
@@ -1904,7 +2116,7 @@ void MonitorManager::WorkerLoop() {
                     {
                         std::lock_guard<std::mutex> lock(m_mutex);
                         for (const auto& mon : m_monitors) {
-                            if (!mon.isInternal && !mon.ddcBlocked && mon.hPhysical == item.hPhysical) {
+                            if (!mon.isInternal && !mon.isHdr && !mon.ddcBlocked && mon.hasPhysicalHandle && mon.hPhysical == item.hPhysical) {
                                 handleValid = true;
                                 break;
                             }
@@ -1950,6 +2162,9 @@ void MonitorManager::WorkerLoop() {
                 std::wstring friendlyName;
                 HANDLE hPhysical;
                 bool isInternal;
+                bool isHdr;
+                LUID hdrAdapterId;
+                UINT32 hdrTargetId;
                 bool useLowLevelVcp10;
                 std::wstring wmiInstanceName;
                 DWORD targetVal;
@@ -1985,10 +2200,10 @@ void MonitorManager::WorkerLoop() {
                         }
 
                         DWORD targetVal = CalcRawBrightnessFromPercent(effB, mon.minBrightness, mon.maxBrightness);
-                        if (mon.isInternal && !isSim) {
+                        if (mon.isInternal && !mon.isHdr && !isSim) {
                             targetVal = SnapToWmiLevels(targetVal, mon.wmiBrightnessLevels);
                         }
-                        targets.push_back({ mon.id, mon.friendlyName, mon.hPhysical, mon.isInternal, mon.useLowLevelVcp10, mon.wmiInstanceName, targetVal });
+                        targets.push_back({ mon.id, mon.friendlyName, mon.hPhysical, mon.isInternal, mon.isHdr, mon.hdrAdapterId, mon.hdrTargetId, mon.useLowLevelVcp10, mon.wmiInstanceName, targetVal });
                     }
                 }
             }
@@ -2011,7 +2226,7 @@ void MonitorManager::WorkerLoop() {
                     for (const auto& mon : m_monitors) {
                         if (isSim ? (_wcsicmp(mon.id.c_str(), tgt.id.c_str()) == 0)
                                   : (tgt.isInternal ? (mon.isInternal && mon.wmiInstanceName == tgt.wmiInstanceName)
-                                                    : (!mon.isInternal && mon.hPhysical == tgt.hPhysical))) {
+                                                    : (!mon.isInternal && mon.id == tgt.id))) {
                             validHandle = true;
                             break;
                         }
@@ -2025,19 +2240,21 @@ void MonitorManager::WorkerLoop() {
                 if (isSim) {
                     ok = true;
                     NotifySimulatedWrite(tgt.friendlyName.empty() ? tgt.id : tgt.friendlyName, tgt.isInternal, tgt.targetVal);
+                } else if (tgt.isHdr) {
+                    ok = SetHdrSdrWhiteLevelPercent(tgt.hdrAdapterId, tgt.hdrTargetId, tgt.targetVal);
                 } else if (tgt.isInternal) {
                     m_lastAppInternalWriteTick = GetTickCount64();
                     m_lastAppInternalWriteVal = (int)tgt.targetVal;
-                    if (!ConnectWmiServices(pWmiSvc) || !SetInternalBrightnessWmi(pWmiSvc.Get(), tgt.wmiInstanceName, tgt.targetVal)) {
+                    // Power scheme is primary for internal panels (matches Monitorian); fall back to WMI
+                    if (SyncActivePowerSchemeBrightness(tgt.targetVal)) {
+                        ok = true;
+                    } else if (!ConnectWmiServices(pWmiSvc) || !SetInternalBrightnessWmi(pWmiSvc.Get(), tgt.wmiInstanceName, tgt.targetVal)) {
                         pWmiSvc.Reset();
                         if (ConnectWmiServices(pWmiSvc)) {
                             ok = SetInternalBrightnessWmi(pWmiSvc.Get(), tgt.wmiInstanceName, tgt.targetVal);
                         }
                     } else {
                         ok = true;
-                    }
-                    if (ok) {
-                        SyncActivePowerSchemeBrightness(tgt.targetVal);
                     }
                 } else {
                     ok = SetPhysicalBrightnessRaw(tgt.hPhysical, tgt.targetVal, tgt.useLowLevelVcp10);
@@ -2080,12 +2297,12 @@ void MonitorManager::WorkerLoop() {
                     bool isOff = false;
                     bool didPowerCheck = false;
                     ULONGLONG nowTick = GetTickCount64();
-                    if (!tgt.isInternal && !isSim) {
+                    if (!tgt.isInternal && !tgt.isHdr && !isSim) {
                         bool shouldCheck = false;
                         {
                             std::lock_guard<std::mutex> lock(m_mutex);
                             for (const auto& mon : m_monitors) {
-                                if (!mon.isInternal && mon.hPhysical == tgt.hPhysical) {
+                                if (!mon.isInternal && !mon.isHdr && mon.id == tgt.id) {
                                     shouldCheck = (mon.isPoweredOff || (nowTick - mon.lastPowerCheckTick >= 1500));
                                     break;
                                 }
@@ -2100,7 +2317,7 @@ void MonitorManager::WorkerLoop() {
                     for (auto& mon : m_monitors) {
                         if (isSim ? (_wcsicmp(mon.id.c_str(), tgt.id.c_str()) == 0)
                                   : (tgt.isInternal ? (mon.isInternal && mon.wmiInstanceName == tgt.wmiInstanceName)
-                                                    : (!mon.isInternal && mon.hPhysical == tgt.hPhysical))) {
+                                                    : (!mon.isInternal && mon.id == tgt.id))) {
                             mon.currentBrightness = tgt.targetVal;
                             if (didPowerCheck) {
                                 mon.lastPowerCheckTick = nowTick;
@@ -2113,11 +2330,11 @@ void MonitorManager::WorkerLoop() {
                             break;
                         }
                     }
-                } else if (!tgt.isInternal && !isSim) {
+                } else if (!tgt.isInternal && !tgt.isHdr && !isSim) {
                     bool vcpOff = IsExternalMonitorPoweredOffVcp(tgt.hPhysical);
                     std::lock_guard<std::mutex> lock(m_mutex);
                     for (auto& mon : m_monitors) {
-                        if (!mon.isInternal && mon.hPhysical == tgt.hPhysical) {
+                        if (!mon.isInternal && !mon.isHdr && mon.id == tgt.id) {
                             mon.consecutiveWriteFailures++;
                             bool nowOff = (vcpOff || mon.consecutiveWriteFailures >= 2);
                             if (nowOff && !mon.isPoweredOff) {
@@ -2226,6 +2443,7 @@ void MonitorManager::OnPowerSuspend() {
 
 void MonitorManager::OnPowerResume() {
     m_displayPoweredOn = true;
+    m_pendingPostResumeRetry = true;
     {
         std::lock_guard<std::mutex> lock(m_mutex);
         m_unresponsiveEnumAttempts = 0;
@@ -2248,6 +2466,7 @@ void MonitorManager::OnDisplayPowerOff() {
 void MonitorManager::OnDisplayPowerOn() {
     if (!m_displayPoweredOn.load()) {
         m_displayPoweredOn = true;
+        m_pendingPostResumeRetry = true;
         {
             std::lock_guard<std::mutex> lock(m_mutex);
             m_unresponsiveEnumAttempts = 0;
