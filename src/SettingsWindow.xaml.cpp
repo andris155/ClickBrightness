@@ -41,6 +41,7 @@ extern void ExitApp();
 #include <winrt/Windows.System.h>
 #include <winrt/Windows.UI.Text.h>
 #include <robuffer.h>
+#include <cmath>
 
 namespace
 {
@@ -7563,6 +7564,13 @@ namespace winrt::ClickBrightness::implementation
                 if (!self) co_return;
                 double lat = pos.Coordinate().Point().Position().Latitude;
                 double lon = pos.Coordinate().Point().Position().Longitude;
+                if (!std::isfinite(lat) || !std::isfinite(lon) ||
+                    lat < -90.0 || lat > 90.0 || lon < -180.0 || lon > 180.0 ||
+                    (std::abs(lat) < 0.0001 && std::abs(lon) < 0.0001))
+                {
+                    ScheduleLocationText().Text(L"Could not detect location (using saved coordinates)");
+                    co_return;
+                }
                 g_Settings.scheduleLatitude = lat;
                 g_Settings.scheduleLongitude = lon;
                 bool prev = m_isUpdatingUI;
