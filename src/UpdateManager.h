@@ -14,7 +14,6 @@ namespace UpdateManager
 
     enum class CheckStatus
     {
-        Success,
         UpToDate,
         UpdateAvailable,
         NetworkError,

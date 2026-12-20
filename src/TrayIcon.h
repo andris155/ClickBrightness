@@ -41,7 +41,6 @@ public:
     const std::vector<ExtraTraySlot>& GetExtraSlots() const { return m_extraSlots; }
     void ShowContextMenu(UINT uId = 1);
 
-    HICON CreateBrightnessIcon(int brightness);
     HICON CreateBrightnessIconForConfig(int brightness, const MonitorControlConfig& cfg);
     void InvalidateIconCache();
     void OnThemeChanged();

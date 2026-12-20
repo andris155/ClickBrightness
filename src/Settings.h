@@ -12,11 +12,6 @@ struct ScheduleSlot {
     int brightness = 50;
 };
 
-enum class MonitorControlMode {
-    Sync = 0,
-    Separate = 1
-};
-
 struct MonitorControlConfig {
     bool enabled = true;
     std::wstring customName;
@@ -353,7 +348,6 @@ struct AppSettings {
     bool IsDdcModelBlocked(const std::wstring& modelId) const;
 
     static std::wstring SanitizeMonitorName(const std::wstring& name, size_t maxLen = 20);
-    static int ComputeSyncedBrightness(int mainBrightness, const MonitorControlConfig& cfg);
     static void ClearHotkeys(MonitorControlConfig& cfg);
     static void ClearMatchingHotkey(MonitorControlConfig& cfg, UINT vk, UINT mods);
     static bool IsModifierVk(UINT vk);

@@ -794,10 +794,6 @@ bool TrayIcon::ResolveWheelTarget(UINT targetToken, std::wstring& outMonitorId, 
     return true;
 }
 
-HICON TrayIcon::CreateBrightnessIcon(int brightness) {
-    return CreateBrightnessIconForConfig(brightness, g_Settings.GetEffectiveMonitorConfig(g_Settings.mainMonitorId));
-}
-
 // Render brightness number onto native-resolution icon using DirectWrite for Start Menu sharpness
 HICON TrayIcon::CreateBrightnessIconForConfig(int brightness, const MonitorControlConfig& cfg) {
     InitD2D();

@@ -57,8 +57,6 @@ struct PowerRuleState {
 static std::map<std::wstring, PowerRuleState> s_powerStates;
 static bool s_hasAcDcOverride = false;
 static bool s_acDcOverride = false;
-static bool s_hasEnergySaverOverride = false;
-static bool s_energySaverOverride = false;
 static bool s_initialMonitorsEvaluated = false;
 static PVOID s_epmHandle = nullptr;
 static std::atomic<int> s_effectivePowerMode{ -1 };
@@ -94,7 +92,6 @@ static bool IsEnergySaverEnabled() {
         (noBatteryDesktop && epm == EffectivePowerModeEnergySaverStandard)) {
         return true;
     }
-    if (s_hasEnergySaverOverride) return s_energySaverOverride;
     if (hasSps && ((sps.SystemStatusFlag & 1) != 0)) {
         return true;
     }
@@ -171,7 +168,6 @@ void Init(HWND hWnd) {
                 });
                 s_energySaverToken = PowerManager::EnergySaverStatusChanged([dq](auto&&, auto&&) {
                     dq.TryEnqueue([]() {
-                        s_hasEnergySaverOverride = false;
                         CheckPowerRules(false, true);
                     });
                 });
@@ -938,17 +934,8 @@ void CheckPowerRules(bool triggeredByToggleChange, bool allowOsd) {
 
 void OnPowerResume() {
     s_hasAcDcOverride = false;
-    s_hasEnergySaverOverride = false;
     CheckPowerRules(false, true);
     Refresh();
-}
-
-void OnPowerSavingBroadcast(bool enabled, bool applyNow) {
-    s_hasEnergySaverOverride = true;
-    s_energySaverOverride = enabled;
-    if (applyNow) {
-        CheckPowerRules(false, true);
-    }
 }
 
 void OnAcDcBroadcast(bool onBattery, bool allowOsd, bool applyNow) {

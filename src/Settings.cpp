@@ -1146,10 +1146,6 @@ const MonitorControlConfig* AppSettings::FindMonitorConfig(const std::wstring& m
     return (it != monitorConfigs.end()) ? &it->second : nullptr;
 }
 
-int AppSettings::ComputeSyncedBrightness(int mainBrightness, const MonitorControlConfig& cfg) {
-    return (std::clamp)(mainBrightness + cfg.offset, 0, 100);
-}
-
 void AppSettings::ClearHotkeys(MonitorControlConfig& cfg) {
     cfg.hotkeyUpKey = 0;
     cfg.hotkeyUpMods = 0;
