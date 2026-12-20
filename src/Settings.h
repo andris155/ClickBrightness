@@ -310,9 +310,6 @@ struct AppSettings {
     // Last known brightness (fallback cache)
     int cachedBrightness = 45;
 
-    // Start with Windows (Startup Registry)
-    bool startWithWindows = false;
-
     // Auto Updater (GitHub Releases)
     bool autoCheckUpdates = true;
     long long lastUpdateCheckUnix = 0;
@@ -359,6 +356,7 @@ struct AppSettings {
     static void ClearMatchingTrayWheelKey(MonitorControlConfig& cfg, UINT vk, UINT mods);
     MonitorControlConfig& GetOrCreateMonitorConfig(const std::wstring& monitorId, const std::wstring& defaultName = L"");
     const MonitorControlConfig* FindMonitorConfig(const std::wstring& monitorId) const;
+    void SetMonitorCachedBrightness(const std::wstring& monitorId, int brightness);
     MonitorControlConfig GetEffectiveMonitorConfig(const std::wstring& monitorId) const;
     void CopyCustomizationToMonitor(MonitorControlConfig& dst) const;
     void ApplyMonitorCustomizationToLegacy(const MonitorControlConfig& src);

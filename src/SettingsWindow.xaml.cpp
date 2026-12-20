@@ -3113,7 +3113,7 @@ namespace winrt::ClickBrightness::implementation
             if (!AppSettings::IsInstalledInProgramFiles())
             {
                 m_isUpdatingUI = true;
-                bool startWithWin = g_Settings.startWithWindows || AppSettings::IsStartWithWindowsEnabled();
+                bool startWithWin = AppSettings::IsStartWithWindowsEnabled();
                 StartWithWindowsToggle().IsOn(startWithWin);
                 StartWithWindowsToggle().IsEnabled(false);
                 StartWithWindowsStatusText().Text(startWithWin ? g_Loc.Get(L"Common_On", L"On") : g_Loc.Get(L"Common_Off", L"Off"));
@@ -3121,10 +3121,15 @@ namespace winrt::ClickBrightness::implementation
                 return;
             }
             bool enabled = StartWithWindowsToggle().IsOn();
-            StartWithWindowsStatusText().Text(enabled ? g_Loc.Get(L"Common_On", L"On") : g_Loc.Get(L"Common_Off", L"Off"));
             AppSettings::SetStartWithWindows(enabled);
-            g_Settings.startWithWindows = enabled;
-            ApplyAndSave();
+            bool actual = AppSettings::IsStartWithWindowsEnabled();
+            if (actual != enabled)
+            {
+                m_isUpdatingUI = true;
+                StartWithWindowsToggle().IsOn(actual);
+                m_isUpdatingUI = false;
+            }
+            StartWithWindowsStatusText().Text(actual ? g_Loc.Get(L"Common_On", L"On") : g_Loc.Get(L"Common_Off", L"Off"));
         });
 
         // Flyout Use Windows Accent Color Toggle
@@ -5948,7 +5953,7 @@ namespace winrt::ClickBrightness::implementation
         StartupDisplaysSectionTitle().Text(g_Loc.Get(L"Sec_StartupDisplays", L"Startup & Displays"));
         StartWithWindowsTitleText().Text(g_Loc.Get(L"Opt_StartWithWindows", L"Start with Windows"));
         bool isInstalled = AppSettings::IsInstalledInProgramFiles();
-        bool startWithWin = g_Settings.startWithWindows || AppSettings::IsStartWithWindowsEnabled();
+        bool startWithWin = AppSettings::IsStartWithWindowsEnabled();
         if (isInstalled)
         {
             StartWithWindowsDescText().Text(g_Loc.Get(L"Desc_StartWithWindows", L"Launch ClickBrightness automatically on system logon"));
@@ -7161,7 +7166,7 @@ namespace winrt::ClickBrightness::implementation
 
         // Start with Windows
         bool isInstalled = AppSettings::IsInstalledInProgramFiles();
-        bool startWithWin = g_Settings.startWithWindows || AppSettings::IsStartWithWindowsEnabled();
+        bool startWithWin = AppSettings::IsStartWithWindowsEnabled();
         StartWithWindowsToggle().IsEnabled(isInstalled);
         StartWithWindowsToggle().IsOn(startWithWin);
         StartWithWindowsStatusText().Text(startWithWin ? g_Loc.Get(L"Common_On", L"On") : g_Loc.Get(L"Common_Off", L"Off"));

@@ -168,7 +168,6 @@ const std::wstring& AppSettings::GetIniFilePath() {
 void AppSettings::ResetToDefaults() {
     std::lock_guard<std::recursive_mutex> lock(GetMutex());
     int savedCachedBrightness = cachedBrightness;
-    bool savedStartWithWindows = startWithWindows;
     int savedSimCount = simulateMonitorsCount;
     int savedCliSimOverride = cliSimulateMonitorsOverride;
     bool savedCliSimHdr = cliSimulateHdr;
@@ -179,7 +178,6 @@ void AppSettings::ResetToDefaults() {
     *this = AppSettings();
 
     cachedBrightness = savedCachedBrightness;
-    startWithWindows = savedStartWithWindows;
     simulateMonitorsCount = savedSimCount;
     cliSimulateMonitorsOverride = savedCliSimOverride;
     cliSimulateHdr = savedCliSimHdr;
@@ -189,8 +187,8 @@ void AppSettings::ResetToDefaults() {
 
     for (auto& [monId, cfg] : monitorConfigs) {
         MonitorControlConfig fresh;
-        fresh.cachedBrightness = cfg.cachedBrightness;
         CopyCustomizationToMonitor(fresh);
+        fresh.cachedBrightness = cfg.cachedBrightness;
         if (!mainMonitorId.empty() && _wcsicmp(monId.c_str(), mainMonitorId.c_str()) != 0) {
             ClearHotkeys(fresh);
             fresh.trayPercentageMode = 0;
@@ -203,7 +201,6 @@ void AppSettings::Load() {
     std::wstring ini = GetIniFilePath();
     if (GetFileAttributesW(ini.c_str()) == INVALID_FILE_ATTRIBUTES) {
         ResetToDefaults();
-        startWithWindows = IsStartWithWindowsEnabled();
         Save();
         return;
     }
@@ -211,7 +208,6 @@ void AppSettings::Load() {
     if (!ImportFromFile(ini)) {
         // Fallback when normal ini is empty/corrupt on startup
         ResetToDefaults();
-        startWithWindows = IsStartWithWindowsEnabled();
         Save();
     }
 }
@@ -598,28 +594,6 @@ bool AppSettings::ImportFromFile(const std::wstring& path) {
         monitorConfigs[monId] = cfg;
     }
 
-    bool regStartWithWin = IsStartWithWindowsEnabled();
-    int iniStartWithWin = iniFile.GetInt(L"General", L"StartWithWindows", -1);
-    if (!IsInstalledInProgramFiles() || g_Settings.IsSimulatedMode()) {
-        if (regStartWithWin) {
-            startWithWindows = true;
-        } else if (iniStartWithWin != -1) {
-            startWithWindows = (iniStartWithWin == 1);
-        } else {
-            startWithWindows = false;
-        }
-    } else {
-        if (iniStartWithWin == 1 && !regStartWithWin) {
-            SetStartWithWindows(true);
-            startWithWindows = true;
-        } else if (iniStartWithWin == 0 && regStartWithWin) {
-            SetStartWithWindows(false);
-            startWithWindows = false;
-        } else {
-            startWithWindows = regStartWithWin;
-        }
-    }
-
     if (!isImport && GetFileAttributesW(ini.c_str()) == INVALID_FILE_ATTRIBUTES) {
         Save();
     }
@@ -653,7 +627,6 @@ bool AppSettings::ExportToFile(const std::wstring& path) const {
     };
 
     addSec(L"General");
-    addLine(L"StartWithWindows", startWithWindows ? L"1" : L"0");
     addLine(L"AppTheme", std::to_wstring(appTheme));
     addLine(L"TransparencyEnabled", transparencyEnabled ? L"1" : L"0");
     addLine(L"Language", language);
@@ -1161,6 +1134,14 @@ const MonitorControlConfig* AppSettings::FindMonitorConfig(const std::wstring& m
     std::lock_guard<std::recursive_mutex> lock(GetMutex());
     auto it = monitorConfigs.find(monitorId);
     return (it != monitorConfigs.end()) ? &it->second : nullptr;
+}
+
+void AppSettings::SetMonitorCachedBrightness(const std::wstring& monitorId, int brightness) {
+    std::lock_guard<std::recursive_mutex> lock(GetMutex());
+    auto it = monitorConfigs.find(monitorId);
+    if (it != monitorConfigs.end()) {
+        it->second.cachedBrightness = (std::clamp)(brightness, 0, 100);
+    }
 }
 
 void AppSettings::ClearHotkeys(MonitorControlConfig& cfg) {

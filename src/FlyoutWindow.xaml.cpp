@@ -750,6 +750,8 @@ namespace winrt::ClickBrightness::implementation
                 winrt::Microsoft::UI::Xaml::Automation::AutomationProperties::SetName(sl, monName);
 
                 std::wstring monIdCopy = mon.id;
+                auto weakSl = winrt::make_weak(sl);
+                auto weakHdr = winrt::make_weak(hdr);
                 auto isDraggingSep = std::make_shared<bool>(false);
                 auto lastSepDragSent = std::make_shared<int>(-1);
                 if (isSeparate)
@@ -768,14 +770,15 @@ namespace winrt::ClickBrightness::implementation
                         })),
                         true
                     );
-                    auto finishSepDrag = [this, monIdCopy, sl, isDraggingSep, lastSepDragSent](auto&&, auto&&)
+                    auto finishSepDrag = [this, monIdCopy, weakSl, isDraggingSep, lastSepDragSent](auto&&, auto&&)
                     {
-                        if (!*isDraggingSep) return;
+                        auto slRef = weakSl.get();
+                        if (!slRef || !*isDraggingSep) return;
                         *isDraggingSep = false;
                         if (m_separateDragCount > 0) m_separateDragCount--;
                         int minB = 0, maxB = 100;
                         g_MonitorManager.GetTargetBounds(monIdCopy, minB, maxB);
-                        int v = (std::clamp)(static_cast<int>(std::round(sl.Value())), minB, maxB);
+                        int v = (std::clamp)(static_cast<int>(std::round(slRef.Value())), minB, maxB);
                         bool alreadySent = (*lastSepDragSent == v);
                         *lastSepDragSent = -1;
                         m_pendingSeparateBrightness.erase(monIdCopy);
@@ -798,7 +801,7 @@ namespace winrt::ClickBrightness::implementation
                     );
                 }
 
-                sl.ValueChanged([this, monIdCopy, isSeparate, isDraggingSep, lastSepDragSent, hdr, monName](auto&&, winrt::Microsoft::UI::Xaml::Controls::Primitives::RangeBaseValueChangedEventArgs const& e)
+                sl.ValueChanged([this, monIdCopy, isSeparate, isDraggingSep, lastSepDragSent, weakHdr, monName](auto&&, winrt::Microsoft::UI::Xaml::Controls::Primitives::RangeBaseValueChangedEventArgs const& e)
                 {
                     if (m_isUpdatingSlider) return;
                     int minB = 0, maxB = 100;
@@ -813,15 +816,18 @@ namespace winrt::ClickBrightness::implementation
                         OnScrollAdjust((std::clamp)(base, targetMinB, targetMaxB));
                         return;
                     }
-                    if (g_MonitorManager.IsMonitorPoweredOff(monIdCopy))
+                    if (auto hdrRef = weakHdr.get())
                     {
-                        hdr.Text(monName + L"\n" + std::to_wstring(v) + L"% (" + g_Loc.Get(L"Common_Off", L"Off") + L")");
-                        hdr.Opacity(0.55);
-                    }
-                    else
-                    {
-                        hdr.Text(monName + L"\n" + std::to_wstring(v) + L"%");
-                        hdr.Opacity(1.0);
+                        if (g_MonitorManager.IsMonitorPoweredOff(monIdCopy))
+                        {
+                            hdrRef.Text(monName + L"\n" + std::to_wstring(v) + L"% (" + g_Loc.Get(L"Common_Off", L"Off") + L")");
+                            hdrRef.Opacity(0.55);
+                        }
+                        else
+                        {
+                            hdrRef.Text(monName + L"\n" + std::to_wstring(v) + L"%");
+                            hdrRef.Opacity(1.0);
+                        }
                     }
                     g_TrayIcon.UpdateBrightnessForTarget(monIdCopy, v);
                     m_hasSeparatePendingSave = true;
@@ -847,9 +853,12 @@ namespace winrt::ClickBrightness::implementation
                     }
                 });
 
-                sl.Loaded([this, sl, monIdCopy](auto&&, auto&&)
+                sl.Loaded([this, weakSl, monIdCopy](auto&&, auto&&)
                 {
-                    ApplySliderBrushesForControl(sl, monIdCopy);
+                    if (auto slRef = weakSl.get())
+                    {
+                        ApplySliderBrushesForControl(slRef, monIdCopy);
+                    }
                 });
 
                 winrt::Microsoft::UI::Xaml::Controls::Grid colHost;
@@ -866,24 +875,29 @@ namespace winrt::ClickBrightness::implementation
                     colHost.ColumnDefinitions().Append(c0);
                     colHost.ColumnDefinitions().Append(c1);
 
-                    auto applySeparateValue = [this, monIdCopy, hdr, monName, sl](int val, bool isScroll, bool saveNow)
+                    auto applySeparateValue = [this, monIdCopy, weakHdr, monName, weakSl](int val, bool isScroll, bool saveNow)
                     {
                         if (g_Settings.disableTurnedOffControl && g_MonitorManager.IsMonitorPoweredOff(monIdCopy)) return;
+                        auto slRef = weakSl.get();
+                        if (!slRef) return;
                         int minB = 0, maxB = 100;
                         g_MonitorManager.GetTargetBounds(monIdCopy, minB, maxB);
                         int clamped = (std::clamp)(val, minB, maxB);
                         m_isUpdatingSlider = true;
-                        sl.Value(clamped);
+                        slRef.Value(clamped);
                         m_isUpdatingSlider = false;
-                        if (g_MonitorManager.IsMonitorPoweredOff(monIdCopy))
+                        if (auto hdrRef = weakHdr.get())
                         {
-                            hdr.Text(monName + L"\n" + std::to_wstring(clamped) + L"% (" + g_Loc.Get(L"Common_Off", L"Off") + L")");
-                            hdr.Opacity(0.55);
-                        }
-                        else
-                        {
-                            hdr.Text(monName + L"\n" + std::to_wstring(clamped) + L"%");
-                            hdr.Opacity(1.0);
+                            if (g_MonitorManager.IsMonitorPoweredOff(monIdCopy))
+                            {
+                                hdrRef.Text(monName + L"\n" + std::to_wstring(clamped) + L"% (" + g_Loc.Get(L"Common_Off", L"Off") + L")");
+                                hdrRef.Opacity(0.55);
+                            }
+                            else
+                            {
+                                hdrRef.Text(monName + L"\n" + std::to_wstring(clamped) + L"%");
+                                hdrRef.Opacity(1.0);
+                            }
                         }
                         g_TrayIcon.UpdateBrightnessForTarget(monIdCopy, clamped);
 
@@ -912,7 +926,7 @@ namespace winrt::ClickBrightness::implementation
                         }
                     };
 
-                    auto onSepWheel = [this, monIdCopy, sl, applySeparateValue](auto&&, winrt::Microsoft::UI::Xaml::Input::PointerRoutedEventArgs const& e)
+                    auto onSepWheel = [this, monIdCopy, weakSl, applySeparateValue](auto&&, winrt::Microsoft::UI::Xaml::Input::PointerRoutedEventArgs const& e)
                     {
                         if (e.Handled()) return;
                         if (g_Settings.disableTurnedOffControl && g_MonitorManager.IsMonitorPoweredOff(monIdCopy))
@@ -926,11 +940,13 @@ namespace winrt::ClickBrightness::implementation
                             e.Handled(true);
                             return;
                         }
+                        auto slRef = weakSl.get();
+                        if (!slRef) return;
                         auto ptrPt = e.GetCurrentPoint(RootGrid());
                         int delta = ptrPt.Properties().MouseWheelDelta();
                         if (delta != 0)
                         {
-                            int cur = static_cast<int>(std::round(sl.Value()));
+                            int cur = static_cast<int>(std::round(slRef.Value()));
                             int step = (delta > 0) ? sepCfg.flyoutScrollStep : -sepCfg.flyoutScrollStep;
                             applySeparateValue(cur + step, true, false);
                             e.Handled(true);
