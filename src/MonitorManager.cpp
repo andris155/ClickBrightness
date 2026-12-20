@@ -28,6 +28,7 @@ struct DisplayConfigTargetInfo {
     std::wstring modelId;
     std::wstring connectionName;
     bool isInternal = false;
+    bool isVirtualOrMiracast = false;
     bool isHdr = false;
     LUID adapterId = {};
     UINT32 targetId = 0;
@@ -251,6 +252,28 @@ static bool IsInternalOutputTechnology(DISPLAYCONFIG_VIDEO_OUTPUT_TECHNOLOGY tec
            tech == DISPLAYCONFIG_OUTPUT_TECHNOLOGY_LVDS;
 }
 
+static bool IsVirtualOrMiracastOutputTechnology(DISPLAYCONFIG_VIDEO_OUTPUT_TECHNOLOGY tech) {
+    return tech == DISPLAYCONFIG_OUTPUT_TECHNOLOGY_MIRACAST ||
+           tech == DISPLAYCONFIG_OUTPUT_TECHNOLOGY_INDIRECT_WIRED ||
+           tech == DISPLAYCONFIG_OUTPUT_TECHNOLOGY_INDIRECT_VIRTUAL;
+}
+
+static std::wstring ExtractMonitorInstanceSegment(const std::wstring& deviceInstanceId) {
+    // format: DISPLAY\AUS24CC\5&7650b30&1&UID4354
+    if (deviceInstanceId.empty()) return L"";
+    size_t firstSlash = deviceInstanceId.find(L'\\');
+    if (firstSlash == std::wstring::npos) return L"";
+    size_t secondSlash = deviceInstanceId.find(L'\\', firstSlash + 1);
+    if (secondSlash == std::wstring::npos || secondSlash + 1 >= deviceInstanceId.size()) return L"";
+    std::wstring inst = deviceInstanceId.substr(secondSlash + 1);
+    for (wchar_t& c : inst) {
+        if (c == L'\\' || c == L'/' || c == L';' || c == L'#' || c == L'[' || c == L']' || iswspace(c)) {
+            c = L'_';
+        }
+    }
+    return inst;
+}
+
 static DisplayConfigSummary QueryDisplayConfigInfo() {
     DisplayConfigSummary summary;
 
@@ -310,9 +333,10 @@ static DisplayConfigSummary QueryDisplayConfigInfo() {
         summary.connectionNames[sourceName.viewGdiDeviceName].push_back(connName);
         std::wstring devInstId = ExtractDeviceInstanceIdFromPath(targetName.monitorDevicePath);
         bool isInternal = IsInternalOutputTechnology(paths[i].targetInfo.outputTechnology);
+        bool isVirtualOrMiracast = IsVirtualOrMiracastOutputTechnology(paths[i].targetInfo.outputTechnology);
         bool isHdr = IsDisplayConfigTargetHdr(paths[i].targetInfo.adapterId, paths[i].targetInfo.id);
         if (!devInstId.empty()) {
-            summary.targets.push_back({ devInstId, sourceName.viewGdiDeviceName, friendly, modelId, connName, isInternal, isHdr, paths[i].targetInfo.adapterId, paths[i].targetInfo.id });
+            summary.targets.push_back({ devInstId, sourceName.viewGdiDeviceName, friendly, modelId, connName, isInternal, isVirtualOrMiracast, isHdr, paths[i].targetInfo.adapterId, paths[i].targetInfo.id });
         }
         if (isInternal && summary.internalDeviceName.empty()) {
             summary.internalDeviceName = sourceName.viewGdiDeviceName;
@@ -855,9 +879,11 @@ static BOOL CALLBACK MonitorEnumCallback(HMONITOR hMonitor, HDC hdcMonitor, LPRE
                 std::wstring legacyId = cleanDev + L"#" + std::to_wstring(i);
                 std::wstring physDesc = phys[i].szPhysicalMonitorDescription;
                 std::wstring modelId;
+                std::wstring matchedDevInstanceId;
                 std::wstring dispFriendly;
                 std::wstring connLabel;
                 bool targetIsInternal = false;
+                bool targetIsVirtualOrMiracast = false;
                 bool targetIsHdr = false;
                 LUID targetAdapterId = {};
                 UINT32 targetId = 0;
@@ -884,9 +910,11 @@ static BOOL CALLBACK MonitorEnumCallback(HMONITOR hMonitor, HDC hdcMonitor, LPRE
                         if (descTargetCount == 1 &&
                             ctx->claimedTargetKeys.find(descTarget->deviceInstanceId) == ctx->claimedTargetKeys.end()) {
                             modelId = descTarget->modelId;
+                            matchedDevInstanceId = descTarget->deviceInstanceId;
                             dispFriendly = descTarget->friendlyName;
                             connLabel = descTarget->connectionName;
                             targetIsInternal = descTarget->isInternal;
+                            targetIsVirtualOrMiracast = descTarget->isVirtualOrMiracast;
                             targetIsHdr = descTarget->isHdr;
                             targetAdapterId = descTarget->adapterId;
                             targetId = descTarget->targetId;
@@ -905,6 +933,7 @@ static BOOL CALLBACK MonitorEnumCallback(HMONITOR hMonitor, HDC hdcMonitor, LPRE
                                 if (!dev.deviceInstanceId.empty() &&
                                     ctx->claimedTargetKeys.find(dev.deviceInstanceId) == ctx->claimedTargetKeys.end()) {
                                     modelId = dev.modelId;
+                                    matchedDevInstanceId = dev.deviceInstanceId;
                                     ctx->claimedTargetKeys.insert(dev.deviceInstanceId);
                                     matchedTarget = true;
                                     for (const auto& t : ctx->qdcTargets) {
@@ -912,6 +941,7 @@ static BOOL CALLBACK MonitorEnumCallback(HMONITOR hMonitor, HDC hdcMonitor, LPRE
                                             dispFriendly = t.friendlyName;
                                             connLabel = t.connectionName;
                                             targetIsInternal = t.isInternal;
+                                            targetIsVirtualOrMiracast = t.isVirtualOrMiracast;
                                             targetIsHdr = t.isHdr;
                                             targetAdapterId = t.adapterId;
                                             targetId = t.targetId;
@@ -935,9 +965,11 @@ static BOOL CALLBACK MonitorEnumCallback(HMONITOR hMonitor, HDC hdcMonitor, LPRE
                             if (foundCount == i) {
                                 if (ctx->claimedTargetKeys.find(t.deviceInstanceId) == ctx->claimedTargetKeys.end()) {
                                     modelId = t.modelId;
+                                    matchedDevInstanceId = t.deviceInstanceId;
                                     dispFriendly = t.friendlyName;
                                     connLabel = t.connectionName;
                                     targetIsInternal = t.isInternal;
+                                    targetIsVirtualOrMiracast = t.isVirtualOrMiracast;
                                     targetIsHdr = t.isHdr;
                                     targetAdapterId = t.adapterId;
                                     targetId = t.targetId;
@@ -964,10 +996,17 @@ static BOOL CALLBACK MonitorEnumCallback(HMONITOR hMonitor, HDC hdcMonitor, LPRE
                     }
                 }
 
-                std::wstring candidateId = !modelId.empty()
+                std::wstring instSeg = ExtractMonitorInstanceSegment(matchedDevInstanceId);
+                std::wstring modelIndexId = !modelId.empty()
                     ? (modelId + L"#" + std::to_wstring(ctx->modelCounts[modelId]))
+                    : L"";
+                std::wstring candidateId = !modelId.empty()
+                    ? (!instSeg.empty() ? (modelId + L"#" + instSeg) : modelIndexId)
                     : legacyId;
                 const auto* cfg = g_Settings.FindMonitorConfig(candidateId);
+                if (!cfg && !modelIndexId.empty() && _wcsicmp(modelIndexId.c_str(), candidateId.c_str()) != 0) {
+                    cfg = g_Settings.FindMonitorConfig(modelIndexId);
+                }
                 if (!cfg && _wcsicmp(legacyId.c_str(), candidateId.c_str()) != 0) {
                     cfg = g_Settings.FindMonitorConfig(legacyId);
                 }
@@ -975,6 +1014,11 @@ static BOOL CALLBACK MonitorEnumCallback(HMONITOR hMonitor, HDC hdcMonitor, LPRE
                                     (cfg && cfg->blockDdcCi);
                 bool forceVcp10 = (cfg && cfg->forceLowLevelVcp10);
                 bool useLowLevel = forceVcp10;
+
+                if (targetIsVirtualOrMiracast && !targetIsHdr) {
+                    // Virtual/indirect/Miracast outputs do not support hardware DDC/CI brightness
+                    continue;
+                }
 
                 DWORD minB = 0, curB = 0, maxB = 100;
                 bool readOk = false;
@@ -986,6 +1030,8 @@ static BOOL CALLBACK MonitorEnumCallback(HMONITOR hMonitor, HDC hdcMonitor, LPRE
                     // HDR SDR white level control (matches Monitorian scan order: HDR -> WMI -> DDC/CI)
                     hdrActive = true;
                     readOk = true;
+                } else if (targetIsVirtualOrMiracast) {
+                    continue;
                 } else if (forceVcp10) {
                     readOk = GetMonitorBrightnessWithRetry(phys[i].hPhysicalMonitor, &minB, &curB, &maxB, true);
                 } else {
@@ -1014,9 +1060,10 @@ static BOOL CALLBACK MonitorEnumCallback(HMONITOR hMonitor, HDC hdcMonitor, LPRE
                     }
 
                     info.legacyId = legacyId;
+                    info.modelIndexId = modelIndexId;
                     if (!modelId.empty()) {
-                        int modelIdx = ctx->modelCounts[modelId]++;
-                        info.id = modelId + L"#" + std::to_wstring(modelIdx);
+                        ctx->modelCounts[modelId]++;
+                        info.id = candidateId;
                     } else {
                         info.id = legacyId;
                     }
@@ -1244,16 +1291,24 @@ void MonitorManager::EnumMonitorsInternal() {
         if (!m_monitors.empty()) {
             m_driverAvailable = true;
 
-            // Migrate legacy DISPLAY#i configs to hardware-stable model IDs on first encounter
+            // Migrate legacy DISPLAY#i or modelId#i configs to instance-stable model IDs on first encounter
             bool migratedAny = false;
             for (const auto& mon : m_monitors) {
-                if (!mon.legacyId.empty() && _wcsicmp(mon.legacyId.c_str(), mon.id.c_str()) != 0 &&
-                    !g_Settings.FindMonitorConfig(mon.id)) {
-                    if (const auto* oldCfg = g_Settings.FindMonitorConfig(mon.legacyId)) {
+                if (g_Settings.FindMonitorConfig(mon.id)) continue;
+                std::wstring oldKey;
+                if (!mon.modelIndexId.empty() && _wcsicmp(mon.modelIndexId.c_str(), mon.id.c_str()) != 0 &&
+                    g_Settings.FindMonitorConfig(mon.modelIndexId)) {
+                    oldKey = mon.modelIndexId;
+                } else if (!mon.legacyId.empty() && _wcsicmp(mon.legacyId.c_str(), mon.id.c_str()) != 0 &&
+                           g_Settings.FindMonitorConfig(mon.legacyId)) {
+                    oldKey = mon.legacyId;
+                }
+                if (!oldKey.empty()) {
+                    if (const auto* oldCfg = g_Settings.FindMonitorConfig(oldKey)) {
                         MonitorControlConfig copied = *oldCfg;
                         g_Settings.monitorConfigs[mon.id] = copied;
-                        g_Settings.monitorConfigs.erase(mon.legacyId);
-                        if (!g_Settings.mainMonitorId.empty() && _wcsicmp(g_Settings.mainMonitorId.c_str(), mon.legacyId.c_str()) == 0) {
+                        g_Settings.monitorConfigs.erase(oldKey);
+                        if (!g_Settings.mainMonitorId.empty() && _wcsicmp(g_Settings.mainMonitorId.c_str(), oldKey.c_str()) == 0) {
                             g_Settings.mainMonitorId = mon.id;
                         }
                         migratedAny = true;
@@ -2362,8 +2417,9 @@ void MonitorManager::WorkerLoop() {
                         for (auto& mon : m_monitors) {
                             if (!mon.isInternal && !mon.isHdr && mon.id == tgt.id) {
                                 mon.consecutiveWriteFailures++;
-                                bool nowOff = (vcpOff || mon.consecutiveWriteFailures >= 2);
-                                if (nowOff && !mon.isPoweredOff) {
+                                // Only mark powered off when VCP 0xD6 explicitly reports standby/off,
+                                // avoiding false positives from transient I2C/KVM write hiccups.
+                                if (vcpOff && !mon.isPoweredOff) {
                                     mon.isPoweredOff = true;
                                     powerStateChanged = true;
                                 }

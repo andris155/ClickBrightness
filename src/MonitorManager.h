@@ -27,6 +27,7 @@ struct PhysicalMonitorInfo {
     std::wstring friendlyName;
     std::wstring deviceName;
     std::wstring id;
+    std::wstring modelIndexId;
     std::wstring legacyId;
     std::wstring wmiInstanceName;
     std::vector<BYTE> wmiBrightnessLevels;
