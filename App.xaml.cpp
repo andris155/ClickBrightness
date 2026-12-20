@@ -1,8 +1,6 @@
 #include "pch.h"
 #include "App.xaml.h"
 #include <winrt/Microsoft.UI.Dispatching.h>
-#include <winrt/Microsoft.Windows.AppNotifications.h>
-#include <winrt/Microsoft.Windows.AppNotifications.Builder.h>
 #include <winrt/Microsoft.Windows.System.Power.h>
 #include <chrono>
 #if __has_include("App.g.cpp")
@@ -54,88 +52,6 @@ static winrt::Microsoft::UI::Dispatching::DispatcherQueueTimer s_powerRuleDelayT
 static winrt::Microsoft::UI::Dispatching::DispatcherQueueTimer s_powerStatePollTimer{ nullptr };
 static winrt::Microsoft::UI::Dispatching::DispatcherQueueTimer s_presetToggleReleaseTimer{ nullptr };
 static winrt::Microsoft::UI::Dispatching::DispatcherQueueTimer s_autoUpdateTimer{ nullptr };
-static winrt::event_token s_appNotificationToken{};
-static bool s_appNotificationRegistered = false;
-
-static void UnsubscribeAppNotifications()
-{
-    if (s_appNotificationRegistered)
-    {
-        try
-        {
-            winrt::Microsoft::Windows::AppNotifications::AppNotificationManager::Default().NotificationInvoked(s_appNotificationToken);
-        }
-        catch (...) {}
-        s_appNotificationToken = {};
-        s_appNotificationRegistered = false;
-    }
-}
-
-static bool EnsureAppNotificationsRegistered(winrt::Microsoft::UI::Dispatching::DispatcherQueue const& dq)
-{
-    if (s_appNotificationRegistered) return true;
-    bool subscribed = false;
-    try
-    {
-        using namespace winrt::Microsoft::Windows::AppNotifications;
-        if (!AppNotificationManager::IsSupported()) return false;
-        auto manager = AppNotificationManager::Default();
-        s_appNotificationToken = manager.NotificationInvoked(
-            [dq](AppNotificationManager const&, AppNotificationActivatedEventArgs const&)
-            {
-                dq.TryEnqueue([]()
-                {
-                    ShowSettingsAboutPage();
-                });
-            });
-        subscribed = true;
-        manager.Register();
-        s_appNotificationRegistered = true;
-        return true;
-    }
-    catch (...)
-    {
-        if (subscribed)
-        {
-            try
-            {
-                winrt::Microsoft::Windows::AppNotifications::AppNotificationManager::Default()
-                    .NotificationInvoked(s_appNotificationToken);
-            }
-            catch (...) {}
-            s_appNotificationToken = {};
-        }
-        s_appNotificationRegistered = false;
-        return false;
-    }
-}
-
-static void ShowUpdateNotification(
-    const std::wstring& title,
-    const std::wstring& message,
-    winrt::Microsoft::UI::Dispatching::DispatcherQueue const& dq)
-{
-    try
-    {
-        if (EnsureAppNotificationsRegistered(dq))
-        {
-            using namespace winrt::Microsoft::Windows::AppNotifications;
-            using namespace winrt::Microsoft::Windows::AppNotifications::Builder;
-
-            AppNotificationBuilder builder;
-            builder.AddArgument(L"action", L"view_update");
-            builder.AddText(title);
-            builder.AddText(message);
-
-            AppNotificationManager::Default().Show(builder.BuildNotification());
-            return;
-        }
-    }
-    catch (...) {}
-
-    // Fallback to tray balloon without info icon
-    g_TrayIcon.ShowBalloonNotification(title, message);
-}
 #include <thread>
 #include <atomic>
 
@@ -1365,7 +1281,6 @@ void ExitApp()
     CloseTrayMenu();
 
     UnsubscribePowerManager();
-    UnsubscribeAppNotifications();
     DestroyTimer(s_autoUpdateTimer);
 
     // 3. Destroy message window (triggers WM_DESTROY for remaining cleanup)
@@ -1709,7 +1624,7 @@ namespace winrt::ClickBrightness::implementation
                                     std::wstring title = g_Loc.Get(L"Update_TrayTitle", L"ClickBrightness update available");
                                     std::wstring msgTmpl = g_Loc.Get(L"Update_TrayMessage", L"Version v%s is available on GitHub Releases. Click to open About.");
                                     std::wstring msg = LocalizationManager::Format(msgTmpl, { res.release.version });
-                                    ShowUpdateNotification(title, msg, dq);
+                                    g_TrayIcon.ShowBalloonNotification(title, msg);
                                 }
                                 else if (res.status == UpdateManager::CheckStatus::UpToDate)
                                 {
