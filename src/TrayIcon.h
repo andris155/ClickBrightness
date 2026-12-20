@@ -47,6 +47,7 @@ public:
     void OnLanguageChanged();
     void ResetGraphicsResources();
     void UpdateWheelHook();
+    void RefreshWheelHookRects();
 
     HWND GetOwnerWnd() const { return m_hOwnerWnd; }
     UINT GetId() const { return m_uId; }

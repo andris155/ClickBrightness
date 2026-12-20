@@ -52,6 +52,8 @@ struct HookSlotInfo {
     UINT uId;
     bool selfEnabled;
     int step;
+    bool hasCachedRect = false;
+    RECT cachedRect = {};
     std::vector<MainTrayKeyBinding> mainTrayBindings;
 };
 static std::mutex s_hookSlotsMutex;
@@ -138,11 +140,7 @@ static LRESULT CALLBACK TrayWheelHookProc(int nCode, WPARAM wParam, LPARAM lPara
                     {
                         for (const auto& s : slots)
                         {
-                            NOTIFYICONIDENTIFIER nid = { sizeof(NOTIFYICONIDENTIFIER) };
-                            nid.hWnd = hOwner;
-                            nid.uID = s.uId;
-                            RECT rcIcon = {};
-                            if (SUCCEEDED(Shell_NotifyIconGetRect(&nid, &rcIcon)) && PtInRect(&rcIcon, p->pt))
+                            if (s.hasCachedRect && PtInRect(&s.cachedRect, p->pt))
                             {
                                 UINT targetToken = 0;
                                 int targetStep = 0;
@@ -557,13 +555,7 @@ void TrayIcon::OnLanguageChanged() {
             }
             if (auto aboutItem = items.GetAt(2).try_as<winrt::Microsoft::UI::Xaml::Controls::MenuFlyoutItem>()) {
                 std::wstring tmpl = g_Loc.Get(L"Tray_About", L"ClickBrightness v%s");
-                if (tmpl.find(L"%s") != std::wstring::npos) {
-                    wchar_t buf[128];
-                    swprintf_s(buf, tmpl.c_str(), APP_VERSION_WSTR);
-                    aboutItem.Text(buf);
-                } else {
-                    aboutItem.Text(tmpl);
-                }
+                aboutItem.Text(LocalizationManager::Format(tmpl, { APP_VERSION_WSTR }));
             }
             if (auto exitItem = items.GetAt(3).try_as<winrt::Microsoft::UI::Xaml::Controls::MenuFlyoutItem>()) {
                 exitItem.Text(g_Loc.Get(L"Tray_Exit", L"Exit"));
@@ -776,6 +768,18 @@ void TrayIcon::UpdateWheelHook() {
         }
     }
     bool anyWheel = !newSlots.empty();
+    if (m_created && m_hOwnerWnd) {
+        for (auto& s : newSlots) {
+            NOTIFYICONIDENTIFIER nid = { sizeof(NOTIFYICONIDENTIFIER) };
+            nid.hWnd = m_hOwnerWnd;
+            nid.uID = s.uId;
+            RECT rcIcon = {};
+            if (SUCCEEDED(Shell_NotifyIconGetRect(&nid, &rcIcon))) {
+                s.cachedRect = rcIcon;
+                s.hasCachedRect = true;
+            }
+        }
+    }
     {
         std::lock_guard<std::mutex> lock(s_hookSlotsMutex);
         s_hookOwnerWnd = m_created ? m_hOwnerWnd : NULL;
@@ -787,6 +791,42 @@ void TrayIcon::UpdateWheelHook() {
         StartWheelHookThread();
     } else {
         StopWheelHookThread();
+    }
+}
+
+void TrayIcon::RefreshWheelHookRects() {
+    if (!m_created || !m_hOwnerWnd) return;
+    std::vector<UINT> slotIds;
+    {
+        std::lock_guard<std::mutex> lock(s_hookSlotsMutex);
+        if (s_hookSlots.empty()) return;
+        slotIds.reserve(s_hookSlots.size());
+        for (const auto& s : s_hookSlots) {
+            slotIds.push_back(s.uId);
+        }
+    }
+    std::vector<std::pair<UINT, RECT>> updated;
+    updated.reserve(slotIds.size());
+    for (UINT uId : slotIds) {
+        NOTIFYICONIDENTIFIER nid = { sizeof(NOTIFYICONIDENTIFIER) };
+        nid.hWnd = m_hOwnerWnd;
+        nid.uID = uId;
+        RECT rcIcon = {};
+        if (SUCCEEDED(Shell_NotifyIconGetRect(&nid, &rcIcon))) {
+            updated.emplace_back(uId, rcIcon);
+        }
+    }
+    if (!updated.empty()) {
+        std::lock_guard<std::mutex> lock(s_hookSlotsMutex);
+        for (auto& s : s_hookSlots) {
+            for (const auto& u : updated) {
+                if (s.uId == u.first) {
+                    s.cachedRect = u.second;
+                    s.hasCachedRect = true;
+                    break;
+                }
+            }
+        }
     }
 }
 
@@ -1386,13 +1426,7 @@ static void InitTrayMenu()
         auto aboutItem = winrt::Microsoft::UI::Xaml::Controls::MenuFlyoutItem();
         {
             std::wstring tmpl = g_Loc.Get(L"Tray_About", L"ClickBrightness v%s");
-            if (tmpl.find(L"%s") != std::wstring::npos) {
-                wchar_t buf[128];
-                swprintf_s(buf, tmpl.c_str(), APP_VERSION_WSTR);
-                aboutItem.Text(buf);
-            } else {
-                aboutItem.Text(tmpl);
-            }
+            aboutItem.Text(LocalizationManager::Format(tmpl, { APP_VERSION_WSTR }));
         }
         aboutItem.Height(32.0);
         aboutItem.Padding({ 11.0, 4.0, 11.0, 5.0 });
@@ -1661,13 +1695,7 @@ void TrayIcon::ShowContextMenu(UINT uId) {
             if (auto aboutItem = menuItems.GetAt(2).try_as<winrt::Microsoft::UI::Xaml::Controls::MenuFlyoutItem>())
             {
                 std::wstring tmpl = g_Loc.Get(L"Tray_About", L"ClickBrightness v%s");
-                if (tmpl.find(L"%s") != std::wstring::npos) {
-                    wchar_t buf[128];
-                    swprintf_s(buf, tmpl.c_str(), APP_VERSION_WSTR);
-                    aboutItem.Text(buf);
-                } else {
-                    aboutItem.Text(tmpl);
-                }
+                aboutItem.Text(LocalizationManager::Format(tmpl, { APP_VERSION_WSTR }));
             }
             if (auto exitItem = menuItems.GetAt(3).try_as<winrt::Microsoft::UI::Xaml::Controls::MenuFlyoutItem>())
             {

@@ -162,12 +162,8 @@ void Init(HWND hWnd) {
                 using namespace winrt::Microsoft::Windows::System::Power;
                 s_powerSupplyToken = PowerManager::PowerSupplyStatusChanged([dq](auto&&, auto&&) {
                     dq.TryEnqueue([]() {
-                        try {
-                            bool onBattery = (PowerManager::PowerSupplyStatus() == PowerSupplyStatus::NotPresent);
-                            OnAcDcBroadcast(onBattery, true, true);
-                        } catch (...) {
-                            OnAcDcBroadcast(IsOnBatteryOnly(), true, true);
-                        }
+                        s_hasAcDcOverride = false;
+                        CheckPowerRules(false, true);
                     });
                 });
                 s_energySaverToken = PowerManager::EnergySaverStatusChanged([dq](auto&&, auto&&) {

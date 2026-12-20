@@ -5027,9 +5027,7 @@ namespace winrt::ClickBrightness::implementation
         m_hasAvailableUpdate = true;
 
         std::wstring titleTmpl = g_Loc.Get(L"Update_StatusAvailableTitle", L"Update available: v%s");
-        wchar_t titleBuf[160] = {};
-        swprintf_s(titleBuf, titleTmpl.c_str(), release.version.c_str());
-        UpdateAvailableTitleText().Text(titleBuf);
+        UpdateAvailableTitleText().Text(LocalizationManager::Format(titleTmpl, { release.version }));
 
         std::wstring modeLabel = (release.mode == UpdateManager::UpdateMode::PortableZip)
             ? g_Loc.Get(L"Update_ModePortable", L"Portable ZIP")
@@ -5042,9 +5040,7 @@ namespace winrt::ClickBrightness::implementation
         else
         {
             std::wstring descTmpl = g_Loc.Get(L"Update_StatusAvailableDesc", L"A newer version is ready to download from GitHub Releases (%s).");
-            wchar_t descBuf[256] = {};
-            swprintf_s(descBuf, descTmpl.c_str(), modeLabel.c_str());
-            UpdateAvailableDescText().Text(descBuf);
+            UpdateAvailableDescText().Text(LocalizationManager::Format(descTmpl, { modeLabel }));
             DownloadInstallUpdateButton().Visibility(Visibility::Visible);
         }
 
@@ -5117,11 +5113,9 @@ namespace winrt::ClickBrightness::implementation
                     {
                         std::wstring tmpl = g_Loc.Get(L"Update_StatusUpToDate", L"ClickBrightness is up to date (v%s).");
                         std::wstring curVer = UpdateManager::GetEffectiveCurrentVersion();
-                        wchar_t buf[160] = {};
-                        swprintf_s(buf, tmpl.c_str(), curVer.c_str());
                         strong->UpdateStatusInfoBar().Severity(InfoBarSeverity::Success);
                         strong->UpdateStatusInfoBar().Title(g_Loc.Get(L"Update_CheckTitle", L"Software Updates"));
-                        strong->UpdateStatusInfoBar().Message(buf);
+                        strong->UpdateStatusInfoBar().Message(LocalizationManager::Format(tmpl, { curVer }));
                         strong->UpdateStatusInfoBar().Margin({ 0, 0, 0, 4 });
                         strong->UpdateStatusInfoBar().IsOpen(true);
                     }
@@ -5192,9 +5186,7 @@ namespace winrt::ClickBrightness::implementation
                             strong->UpdateDownloadProgressBar().IsIndeterminate(false);
                             strong->UpdateDownloadProgressBar().Value(static_cast<double>(pct));
                             std::wstring tmpl = g_Loc.Get(L"Update_StatusDownloading", L"Downloading update... %d%%");
-                            wchar_t buf[160] = {};
-                            swprintf_s(buf, tmpl.c_str(), pct);
-                            strong->DownloadInstallUpdateButtonText().Text(buf);
+                            strong->DownloadInstallUpdateButtonText().Text(LocalizationManager::Format(tmpl, { std::to_wstring(pct) }));
                         });
                     }
                 }
@@ -5417,9 +5409,7 @@ namespace winrt::ClickBrightness::implementation
 
             std::wstring dispNum = std::to_wstring(displayIndex);
             std::wstring fmt = g_Loc.Get(L"Monitors_DisplayFormat", L"Display %s: %s");
-            wchar_t buf[256];
-            swprintf_s(buf, fmt.c_str(), dispNum.c_str(), monName.c_str());
-            std::wstring label = buf;
+            std::wstring label = LocalizationManager::Format(fmt, { dispNum, monName });
             if (mon.isInternal)
             {
                 label += L" (" + g_Loc.Get(L"InternalBadge", L"Internal") + L")";
@@ -5977,9 +5967,7 @@ namespace winrt::ClickBrightness::implementation
             {
                 if (auto cbi = items.GetAt(i).try_as<winrt::Microsoft::UI::Xaml::Controls::ComboBoxItem>())
                 {
-                    wchar_t dbuf[32];
-                    swprintf_s(dbuf, minFmt.c_str(), kDurations[i]);
-                    cbi.Content(box_value(dbuf));
+                    cbi.Content(box_value(LocalizationManager::Format(minFmt, { std::to_wstring(kDurations[i]) })));
                 }
             }
         }
@@ -6362,13 +6350,7 @@ namespace winrt::ClickBrightness::implementation
         AboutAppNameText().Text(g_Loc.Get(L"About_AppInfo", L"ClickBrightness"));
         {
             std::wstring verTmpl = g_Loc.Get(L"About_Version", L"Version %s (%s)");
-            if (verTmpl.find(L"%s") != std::wstring::npos) {
-                wchar_t verBuf[128];
-                swprintf_s(verBuf, verTmpl.c_str(), APP_VERSION_WSTR, APP_BUILD_LABEL_WSTR);
-                AboutVersionText().Text(verBuf);
-            } else {
-                AboutVersionText().Text(verTmpl);
-            }
+            AboutVersionText().Text(LocalizationManager::Format(verTmpl, { APP_VERSION_WSTR, APP_BUILD_LABEL_WSTR }));
         }
         AboutAppTypeText().Text(g_Loc.Get(L"About_AppType", L"Native WinUI 3 Desktop Application"));
         AboutCopyrightText().Text(g_Loc.Get(L"About_Copyright", L"Copyright (C) 2026 andris155"));
@@ -7243,21 +7225,24 @@ namespace winrt::ClickBrightness::implementation
             g_Settings.scheduleSunsetOffset);
         if (info.valid)
         {
-            wchar_t sunBuf[160];
+            std::wstring sunText;
             if (g_Settings.scheduleSunriseOffset != 0 || g_Settings.scheduleSunsetOffset != 0)
             {
                 std::wstring fmt = g_Loc.Get(L"Schedule_SunPreviewEffective", L"Sunrise: %02d:%02d  |  Sunset: %02d:%02d  (Effective: %02d:%02d  |  %02d:%02d)");
-                swprintf_s(sunBuf, fmt.c_str(),
-                    info.riseHour, info.riseMin, info.setHour, info.setMin,
-                    info.effectiveRiseHour, info.effectiveRiseMin, info.effectiveSetHour, info.effectiveSetMin);
+                sunText = LocalizationManager::Format(fmt, {
+                    std::to_wstring(info.riseHour), std::to_wstring(info.riseMin),
+                    std::to_wstring(info.setHour), std::to_wstring(info.setMin),
+                    std::to_wstring(info.effectiveRiseHour), std::to_wstring(info.effectiveRiseMin),
+                    std::to_wstring(info.effectiveSetHour), std::to_wstring(info.effectiveSetMin) });
             }
             else
             {
                 std::wstring fmt = g_Loc.Get(L"Schedule_SunPreview", L"Sunrise: %02d:%02d  |  Sunset: %02d:%02d");
-                swprintf_s(sunBuf, fmt.c_str(),
-                    info.riseHour, info.riseMin, info.setHour, info.setMin);
+                sunText = LocalizationManager::Format(fmt, {
+                    std::to_wstring(info.riseHour), std::to_wstring(info.riseMin),
+                    std::to_wstring(info.setHour), std::to_wstring(info.setMin) });
             }
-            ScheduleSunTimesText().Text(sunBuf);
+            ScheduleSunTimesText().Text(sunText);
         }
         else if (info.isPolarDay)
         {
@@ -7367,9 +7352,7 @@ namespace winrt::ClickBrightness::implementation
                 int b = (i < static_cast<int>(extraSlotsUI.size()))
                     ? (std::clamp)(static_cast<int>(std::round(extraSlotsUI[i].slider.Value())), minB, maxB)
                     : (std::clamp)(slot.brightness, minB, maxB);
-                wchar_t lbuf[64];
-                swprintf_s(lbuf, slotFmt.c_str(), i + 1);
-                pts.push_back({ m, 2 + i, b, lbuf, 2, i });
+                pts.push_back({ m, 2 + i, b, LocalizationManager::Format(slotFmt, { std::to_wstring(i + 1) }), 2, i });
             }
         }
 
@@ -7478,10 +7461,9 @@ namespace winrt::ClickBrightness::implementation
             if (p.minute <= nowM) nowB = p.brightness;
             else break;
         }
-        wchar_t nowBuf[64];
         std::wstring nowFmt = g_Loc.Get(L"Label_ScheduleTimelineNow", L"Now: %02d:%02d (%d%%)");
-        swprintf_s(nowBuf, nowFmt.c_str(), (int)st.wHour, (int)st.wMinute, nowB);
-        nowText.Text(nowBuf);
+        nowText.Text(LocalizationManager::Format(nowFmt, {
+            std::to_wstring((int)st.wHour), std::to_wstring((int)st.wMinute), std::to_wstring(nowB) }));
 
         double nowX = mToX(nowM);
         winrt::Microsoft::UI::Xaml::Shapes::Rectangle nowLine;

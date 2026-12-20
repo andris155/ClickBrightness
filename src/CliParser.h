@@ -377,31 +377,44 @@ inline CliCommand ParseCommandLine(const std::wstring& cmdLine)
         }
 
         // Set brightness: --set <0-100>, -b <0-100>, --brightness <0-100>, or raw number
+        auto parseBrightnessArg = [](const wchar_t* str, int& outValue) -> bool
+        {
+            if (!str || !*str) return false;
+            const wchar_t* p = str;
+            if (*p == L'+' || *p == L'-') ++p;
+            if (!iswdigit(*p)) return false;
+            for (const wchar_t* q = p; *q; ++q)
+            {
+                if (!iswdigit(*q)) return false;
+            }
+            outValue = (std::clamp)(_wtoi(str), 0, 100);
+            return true;
+        };
         if (_wcsicmp(arg.c_str(), L"--set") == 0 || _wcsicmp(arg.c_str(), L"-b") == 0 || _wcsicmp(arg.c_str(), L"--brightness") == 0)
         {
             cmd.action = CliAction::SetBrightness;
             if (i + 1 < argc)
             {
-                cmd.value = (std::clamp)(_wtoi(argv[i + 1]), 0, 100);
+                parseBrightnessArg(argv[i + 1], cmd.value);
             }
             break;
         }
         if (arg.rfind(L"--set=", 0) == 0)
         {
             cmd.action = CliAction::SetBrightness;
-            cmd.value = (std::clamp)(_wtoi(arg.c_str() + 6), 0, 100);
+            parseBrightnessArg(arg.c_str() + 6, cmd.value);
             break;
         }
         if (arg.rfind(L"-b=", 0) == 0)
         {
             cmd.action = CliAction::SetBrightness;
-            cmd.value = (std::clamp)(_wtoi(arg.c_str() + 3), 0, 100);
+            parseBrightnessArg(arg.c_str() + 3, cmd.value);
             break;
         }
         if (arg.rfind(L"--brightness=", 0) == 0)
         {
             cmd.action = CliAction::SetBrightness;
-            cmd.value = (std::clamp)(_wtoi(arg.c_str() + 13), 0, 100);
+            parseBrightnessArg(arg.c_str() + 13, cmd.value);
             break;
         }
 

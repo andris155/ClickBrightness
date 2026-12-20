@@ -148,8 +148,12 @@ static int g_monitorRetryCount = 0;
 static HANDLE s_hEvents[4] = { NULL, NULL, NULL, NULL };
 static std::atomic<bool> s_ipcRunning{ false };
 static std::thread s_ipcThread;
-static bool s_toggleKeyHeld = false;
-static UINT s_toggleHeldVk = 0;
+struct ToggleKeyState {
+    bool held = false;
+    UINT vk = 0;
+    ULONGLONG lastTick = 0;
+};
+static std::map<WPARAM, ToggleKeyState> s_toggleStates;
 
 static bool s_pendingFullGpuReset = false;
 static int s_wakeResyncCount = 0;
@@ -488,13 +492,24 @@ static void StartPresetToggleReleaseTimer()
         s_presetToggleReleaseTimer.Interval(std::chrono::milliseconds(50));
         s_presetToggleReleaseTimer.Tick([](auto&&, auto&&)
         {
-            UINT vk = s_toggleHeldVk ? s_toggleHeldVk : g_Settings.hotkeyPresetToggleKey;
-            if (vk == 0 || (GetAsyncKeyState(vk) & 0x8000) == 0)
+            bool anyHeld = false;
+            for (auto& kv : s_toggleStates)
             {
-                // Key has been physically released! Stop timer and re-arm toggle
+                if (!kv.second.held) continue;
+                UINT vk = kv.second.vk;
+                if (vk == 0 || (GetAsyncKeyState(vk) & 0x8000) == 0)
+                {
+                    kv.second.held = false;
+                    kv.second.vk = 0;
+                }
+                else
+                {
+                    anyHeld = true;
+                }
+            }
+            if (!anyHeld)
+            {
                 StopTimer(s_presetToggleReleaseTimer);
-                s_toggleKeyHeld = false;
-                s_toggleHeldVk = 0;
             }
         });
     }
@@ -945,6 +960,10 @@ static LRESULT CALLBACK MainWndProc(HWND hwnd, UINT uMsg, WPARAM wParam, LPARAM 
                 g_TrayIcon.UpdateWheelHook();
                 g_MonitorManager.RefreshExternalPowerStatesAsync();
             }
+            else
+            {
+                g_TrayIcon.RefreshWheelHookRects();
+            }
             break;
         }
         case NIN_BALLOONUSERCLICK:
@@ -1053,7 +1072,6 @@ static LRESULT CALLBACK MainWndProc(HWND hwnd, UINT uMsg, WPARAM wParam, LPARAM 
         }
         static ULONGLONG s_lastHotkeyTick = 0;
         static WPARAM s_lastHotkeyId = 0;
-        static ULONGLONG s_lastToggleTick = 0;
 
         std::wstring targetMonId;
         int action = -1;
@@ -1065,21 +1083,22 @@ static LRESULT CALLBACK MainWndProc(HWND hwnd, UINT uMsg, WPARAM wParam, LPARAM 
 
         ULONGLONG now = GetTickCount64();
 
-        // One-shot toggle handling with hold suppression
+        // One-shot toggle handling with per-hotkey hold suppression
         if (action == 4)
         {
-            if (s_toggleKeyHeld)
+            auto& ts = s_toggleStates[wParam];
+            if (ts.held)
             {
                 return 0;
             }
-            if (s_lastToggleTick != 0 && (now - s_lastToggleTick) < 300)
+            if (ts.lastTick != 0 && (now - ts.lastTick) < 300)
             {
                 return 0;
             }
 
-            s_toggleKeyHeld = true;
-            s_toggleHeldVk = toggleVk;
-            s_lastToggleTick = now;
+            ts.held = true;
+            ts.vk = toggleVk;
+            ts.lastTick = now;
             StartPresetToggleReleaseTimer();
         }
         else
@@ -1193,7 +1212,10 @@ static LRESULT CALLBACK MainWndProc(HWND hwnd, UINT uMsg, WPARAM wParam, LPARAM 
     {
         if (wParam == PBT_APMPOWERSTATUSCHANGE)
         {
-            StartPowerRuleDelayTimer();
+            if (!s_powerManagerSubscribed)
+            {
+                StartPowerRuleDelayTimer();
+            }
             s_powerStatusResyncCount = 0;
             StartPowerStatusResyncTimer(1000);
         }
@@ -1269,7 +1291,7 @@ static LRESULT CALLBACK MainWndProc(HWND hwnd, UINT uMsg, WPARAM wParam, LPARAM 
     case WM_DESTROY:
     {
         DestroyTimer(s_presetToggleReleaseTimer);
-        s_toggleKeyHeld = false;
+        s_toggleStates.clear();
         DestroyTimer(s_monitorRetryTimer);
         DestroyTimer(s_wakeResyncTimer);
         DestroyTimer(s_powerStatusResyncTimer);
@@ -1431,7 +1453,6 @@ namespace winrt::ClickBrightness::implementation
                         if (dq) dq.TryEnqueue([]()
                         {
                             if (!g_hMainWnd) return;
-                            StartPowerRuleDelayTimer();
                             s_powerStatusResyncCount = 0;
                             StartPowerStatusResyncTimer(1000);
                         });
@@ -1687,9 +1708,8 @@ namespace winrt::ClickBrightness::implementation
                                     UpdateManager::SetPendingBackgroundUpdate(res.release);
                                     std::wstring title = g_Loc.Get(L"Update_TrayTitle", L"ClickBrightness update available");
                                     std::wstring msgTmpl = g_Loc.Get(L"Update_TrayMessage", L"Version v%s is available on GitHub Releases. Click to open About.");
-                                    wchar_t msgBuf[256] = {};
-                                    swprintf_s(msgBuf, msgTmpl.c_str(), res.release.version.c_str());
-                                    ShowUpdateNotification(title, msgBuf, dq);
+                                    std::wstring msg = LocalizationManager::Format(msgTmpl, { res.release.version });
+                                    ShowUpdateNotification(title, msg, dq);
                                 }
                                 else if (res.status == UpdateManager::CheckStatus::UpToDate)
                                 {

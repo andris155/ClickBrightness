@@ -1012,9 +1012,7 @@ namespace winrt::ClickBrightness::implementation
             TitleText().Margin(winrt::Microsoft::UI::Xaml::Thickness{ 0, 0, 0, 14 });
             winrt::Microsoft::UI::Xaml::Controls::ToolTipService::SetToolTip(TitleText(), nullptr);
             std::wstring fmt = g_Loc.Get(L"Flyout_Brightness", L"Brightness %d%%");
-            wchar_t bbuf[64];
-            swprintf_s(bbuf, fmt.c_str(), m_brightness);
-            std::wstring titleText = bbuf;
+            std::wstring titleText = LocalizationManager::Format(fmt, { std::to_wstring(m_brightness) });
             if (isTargetOff)
             {
                 if (g_Settings.disableTurnedOffControl)
