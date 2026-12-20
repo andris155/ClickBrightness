@@ -858,6 +858,14 @@ static void CheckPowerRulesForTarget(const std::wstring& targetId, const std::ws
 
     // If user adjusted brightness slider/mode while already in battery/energy saver state
     if (triggeredByToggleChange && (energyActive || batteryActive)) {
+        if (energyReleased && st.activeByEnergySaver) {
+            st.activeByEnergySaver = false;
+            st.preEnergySaverBrightness = -1;
+        }
+        if (batteryReleased && st.activeByBattery) {
+            st.activeByBattery = false;
+            st.preBatteryBrightness = -1;
+        }
         int targetB = energyActive ? energyTargetB : batteryTargetB;
         bool useOsd = energyActive ? showEnergyOsd : showBatteryOsd;
         ApplyTargetBrightness(targetId, targetB, useOsd, isMainTarget, &osdTargets);

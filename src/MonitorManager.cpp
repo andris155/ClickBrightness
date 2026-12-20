@@ -1139,19 +1139,22 @@ void MonitorManager::StopWorkerThread() {
 }
 
 void MonitorManager::Cleanup() {
-    m_fnSyncRunning = false;
-    if (m_fnSyncStopEvent) {
-        SetEvent(m_fnSyncStopEvent);
-    }
-    if (m_fnSyncThread.joinable()) {
-        m_fnSyncThread.join();
-    }
-    if (m_fnSyncStopEvent) {
-        CloseHandle(m_fnSyncStopEvent);
-        m_fnSyncStopEvent = NULL;
-    }
-
     StopWorkerThread();
+
+    {
+        std::lock_guard<std::mutex> lock(m_fnSyncMutex);
+        m_fnSyncRunning = false;
+        if (m_fnSyncStopEvent) {
+            SetEvent(m_fnSyncStopEvent);
+        }
+        if (m_fnSyncThread.joinable()) {
+            m_fnSyncThread.join();
+        }
+        if (m_fnSyncStopEvent) {
+            CloseHandle(m_fnSyncStopEvent);
+            m_fnSyncStopEvent = NULL;
+        }
+    }
 
     std::lock_guard<std::mutex> ioLock(m_ioMutex);
     std::lock_guard<std::mutex> lock(m_mutex);
@@ -2381,7 +2384,9 @@ void MonitorManager::WorkerLoop() {
                     for (const auto& mon : m_monitors) {
                         if (isSim ? (_wcsicmp(mon.id.c_str(), tgt.id.c_str()) == 0)
                                   : (tgt.isInternal ? (mon.isInternal && mon.wmiInstanceName == tgt.wmiInstanceName)
-                                                    : (!mon.isInternal && mon.id == tgt.id))) {
+                                                    : (!mon.isInternal && mon.id == tgt.id &&
+                                                       (tgt.isHdr ? mon.isHdr
+                                                                  : (!mon.isHdr && mon.hPhysical == tgt.hPhysical && mon.hPhysical != NULL))))) {
                             return true;
                         }
                     }
