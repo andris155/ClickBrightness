@@ -1015,8 +1015,9 @@ static BOOL CALLBACK MonitorEnumCallback(HMONITOR hMonitor, HDC hdcMonitor, LPRE
                 bool forceVcp10 = (cfg && cfg->forceLowLevelVcp10);
                 bool useLowLevel = forceVcp10;
 
-                if (targetIsVirtualOrMiracast && !targetIsHdr) {
-                    // Virtual/indirect/Miracast outputs do not support hardware DDC/CI brightness
+                if ((targetIsVirtualOrMiracast || targetIsInternal) && !targetIsHdr) {
+                    // Virtual/indirect/Miracast and embedded internal panels should not be probed via DDC/CI
+                    // (e.g. dGPU-only laptops can expose physical handles for the internal panel)
                     continue;
                 }
 
@@ -1030,7 +1031,7 @@ static BOOL CALLBACK MonitorEnumCallback(HMONITOR hMonitor, HDC hdcMonitor, LPRE
                     // HDR SDR white level control (matches Monitorian scan order: HDR -> WMI -> DDC/CI)
                     hdrActive = true;
                     readOk = true;
-                } else if (targetIsVirtualOrMiracast) {
+                } else if (targetIsVirtualOrMiracast || targetIsInternal) {
                     continue;
                 } else if (forceVcp10) {
                     readOk = GetMonitorBrightnessWithRetry(phys[i].hPhysicalMonitor, &minB, &curB, &maxB, true);
@@ -1390,7 +1391,7 @@ void MonitorManager::EnumMonitorsInternal() {
         m_consecutiveFailures = 0;
         m_lastEnumTick = GetTickCount64();
         if (hasUnresponsive) {
-            static constexpr ULONGLONG kBackoffMs[] = { 15000, 30000, 60000, 120000, 300000 };
+            static constexpr ULONGLONG kBackoffMs[] = { 3000, 15000, 30000, 60000, 120000, 300000 };
             size_t idx = (std::min)(static_cast<size_t>(m_unresponsiveEnumAttempts), std::size(kBackoffMs) - 1);
             m_nextUnresponsiveReenumTick = m_lastEnumTick + kBackoffMs[idx];
             if (m_unresponsiveEnumAttempts < static_cast<int>(std::size(kBackoffMs) - 1)) {
