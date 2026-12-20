@@ -538,7 +538,9 @@ bool AppSettings::ImportFromFile(const std::wstring& path) {
         cfg.scheduleDayBrightness = (std::clamp)(iniFile.GetInt(sec, L"ScheduleDayBrightness", 80), 0, 100);
         cfg.scheduleNightBrightness = (std::clamp)(iniFile.GetInt(sec, L"ScheduleNightBrightness", 30), 0, 100);
         try { cfg.scheduleLatitude = std::stod(iniFile.GetString(sec, L"ScheduleLatitude", L"47.4979")); } catch (...) { cfg.scheduleLatitude = 47.4979; }
+        if (!std::isfinite(cfg.scheduleLatitude) || cfg.scheduleLatitude < -90.0 || cfg.scheduleLatitude > 90.0) cfg.scheduleLatitude = 47.4979;
         try { cfg.scheduleLongitude = std::stod(iniFile.GetString(sec, L"ScheduleLongitude", L"19.0402")); } catch (...) { cfg.scheduleLongitude = 19.0402; }
+        if (!std::isfinite(cfg.scheduleLongitude) || cfg.scheduleLongitude < -180.0 || cfg.scheduleLongitude > 180.0) cfg.scheduleLongitude = 19.0402;
         cfg.scheduleSunriseOffset = (std::clamp)(iniFile.GetInt(sec, L"ScheduleSunriseOffset", 0), -180, 180);
         cfg.scheduleSunsetOffset = (std::clamp)(iniFile.GetInt(sec, L"ScheduleSunsetOffset", 0), -180, 180);
         cfg.scheduleShowOsd = (iniFile.GetInt(sec, L"ScheduleShowOsd", 1) != 0);
