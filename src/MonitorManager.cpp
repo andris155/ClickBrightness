@@ -799,6 +799,7 @@ static bool SetPhysicalBrightnessRaw(HANDLE hPhysical, DWORD val, bool useLowLev
 static bool SetMonitorBrightnessWithRetry(HANDLE hPhysical, DWORD val, bool useLowLevelVcp10 = false) {
     if (SetPhysicalBrightnessRaw(hPhysical, val, useLowLevelVcp10)) return true;
     if (IsTransientDdcCiError(GetLastError())) {
+        Sleep(50);
         return SetPhysicalBrightnessRaw(hPhysical, val, useLowLevelVcp10);
     }
     return false;
@@ -1482,6 +1483,7 @@ int MonitorManager::GetCurrentBrightness() {
         outPct = SafeCalcBrightnessPercent(curB, effMin, effMax);
         m_cachedBrightness = outPct;
         g_Settings.cachedBrightness = outPct;
+        m_consecutiveFailures = 0;
         return true;
     };
 
@@ -1497,8 +1499,11 @@ int MonitorManager::GetCurrentBrightness() {
         if (triedIds.insert(cand.id).second && tryReadCandidate(cand, result)) return result;
     }
     if (!triedIds.empty()) {
-        std::lock_guard<std::mutex> lock(m_mutex);
-        m_driverAvailable = false;
+        int fails = ++m_consecutiveFailures;
+        if (fails >= 3) {
+            std::lock_guard<std::mutex> lock(m_mutex);
+            m_driverAvailable = false;
+        }
     }
 
     std::lock_guard<std::mutex> lock(m_mutex);
@@ -2155,6 +2160,12 @@ void MonitorManager::WorkerLoop() {
 
         if (targetBrightness != kNoPendingBrightness) {
             if (!m_displayPoweredOn.load() || m_isRemoteSession.load()) {
+                std::lock_guard<std::mutex> lock(m_workerMutex);
+                m_activeWriteBrightness = kNoPendingBrightness;
+                m_activeWriteTargetId.clear();
+                if (m_pendingWrites.empty()) {
+                    m_hasPendingWrite = false;
+                }
                 continue;
             }
             struct MonTarget {
@@ -2219,137 +2230,154 @@ void MonitorManager::WorkerLoop() {
                     }
                 }
 
-                // Verify the monitor is still present (not destroyed by suspend/reinit)
-                bool validHandle = false;
-                {
+                // Helper to verify the monitor handle is still valid under m_mutex (call while holding m_ioMutex)
+                auto isTargetStillValid = [&]() -> bool {
                     std::lock_guard<std::mutex> lock(m_mutex);
                     for (const auto& mon : m_monitors) {
                         if (isSim ? (_wcsicmp(mon.id.c_str(), tgt.id.c_str()) == 0)
                                   : (tgt.isInternal ? (mon.isInternal && mon.wmiInstanceName == tgt.wmiInstanceName)
                                                     : (!mon.isInternal && mon.id == tgt.id))) {
-                            validHandle = true;
-                            break;
+                            return true;
                         }
                     }
-                }
-                if (!validHandle) {
-                    break;
-                }
+                    return false;
+                };
 
                 bool ok = false;
-                if (isSim) {
-                    ok = true;
-                    NotifySimulatedWrite(tgt.friendlyName.empty() ? tgt.id : tgt.friendlyName, tgt.isInternal, tgt.targetVal);
-                } else if (tgt.isHdr) {
-                    ok = SetHdrSdrWhiteLevelPercent(tgt.hdrAdapterId, tgt.hdrTargetId, tgt.targetVal);
-                } else if (tgt.isInternal) {
-                    m_lastAppInternalWriteTick = GetTickCount64();
-                    m_lastAppInternalWriteVal = (int)tgt.targetVal;
-                    // Power scheme is primary for internal panels (matches Monitorian); fall back to WMI
-                    if (SyncActivePowerSchemeBrightness(tgt.targetVal)) {
+                bool handleValid = false;
+                {
+                    std::unique_lock<std::mutex> ioLock(m_ioMutex);
+                    handleValid = isTargetStillValid();
+                    if (!handleValid) {
+                        break;
+                    }
+
+                    if (isSim) {
                         ok = true;
-                    } else if (!ConnectWmiServices(pWmiSvc) || !SetInternalBrightnessWmi(pWmiSvc.Get(), tgt.wmiInstanceName, tgt.targetVal)) {
-                        pWmiSvc.Reset();
-                        if (ConnectWmiServices(pWmiSvc)) {
-                            ok = SetInternalBrightnessWmi(pWmiSvc.Get(), tgt.wmiInstanceName, tgt.targetVal);
+                        NotifySimulatedWrite(tgt.friendlyName.empty() ? tgt.id : tgt.friendlyName, tgt.isInternal, tgt.targetVal);
+                    } else if (tgt.isHdr) {
+                        ok = SetHdrSdrWhiteLevelPercent(tgt.hdrAdapterId, tgt.hdrTargetId, tgt.targetVal);
+                    } else if (tgt.isInternal) {
+                        m_lastAppInternalWriteTick = GetTickCount64();
+                        m_lastAppInternalWriteVal = (int)tgt.targetVal;
+                        // Power scheme is primary for internal panels (matches Monitorian); fall back to WMI
+                        if (SyncActivePowerSchemeBrightness(tgt.targetVal)) {
+                            ok = true;
+                        } else if (!ConnectWmiServices(pWmiSvc) || !SetInternalBrightnessWmi(pWmiSvc.Get(), tgt.wmiInstanceName, tgt.targetVal)) {
+                            pWmiSvc.Reset();
+                            if (ConnectWmiServices(pWmiSvc)) {
+                                ok = SetInternalBrightnessWmi(pWmiSvc.Get(), tgt.wmiInstanceName, tgt.targetVal);
+                            }
+                        } else {
+                            ok = true;
                         }
                     } else {
-                        ok = true;
-                    }
-                } else {
-                    ok = SetPhysicalBrightnessRaw(tgt.hPhysical, tgt.targetVal, tgt.useLowLevelVcp10);
-                    if (!ok) {
-                        DWORD err = GetLastError();
-                        if (IsMonitorHandleGoneError(err)) {
-                            std::lock_guard<std::mutex> lock(m_workerMutex);
-                            m_pendingReinit = true;
-                        } else {
-                            // Immediate 1-time retry for transient I2C/checksum errors, then progressive backoff
-                            if (IsTransientDdcCiError(err)) {
-                                ok = SetPhysicalBrightnessRaw(tgt.hPhysical, tgt.targetVal, tgt.useLowLevelVcp10);
-                            }
-                            if (!ok) {
-                                const int retryDelaysMs[] = { 25, 120 };
-                                for (int delayMs : retryDelaysMs) {
-                                    Sleep(delayMs);
-                                    {
-                                        std::lock_guard<std::mutex> lock(m_workerMutex);
-                                        if (m_stopWorker || HasPendingWriteForTargetLocked(targetMonitorId) || m_pendingReinit) {
+                        ok = SetPhysicalBrightnessRaw(tgt.hPhysical, tgt.targetVal, tgt.useLowLevelVcp10);
+                        if (!ok) {
+                            DWORD err = GetLastError();
+                            if (IsMonitorHandleGoneError(err)) {
+                                std::lock_guard<std::mutex> lock(m_workerMutex);
+                                m_pendingReinit = true;
+                            } else {
+                                // Immediate 1-time retry for transient I2C/checksum errors, then progressive backoff
+                                if (IsTransientDdcCiError(err)) {
+                                    ok = SetPhysicalBrightnessRaw(tgt.hPhysical, tgt.targetVal, tgt.useLowLevelVcp10);
+                                }
+                                if (!ok) {
+                                    const int retryDelaysMs[] = { 25, 120 };
+                                    for (int delayMs : retryDelaysMs) {
+                                        ioLock.unlock();
+                                        Sleep(delayMs);
+                                        {
+                                            std::lock_guard<std::mutex> lock(m_workerMutex);
+                                            if (m_stopWorker || HasPendingWriteForTargetLocked(targetMonitorId) || m_pendingReinit) {
+                                                ioLock.lock();
+                                                break;
+                                            }
+                                        }
+                                        ioLock.lock();
+                                        if (!isTargetStillValid()) {
+                                            handleValid = false;
+                                            break;
+                                        }
+                                        ok = SetPhysicalBrightnessRaw(tgt.hPhysical, tgt.targetVal, tgt.useLowLevelVcp10);
+                                        if (ok) break;
+                                        if (IsMonitorHandleGoneError(GetLastError())) {
+                                            std::lock_guard<std::mutex> lock(m_workerMutex);
+                                            m_pendingReinit = true;
                                             break;
                                         }
                                     }
-                                    ok = SetPhysicalBrightnessRaw(tgt.hPhysical, tgt.targetVal, tgt.useLowLevelVcp10);
-                                    if (ok) break;
-                                    if (IsMonitorHandleGoneError(GetLastError())) {
-                                        std::lock_guard<std::mutex> lock(m_workerMutex);
-                                        m_pendingReinit = true;
+                                }
+                            }
+                        }
+                    }
+
+                    if (!handleValid) {
+                        break;
+                    }
+
+                    bool powerStateChanged = false;
+                    if (ok) {
+                        anySuccess = true;
+                        bool isOff = false;
+                        bool didPowerCheck = false;
+                        ULONGLONG nowTick = GetTickCount64();
+                        if (!tgt.isInternal && !tgt.isHdr && !isSim) {
+                            bool shouldCheck = false;
+                            {
+                                std::lock_guard<std::mutex> lock(m_mutex);
+                                for (const auto& mon : m_monitors) {
+                                    if (!mon.isInternal && !mon.isHdr && mon.id == tgt.id) {
+                                        shouldCheck = (mon.isPoweredOff || (nowTick - mon.lastPowerCheckTick >= 1500));
                                         break;
                                     }
                                 }
                             }
-                        }
-                    }
-                }
-
-                bool powerStateChanged = false;
-                if (ok) {
-                    anySuccess = true;
-                    bool isOff = false;
-                    bool didPowerCheck = false;
-                    ULONGLONG nowTick = GetTickCount64();
-                    if (!tgt.isInternal && !tgt.isHdr && !isSim) {
-                        bool shouldCheck = false;
-                        {
-                            std::lock_guard<std::mutex> lock(m_mutex);
-                            for (const auto& mon : m_monitors) {
-                                if (!mon.isInternal && !mon.isHdr && mon.id == tgt.id) {
-                                    shouldCheck = (mon.isPoweredOff || (nowTick - mon.lastPowerCheckTick >= 1500));
-                                    break;
-                                }
+                            if (shouldCheck) {
+                                isOff = IsExternalMonitorPoweredOffVcp(tgt.hPhysical);
+                                didPowerCheck = true;
                             }
                         }
-                        if (shouldCheck) {
-                            isOff = IsExternalMonitorPoweredOffVcp(tgt.hPhysical);
-                            didPowerCheck = true;
+                        std::lock_guard<std::mutex> lock(m_mutex);
+                        for (auto& mon : m_monitors) {
+                            if (isSim ? (_wcsicmp(mon.id.c_str(), tgt.id.c_str()) == 0)
+                                      : (tgt.isInternal ? (mon.isInternal && mon.wmiInstanceName == tgt.wmiInstanceName)
+                                                        : (!mon.isInternal && mon.id == tgt.id))) {
+                                mon.currentBrightness = tgt.targetVal;
+                                if (didPowerCheck) {
+                                    mon.lastPowerCheckTick = nowTick;
+                                    if (mon.isPoweredOff != isOff) {
+                                        mon.isPoweredOff = isOff;
+                                        powerStateChanged = true;
+                                    }
+                                }
+                                mon.consecutiveWriteFailures = 0;
+                                break;
+                            }
                         }
-                    }
-                    std::lock_guard<std::mutex> lock(m_mutex);
-                    for (auto& mon : m_monitors) {
-                        if (isSim ? (_wcsicmp(mon.id.c_str(), tgt.id.c_str()) == 0)
-                                  : (tgt.isInternal ? (mon.isInternal && mon.wmiInstanceName == tgt.wmiInstanceName)
-                                                    : (!mon.isInternal && mon.id == tgt.id))) {
-                            mon.currentBrightness = tgt.targetVal;
-                            if (didPowerCheck) {
-                                mon.lastPowerCheckTick = nowTick;
-                                if (mon.isPoweredOff != isOff) {
-                                    mon.isPoweredOff = isOff;
+                    } else if (!tgt.isInternal && !tgt.isHdr && !isSim) {
+                        bool vcpOff = IsExternalMonitorPoweredOffVcp(tgt.hPhysical);
+                        std::lock_guard<std::mutex> lock(m_mutex);
+                        for (auto& mon : m_monitors) {
+                            if (!mon.isInternal && !mon.isHdr && mon.id == tgt.id) {
+                                mon.consecutiveWriteFailures++;
+                                bool nowOff = (vcpOff || mon.consecutiveWriteFailures >= 2);
+                                if (nowOff && !mon.isPoweredOff) {
+                                    mon.isPoweredOff = true;
                                     powerStateChanged = true;
                                 }
+                                break;
                             }
-                            mon.consecutiveWriteFailures = 0;
-                            break;
                         }
                     }
-                } else if (!tgt.isInternal && !tgt.isHdr && !isSim) {
-                    bool vcpOff = IsExternalMonitorPoweredOffVcp(tgt.hPhysical);
-                    std::lock_guard<std::mutex> lock(m_mutex);
-                    for (auto& mon : m_monitors) {
-                        if (!mon.isInternal && !mon.isHdr && mon.id == tgt.id) {
-                            mon.consecutiveWriteFailures++;
-                            bool nowOff = (vcpOff || mon.consecutiveWriteFailures >= 2);
-                            if (nowOff && !mon.isPoweredOff) {
-                                mon.isPoweredOff = true;
-                                powerStateChanged = true;
-                            }
-                            break;
+                    ioLock.unlock();
+                    if (powerStateChanged) {
+                        HWND hMain = FindWindowW(L"ClickBrightness_MessageWndClass", L"ClickBrightness_HiddenMsgWindow");
+                        if (!hMain) hMain = FindWindowW(L"ClickBrightness_MessageWndClass", NULL);
+                        if (hMain) {
+                            PostMessageW(hMain, WM_APP_POWER_STATE_UPDATED, 0, 0);
                         }
-                    }
-                }
-                if (powerStateChanged) {
-                    HWND hMain = FindWindowW(L"ClickBrightness_MessageWndClass", L"ClickBrightness_HiddenMsgWindow");
-                    if (!hMain) hMain = FindWindowW(L"ClickBrightness_MessageWndClass", NULL);
-                    if (hMain) {
-                        PostMessageW(hMain, WM_APP_POWER_STATE_UPDATED, 0, 0);
                     }
                 }
             }
