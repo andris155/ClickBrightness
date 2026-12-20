@@ -255,6 +255,8 @@
     <ClInclude Include="src\TrayIcon.h" />
     <ClInclude Include="src\FlyoutWindow.h" />
     <ClInclude Include="src\OverlayWindow.h" />
+    <ClInclude Include="src\AlwaysActiveAcrylicBackdrop.h" />
+    <ClInclude Include="src\CliParser.h" />
     <ClInclude Include="src\DpiHelper.h" />
     <ClInclude Include="src\ThemeHelper.h" />
     <ClInclude Include="src\UpdateManager.h" />

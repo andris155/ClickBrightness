@@ -16,7 +16,6 @@
 
 // Tray context menu items
 #define IDM_TRAY_OPTIONS                1001
-#define IDM_TRAY_ABOUT                  1002
 #define IDM_TRAY_EXIT                   1003
 
 // Hotkey IDs
@@ -31,21 +30,6 @@
 #define EVENT_NAME_EXIT                 L"ClickBrightness_Event_Exit"
 #define EVENT_NAME_BRIGHTNESS_UP        L"ClickBrightness_Event_Up"
 #define EVENT_NAME_BRIGHTNESS_DOWN      L"ClickBrightness_Event_Down"
-
-// Timers
-#define IDT_HOTKEY_DEBOUNCE             3001
-#define IDT_OVERLAY_HIDE                3002
-#define IDT_MONITOR_RETRY               3003
-#define IDT_GPU_RESET_COOLDOWN          3004
-#define IDT_OVERLAY_UNCLOAK             3005
-#define IDT_PRESET_TOGGLE_RELEASE       3006
-#define IDT_OVERLAY_ANIM                3007
-#define IDT_POWER_STATE_POLL            3008
-#define IDT_SCHEDULE_TICK               3009
-#define IDT_SCHEDULE_EXACT              3010
-#define IDT_WAKE_RESYNC                 3011
-#define IDT_POWER_STATUS_RESYNC         3012
-#define IDT_POWER_RULE_DELAY            3013
 
 // Custom Windows Messages
 #define WM_APP_TRAYMSG                  (WM_APP + 1)

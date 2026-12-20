@@ -13,8 +13,6 @@ public:
     void SetLanguage(const std::wstring& langCode);
 
     std::wstring Get(const std::wstring& key, const std::wstring& fallback = L"") const;
-    std::wstring GetCurrentLanguage() const;
-    std::wstring GetEffectiveLanguage() const;
     std::wstring GetWindowsDisplayLanguage() const;
 
     struct LanguageItem {

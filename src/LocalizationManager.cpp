@@ -268,16 +268,6 @@ std::wstring LocalizationManager::Get(const std::wstring& key, const std::wstrin
     return fallback.empty() ? key : fallback;
 }
 
-std::wstring LocalizationManager::GetCurrentLanguage() const {
-    std::lock_guard<std::recursive_mutex> lock(m_mutex);
-    return m_configuredLang;
-}
-
-std::wstring LocalizationManager::GetEffectiveLanguage() const {
-    std::lock_guard<std::recursive_mutex> lock(m_mutex);
-    return m_effectiveLang;
-}
-
 std::vector<LocalizationManager::LanguageItem> LocalizationManager::GetAvailableLanguages() const {
     std::lock_guard<std::recursive_mutex> lock(m_mutex);
     return m_availableLanguages;

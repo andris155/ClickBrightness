@@ -417,15 +417,6 @@ static bool GetDesiredEnergyStateAndBrightnessForConfig(const MonitorControlConf
         outStateId, outBrightness);
 }
 
-int GetDesiredStateForConfig(const MonitorControlConfig& cfg) {
-    int stateId = -1;
-    int brightness = 0;
-    if (!GetDesiredStateAndBrightnessForConfig(cfg, stateId, brightness)) {
-        return -1;
-    }
-    return stateId;
-}
-
 static void ScheduleExactNextSecondIfImminent(const MonitorControlConfig& cfg, const SYSTEMTIME& st) {
     if ((!s_hWnd && !s_exactTimer) || !cfg.scheduleEnabled) return;
     int nowM = st.wHour * 60 + st.wMinute;
