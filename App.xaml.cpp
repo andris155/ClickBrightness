@@ -59,6 +59,7 @@ static winrt::Microsoft::UI::Dispatching::DispatcherQueueTimer s_autoUpdateTimer
 
 static const wchar_t* MAIN_WND_CLASS = L"ClickBrightness_MessageWndClass";
 static HWND g_hMainWnd = NULL;
+static std::atomic<HWND> g_hMainWndAtomic{ NULL };
 static UINT g_uTaskbarRestartMsg = 0;
 static int g_monitorRetryCount = 0;
 static HANDLE s_hEvents[4] = { NULL, NULL, NULL, NULL };
@@ -992,6 +993,23 @@ static LRESULT CALLBACK MainWndProc(HWND hwnd, UINT uMsg, WPARAM wParam, LPARAM 
         return 0;
     }
 
+    case WM_APP_IPC_BRIGHTNESS_UP:
+    case WM_APP_IPC_BRIGHTNESS_DOWN:
+    {
+        if (g_MonitorManager.IsRemoteSession())
+        {
+            return 0;
+        }
+        const auto& effCfg = g_Settings.GetEffectiveMonitorConfig(g_Settings.mainMonitorId);
+        if (effCfg.hotkeyAdjustEnabled)
+        {
+            int step = effCfg.hotkeyStep;
+            int delta = (uMsg == WM_APP_IPC_BRIGHTNESS_UP) ? +step : -step;
+            g_OverlayWindow.TriggerBrightnessDeltaForTarget(L"", delta, effCfg.hotkeyAdjustShowOsd);
+        }
+        return 0;
+    }
+
     case WM_HOTKEY:
     {
         if (g_MonitorManager.IsRemoteSession())
@@ -1300,6 +1318,7 @@ void ExitApp()
     {
         HWND h = g_hMainWnd;
         g_hMainWnd = NULL;
+        g_hMainWndAtomic.store(NULL, std::memory_order_release);
         DestroyWindow(h);
     }
 
@@ -1356,6 +1375,7 @@ namespace winrt::ClickBrightness::implementation
             // Register IPC message filter and session notification
             if (g_hMainWnd)
             {
+                g_hMainWndAtomic.store(g_hMainWnd, std::memory_order_release);
                 ChangeWindowMessageFilterEx(g_hMainWnd, WM_COPYDATA, MSGFLT_ALLOW, NULL);
                 WTSRegisterSessionNotification(g_hMainWnd, NOTIFY_FOR_THIS_SESSION);
             }
@@ -1477,20 +1497,24 @@ namespace winrt::ClickBrightness::implementation
 
                     if (dwWait == WAIT_OBJECT_0) // Show Settings
                     {
-                        if (g_hMainWnd) PostMessageW(g_hMainWnd, WM_COMMAND, MAKEWPARAM(IDM_TRAY_OPTIONS, 0), 0);
+                        HWND h = g_hMainWndAtomic.load(std::memory_order_acquire);
+                        if (h) PostMessageW(h, WM_COMMAND, MAKEWPARAM(IDM_TRAY_OPTIONS, 0), 0);
                     }
                     else if (dwWait == WAIT_OBJECT_0 + 1) // Exit
                     {
-                        if (g_hMainWnd) PostMessageW(g_hMainWnd, WM_COMMAND, MAKEWPARAM(IDM_TRAY_EXIT, 0), 0);
+                        HWND h = g_hMainWndAtomic.load(std::memory_order_acquire);
+                        if (h) PostMessageW(h, WM_COMMAND, MAKEWPARAM(IDM_TRAY_EXIT, 0), 0);
                         break;
                     }
                     else if (dwWait == WAIT_OBJECT_0 + 2) // Brightness Up
                     {
-                        if (g_hMainWnd && g_Settings.hotkeyAdjustEnabled) PostMessageW(g_hMainWnd, WM_HOTKEY, ID_HOTKEY_UP, 0);
+                        HWND h = g_hMainWndAtomic.load(std::memory_order_acquire);
+                        if (h) PostMessageW(h, WM_APP_IPC_BRIGHTNESS_UP, 0, 0);
                     }
                     else if (dwWait == WAIT_OBJECT_0 + 3) // Brightness Down
                     {
-                        if (g_hMainWnd && g_Settings.hotkeyAdjustEnabled) PostMessageW(g_hMainWnd, WM_HOTKEY, ID_HOTKEY_DOWN, 0);
+                        HWND h = g_hMainWndAtomic.load(std::memory_order_acquire);
+                        if (h) PostMessageW(h, WM_APP_IPC_BRIGHTNESS_DOWN, 0, 0);
                     }
                     else
                     {

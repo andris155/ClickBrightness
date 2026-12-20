@@ -150,6 +150,28 @@ namespace
             DrawIconEx(hdcMem, 0, 0, hIcon, sz, sz, 0, NULL, DI_NORMAL);
             SelectObject(hdcMem, oldObj);
 
+            uint32_t* pPixels = reinterpret_cast<uint32_t*>(bits);
+            int totalPixels = sz * sz;
+            bool hasAlpha = false;
+            for (int i = 0; i < totalPixels; ++i)
+            {
+                if ((pPixels[i] & 0xFF000000) != 0)
+                {
+                    hasAlpha = true;
+                    break;
+                }
+            }
+            if (!hasAlpha)
+            {
+                for (int i = 0; i < totalPixels; ++i)
+                {
+                    if ((pPixels[i] & 0x00FFFFFF) != 0)
+                    {
+                        pPixels[i] |= 0xFF000000;
+                    }
+                }
+            }
+
             winrt::Microsoft::UI::Xaml::Media::Imaging::WriteableBitmap wb(sz, sz);
             auto buf = wb.PixelBuffer();
             auto byteAccess = buf.as<Windows::Storage::Streams::IBufferByteAccess>();
@@ -486,9 +508,9 @@ namespace winrt::ClickBrightness::implementation
                     m_isClosing = true;
                     StopCapture(false);
                     if (m_saveDebounceTimer) m_saveDebounceTimer.Stop();
-                    if (m_pendingSave || g_Settings.settingsWindowHasPlacement)
+                    FlushPendingSave();
+                    if (g_Settings.settingsWindowHasPlacement)
                     {
-                        m_pendingSave = false;
                         g_Settings.Save();
                     }
 
@@ -725,7 +747,7 @@ namespace winrt::ClickBrightness::implementation
         UpdateTitleBarButtons(isDark);
         UpdateScheduleTimeline();
 
-        if (m_hasAvailableUpdate && !m_availableUpdate.releaseNotes.empty())
+        if (m_hasAvailableUpdate && !m_availableUpdate.releaseNotes.empty() && !m_updateDownloadInProgress)
         {
             ShowUpdateAvailableUI(m_availableUpdate);
         }
@@ -933,12 +955,8 @@ namespace winrt::ClickBrightness::implementation
         initialChildren.Append(m_generalPanel);
 
         // Navigation Pane Submenus
-        NavView().SelectionChanged([this](winrt::Microsoft::UI::Xaml::Controls::NavigationView const&, winrt::Microsoft::UI::Xaml::Controls::NavigationViewSelectionChangedEventArgs const& args)
+        auto showNavTag = [this](winrt::hstring const& tag)
         {
-            auto selectedItem = args.SelectedItem().try_as<winrt::Microsoft::UI::Xaml::Controls::NavigationViewItem>();
-            if (!selectedItem) return;
-            auto tag = winrt::unbox_value_or<winrt::hstring>(selectedItem.Tag(), L"");
-
             auto children = SubmenuContainer().Children();
             children.Clear();
             m_isShowingSearchResults = false;
@@ -969,6 +987,25 @@ namespace winrt::ClickBrightness::implementation
                 m_aboutPanel.Visibility(winrt::Microsoft::UI::Xaml::Visibility::Visible);
                 children.Append(m_aboutPanel);
                 SetBackButtonUsable(false);
+            }
+        };
+
+        NavView().SelectionChanged([showNavTag](winrt::Microsoft::UI::Xaml::Controls::NavigationView const&, winrt::Microsoft::UI::Xaml::Controls::NavigationViewSelectionChangedEventArgs const& args)
+        {
+            auto selectedItem = args.SelectedItem().try_as<winrt::Microsoft::UI::Xaml::Controls::NavigationViewItem>();
+            if (!selectedItem) return;
+            showNavTag(winrt::unbox_value_or<winrt::hstring>(selectedItem.Tag(), L""));
+        });
+
+        NavView().ItemInvoked([this, showNavTag](winrt::Microsoft::UI::Xaml::Controls::NavigationView const&, winrt::Microsoft::UI::Xaml::Controls::NavigationViewItemInvokedEventArgs const& args)
+        {
+            if (!m_isShowingSearchResults) return;
+            auto invokedItem = args.InvokedItemContainer().try_as<winrt::Microsoft::UI::Xaml::Controls::NavigationViewItem>();
+            if (!invokedItem) return;
+            auto tag = winrt::unbox_value_or<winrt::hstring>(invokedItem.Tag(), L"");
+            if (!tag.empty() && tag == m_lastNavTag)
+            {
+                showNavTag(tag);
             }
         });
 
@@ -1829,7 +1866,56 @@ namespace winrt::ClickBrightness::implementation
                 slotUI.slider.Value(curSlot);
                 slotUI.numberBox.Value(curSlot);
             }
+            auto syncBoundedPair = [minB, maxB](
+                winrt::Microsoft::UI::Xaml::Controls::Slider const& slider,
+                winrt::Microsoft::UI::Xaml::Controls::NumberBox const& numberBox)
+            {
+                slider.Minimum(minB);
+                slider.Maximum(maxB);
+                numberBox.Minimum(minB);
+                numberBox.Maximum(maxB);
+                int cur = (std::clamp)(static_cast<int>(std::round(slider.Value())), minB, maxB);
+                slider.Value(cur);
+                numberBox.Value(cur);
+            };
+            syncBoundedPair(ScheduleBatteryBrightnessSlider(), ScheduleBatteryBrightnessNumberBox());
+            syncBoundedPair(ScheduleBatteryRestoreBrightnessSlider(), ScheduleBatteryRestoreBrightnessNumberBox());
+            syncBoundedPair(ScheduleEnergySaverBrightnessSlider(), ScheduleEnergySaverBrightnessNumberBox());
+            syncBoundedPair(ScheduleEnergySaverRestoreBrightnessSlider(), ScheduleEnergySaverRestoreBrightnessNumberBox());
             m_isUpdatingUI = prev;
+            {
+                int dayUi = static_cast<int>(std::round(ScheduleDayBrightnessSlider().Value()));
+                int nightUi = static_cast<int>(std::round(ScheduleNightBrightnessSlider().Value()));
+                ApplyScheduleBrightnessButton().IsEnabled(dayUi != g_Settings.scheduleDayBrightness || nightUi != g_Settings.scheduleNightBrightness);
+
+                int moreCount = (std::clamp)(g_Settings.scheduleMoreCount, 0, 10);
+                bool moreDirty = false;
+                for (int i = 0; i < moreCount && i < static_cast<int>(m_scheduleExtraSlotsUI.size()); ++i)
+                {
+                    if (static_cast<int>(std::round(m_scheduleExtraSlotsUI[i].slider.Value())) != g_Settings.scheduleExtraSlots[i].brightness)
+                    {
+                        moreDirty = true;
+                        break;
+                    }
+                }
+                ApplyScheduleMoreBrightnessButton().IsEnabled(moreDirty);
+
+                int eDayUi = static_cast<int>(std::round(ScheduleEnergyDayBrightnessSlider().Value()));
+                int eNightUi = static_cast<int>(std::round(ScheduleEnergyNightBrightnessSlider().Value()));
+                ApplyScheduleEnergyBrightnessButton().IsEnabled(eDayUi != g_Settings.scheduleEnergyDayBrightness || eNightUi != g_Settings.scheduleEnergyNightBrightness);
+
+                int eMoreCount = (std::clamp)(g_Settings.scheduleEnergyMoreCount, 0, 10);
+                bool eMoreDirty = false;
+                for (int i = 0; i < eMoreCount && i < static_cast<int>(m_scheduleEnergyExtraSlotsUI.size()); ++i)
+                {
+                    if (static_cast<int>(std::round(m_scheduleEnergyExtraSlotsUI[i].slider.Value())) != g_Settings.scheduleEnergyExtraSlots[i].brightness)
+                    {
+                        eMoreDirty = true;
+                        break;
+                    }
+                }
+                ApplyScheduleEnergyMoreBrightnessButton().IsEnabled(eMoreDirty);
+            }
             UpdateScheduleTimeline();
         };
 
@@ -2611,19 +2697,23 @@ namespace winrt::ClickBrightness::implementation
             }
             else if (idx == presetCount)
             {
-                std::wstring chosen = TrayIcon::PickCustomIcon(m_hwnd, g_Settings.trayCustomIcon);
+                auto weak = get_weak();
+                HWND hwnd = m_hwnd;
+                std::wstring chosen = TrayIcon::PickCustomIcon(hwnd, g_Settings.trayCustomIcon);
+                auto strong = weak.get();
+                if (!strong || strong->m_isClosing || strong->m_isAppExiting) return;
                 if (!chosen.empty())
                 {
                     g_Settings.trayCustomIcon = chosen;
-                    UpdateCustomIconPreview(TrayCustomIconPreview(), g_Settings.trayCustomIcon);
-                    ApplyAndSave();
+                    UpdateCustomIconPreview(strong->TrayCustomIconPreview(), g_Settings.trayCustomIcon);
+                    strong->ApplyAndSave();
                     g_TrayIcon.OnThemeChanged();
                 }
                 else
                 {
-                    m_isUpdatingUI = true;
-                    SelectSunPresetInComboBox(TrayCustomIconPresetComboBox(), g_Settings.trayCustomIcon);
-                    m_isUpdatingUI = false;
+                    strong->m_isUpdatingUI = true;
+                    SelectSunPresetInComboBox(strong->TrayCustomIconPresetComboBox(), g_Settings.trayCustomIcon);
+                    strong->m_isUpdatingUI = false;
                 }
             }
         });
@@ -2674,19 +2764,23 @@ namespace winrt::ClickBrightness::implementation
             }
             else if (idx == presetCount)
             {
-                std::wstring chosen = TrayIcon::PickCustomIcon(m_hwnd, g_Settings.trayCustomIconDark);
+                auto weak = get_weak();
+                HWND hwnd = m_hwnd;
+                std::wstring chosen = TrayIcon::PickCustomIcon(hwnd, g_Settings.trayCustomIconDark);
+                auto strong = weak.get();
+                if (!strong || strong->m_isClosing || strong->m_isAppExiting) return;
                 if (!chosen.empty())
                 {
                     g_Settings.trayCustomIconDark = chosen;
-                    UpdateCustomIconPreview(TrayCustomIconDarkPreview(), g_Settings.trayCustomIconDark);
-                    ApplyAndSave();
+                    UpdateCustomIconPreview(strong->TrayCustomIconDarkPreview(), g_Settings.trayCustomIconDark);
+                    strong->ApplyAndSave();
                     g_TrayIcon.OnThemeChanged();
                 }
                 else
                 {
-                    m_isUpdatingUI = true;
-                    SelectSunPresetInComboBox(TrayCustomIconDarkPresetComboBox(), g_Settings.trayCustomIconDark);
-                    m_isUpdatingUI = false;
+                    strong->m_isUpdatingUI = true;
+                    SelectSunPresetInComboBox(strong->TrayCustomIconDarkPresetComboBox(), g_Settings.trayCustomIconDark);
+                    strong->m_isUpdatingUI = false;
                 }
             }
         });
@@ -4361,6 +4455,7 @@ namespace winrt::ClickBrightness::implementation
 
         SkipUpdateButton().Click([this](auto&&, auto&&)
         {
+            if (m_updateDownloadInProgress) return;
             if (!m_availableUpdate.version.empty())
             {
                 g_Settings.skippedUpdateVersion = m_availableUpdate.version;
@@ -7572,7 +7667,8 @@ namespace winrt::ClickBrightness::implementation
             if (commit)
             {
                 dayBright = newB;
-                applyBtn.IsEnabled(false);
+                int otherUi = static_cast<int>(std::round(nightSlider.Value()));
+                applyBtn.IsEnabled(otherUi != nightBright);
             }
         }
         else if (m_draggingTimelineKind == 0)
@@ -7588,7 +7684,8 @@ namespace winrt::ClickBrightness::implementation
             if (commit)
             {
                 nightBright = newB;
-                applyBtn.IsEnabled(false);
+                int otherUi = static_cast<int>(std::round(daySlider.Value()));
+                applyBtn.IsEnabled(otherUi != dayBright);
             }
         }
         else if (m_draggingTimelineKind == 2 &&
@@ -7605,7 +7702,17 @@ namespace winrt::ClickBrightness::implementation
             if (commit)
             {
                 extraSlots[idx].brightness = newB;
-                applyMoreBtn.IsEnabled(false);
+                int count = (std::clamp)(isEnergy ? g_Settings.scheduleEnergyMoreCount : g_Settings.scheduleMoreCount, 0, 10);
+                bool dirty = false;
+                for (int i = 0; i < count && i < static_cast<int>(extraSlotsUI.size()); ++i)
+                {
+                    if (static_cast<int>(std::round(extraSlotsUI[i].slider.Value())) != extraSlots[i].brightness)
+                    {
+                        dirty = true;
+                        break;
+                    }
+                }
+                applyMoreBtn.IsEnabled(dirty);
             }
         }
         m_isUpdatingUI = prev;
@@ -7622,6 +7729,7 @@ namespace winrt::ClickBrightness::implementation
     winrt::fire_and_forget SettingsWindow::DetectScheduleLocationAsync()
     {
         auto weak = get_weak();
+        std::wstring initialMonitorId = m_selectedConfigMonitorId;
         try
         {
             auto access = co_await winrt::Windows::Devices::Geolocation::Geolocator::RequestAccessAsync();
@@ -7630,7 +7738,7 @@ namespace winrt::ClickBrightness::implementation
                 winrt::Windows::Devices::Geolocation::Geolocator geolocator;
                 auto pos = co_await geolocator.GetGeopositionAsync();
                 auto self = weak.get();
-                if (!self) co_return;
+                if (!self || self->m_isClosing || self->m_isAppExiting) co_return;
                 double lat = pos.Coordinate().Point().Position().Latitude;
                 double lon = pos.Coordinate().Point().Position().Longitude;
                 if (!std::isfinite(lat) || !std::isfinite(lon) ||
@@ -7638,6 +7746,15 @@ namespace winrt::ClickBrightness::implementation
                     (std::abs(lat) < 0.0001 && std::abs(lon) < 0.0001))
                 {
                     ScheduleLocationText().Text(L"Could not detect location (using saved coordinates)");
+                    co_return;
+                }
+                if (!initialMonitorId.empty() && _wcsicmp(initialMonitorId.c_str(), self->m_selectedConfigMonitorId.c_str()) != 0)
+                {
+                    auto& targetCfg = g_Settings.GetOrCreateMonitorConfig(initialMonitorId);
+                    targetCfg.scheduleLatitude = lat;
+                    targetCfg.scheduleLongitude = lon;
+                    g_Settings.Save();
+                    ScheduleManager::Refresh();
                     co_return;
                 }
                 g_Settings.scheduleLatitude = lat;
@@ -7654,7 +7771,7 @@ namespace winrt::ClickBrightness::implementation
             else
             {
                 auto self = weak.get();
-                if (self)
+                if (self && !self->m_isClosing && !self->m_isAppExiting)
                 {
                     ScheduleLocationText().Text(L"Location permission denied (using saved coordinates)");
                 }
@@ -7663,7 +7780,7 @@ namespace winrt::ClickBrightness::implementation
         catch (...)
         {
             auto self = weak.get();
-            if (self)
+            if (self && !self->m_isClosing && !self->m_isAppExiting)
             {
                 ScheduleLocationText().Text(L"Could not detect location (using saved coordinates)");
             }

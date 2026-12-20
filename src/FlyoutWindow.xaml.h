@@ -28,7 +28,7 @@ namespace winrt::ClickBrightness::implementation
         void SetBrightnessForTarget(const std::wstring& targetMonitorId, int brightness, bool notifyHardware);
         void CommitBrightness(bool immediate = false);
         void ApplyPendingBrightness();
-        bool IsInteracting() const { return m_isDraggingSlider || m_hasPendingBrightness; }
+        bool IsInteracting() const { return m_isDraggingSlider || m_hasPendingBrightness || m_separateDragCount > 0 || !m_pendingSeparateBrightness.empty(); }
         void UpdateTheme();
         void ResetGraphics();
 
@@ -66,6 +66,7 @@ namespace winrt::ClickBrightness::implementation
         bool m_hasSeparatePendingSave{ false };
         bool m_isUpdatingSlider{ false };
         bool m_isDraggingSlider{ false };
+        int m_separateDragCount{ 0 };
         int m_lastDragSentBrightness{ -1 };
         bool m_isVisible{ false };
         bool m_needsRenderBeforeShow{ false };

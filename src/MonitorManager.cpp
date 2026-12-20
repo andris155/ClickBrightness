@@ -1656,41 +1656,45 @@ bool MonitorManager::HasPendingWriteForTargetLocked(const std::wstring& targetId
     return false;
 }
 
-int MonitorManager::FindPendingWriteForMonitorLocked(const std::wstring& monitorId, int& outSyncVal) const {
+int MonitorManager::FindPendingWriteForMonitorLocked(const std::wstring& monitorId, bool isSyncedMode, int& outSyncVal) const {
     outSyncVal = kNoPendingBrightness;
     for (auto it = m_pendingWrites.rbegin(); it != m_pendingWrites.rend(); ++it) {
         if (_wcsicmp(it->targetId.c_str(), monitorId.c_str()) == 0) {
             return (std::clamp)(it->brightness, 0, 100);
         }
-        if (it->targetId.empty() && outSyncVal == kNoPendingBrightness) {
-            const auto* cfg = g_Settings.FindMonitorConfig(monitorId);
-            if (!cfg || cfg->controlMode == 0) {
-                outSyncVal = it->brightness;
-            }
+        if (it->targetId.empty() && outSyncVal == kNoPendingBrightness && isSyncedMode) {
+            outSyncVal = it->brightness;
         }
     }
     if (m_activeWriteBrightness != kNoPendingBrightness) {
         if (_wcsicmp(m_activeWriteTargetId.c_str(), monitorId.c_str()) == 0) {
             return (std::clamp)(m_activeWriteBrightness, 0, 100);
         }
-        if (m_activeWriteTargetId.empty() && outSyncVal == kNoPendingBrightness) {
-            const auto* cfg = g_Settings.FindMonitorConfig(monitorId);
-            if (!cfg || cfg->controlMode == 0) {
-                outSyncVal = m_activeWriteBrightness;
-            }
+        if (m_activeWriteTargetId.empty() && outSyncVal == kNoPendingBrightness && isSyncedMode) {
+            outSyncVal = m_activeWriteBrightness;
         }
     }
     return kNoPendingBrightness;
 }
 
 int MonitorManager::GetMonitorBrightnessById(const std::wstring& monitorId) {
-    if (monitorId.empty() || _wcsicmp(monitorId.c_str(), g_Settings.mainMonitorId.c_str()) == 0) {
+    bool isMainOrEmpty = false;
+    bool isSyncedMode = false;
+    {
+        std::lock_guard<std::mutex> lock(m_mutex);
+        isMainOrEmpty = monitorId.empty() || _wcsicmp(monitorId.c_str(), g_Settings.mainMonitorId.c_str()) == 0;
+        if (!isMainOrEmpty) {
+            const auto* cfg = g_Settings.FindMonitorConfig(monitorId);
+            isSyncedMode = (!cfg || cfg->controlMode == 0);
+        }
+    }
+    if (isMainOrEmpty) {
         return GetCurrentBrightness();
     }
     int pendingSyncVal = kNoPendingBrightness;
     {
         std::lock_guard<std::mutex> wlock(m_workerMutex);
-        int directPending = FindPendingWriteForMonitorLocked(monitorId, pendingSyncVal);
+        int directPending = FindPendingWriteForMonitorLocked(monitorId, isSyncedMode, pendingSyncVal);
         if (directPending != kNoPendingBrightness) {
             return directPending;
         }
@@ -1789,13 +1793,19 @@ int MonitorManager::GetMonitorBrightnessById(const std::wstring& monitorId) {
 }
 
 int MonitorManager::GetCachedMonitorBrightnessById(const std::wstring& monitorId) {
-    if (monitorId.empty() || _wcsicmp(monitorId.c_str(), g_Settings.mainMonitorId.c_str()) == 0) {
-        return m_cachedBrightness;
+    bool isSyncedMode = false;
+    {
+        std::lock_guard<std::mutex> lock(m_mutex);
+        if (monitorId.empty() || _wcsicmp(monitorId.c_str(), g_Settings.mainMonitorId.c_str()) == 0) {
+            return m_cachedBrightness;
+        }
+        const auto* cfg = g_Settings.FindMonitorConfig(monitorId);
+        isSyncedMode = (!cfg || cfg->controlMode == 0);
     }
     int pendingSyncVal = kNoPendingBrightness;
     {
         std::lock_guard<std::mutex> wlock(m_workerMutex);
-        int directPending = FindPendingWriteForMonitorLocked(monitorId, pendingSyncVal);
+        int directPending = FindPendingWriteForMonitorLocked(monitorId, isSyncedMode, pendingSyncVal);
         if (directPending != kNoPendingBrightness) {
             return directPending;
         }
@@ -1872,6 +1882,7 @@ void MonitorManager::GetTargetBounds(const std::wstring& targetMonitorId, int& o
     outMin = 0;
     outMax = 100;
 
+    std::lock_guard<std::mutex> lock(m_mutex);
     bool isSyncTarget = targetMonitorId.empty() || _wcsicmp(targetMonitorId.c_str(), L"__SYNC__") == 0;
     if (!isSyncTarget && _wcsicmp(targetMonitorId.c_str(), g_Settings.mainMonitorId.c_str()) == 0) {
         const auto* mainCfg = g_Settings.FindMonitorConfig(g_Settings.mainMonitorId);
@@ -1889,7 +1900,6 @@ void MonitorManager::GetTargetBounds(const std::wstring& targetMonitorId, int& o
         return;
     }
 
-    std::lock_guard<std::mutex> lock(m_mutex);
     int firstHit100 = 100, firstHit0 = 0;
     GetSyncFirstHitBoundsLocked(firstHit100, firstHit0);
 
@@ -1937,11 +1947,15 @@ void MonitorManager::GetTargetBounds(const std::wstring& targetMonitorId, int& o
 }
 
 int MonitorManager::GetTargetControlBrightness(const std::wstring& targetMonitorId) {
-    bool isSyncTarget = targetMonitorId.empty() || _wcsicmp(targetMonitorId.c_str(), L"__SYNC__") == 0;
-    if (!isSyncTarget && _wcsicmp(targetMonitorId.c_str(), g_Settings.mainMonitorId.c_str()) == 0) {
-        const auto* mainCfg = g_Settings.FindMonitorConfig(g_Settings.mainMonitorId);
-        if (!mainCfg || mainCfg->controlMode == 0) {
-            isSyncTarget = true;
+    bool isSyncTarget = false;
+    {
+        std::lock_guard<std::mutex> lock(m_mutex);
+        isSyncTarget = targetMonitorId.empty() || _wcsicmp(targetMonitorId.c_str(), L"__SYNC__") == 0;
+        if (!isSyncTarget && _wcsicmp(targetMonitorId.c_str(), g_Settings.mainMonitorId.c_str()) == 0) {
+            const auto* mainCfg = g_Settings.FindMonitorConfig(g_Settings.mainMonitorId);
+            if (!mainCfg || mainCfg->controlMode == 0) {
+                isSyncTarget = true;
+            }
         }
     }
     if (isSyncTarget) {
@@ -2376,12 +2390,14 @@ void MonitorManager::WorkerLoop() {
             }
 
             bool anySuccess = false;
+            bool coalescedAbort = false;
             for (const auto& tgt : targets) {
                 // Check if a newer target brightness arrived while writing or worker is stopping
                 {
                     std::lock_guard<std::mutex> lock(m_workerMutex);
                     if (m_stopWorker || HasPendingWriteForTargetLocked(targetMonitorId) || m_pendingReinit) {
                         // Coalesce: abort remaining old writes to immediately handle new target
+                        coalescedAbort = true;
                         break;
                     }
                 }
@@ -2473,6 +2489,7 @@ void MonitorManager::WorkerLoop() {
                                     }
                                 }
                                 if (aborted) {
+                                    coalescedAbort = true;
                                     ioLock.unlock();
                                     break;
                                 }
@@ -2550,7 +2567,7 @@ void MonitorManager::WorkerLoop() {
                 }
             }
 
-            if (!targets.empty()) {
+            if (!targets.empty() && !coalescedAbort) {
                 if (anySuccess) {
                     m_consecutiveFailures = 0;
                 } else {
@@ -2622,9 +2639,11 @@ void MonitorManager::OnPowerSuspend() {
     {
         std::lock_guard<std::mutex> lock(m_workerMutex);
         m_pendingWrites.clear();
+        m_hasPendingWrite = false;
         m_pendingReinit = false;
         m_pendingReinitDueTick = 0;
     }
+    std::lock_guard<std::mutex> enumLock(m_enumMutex);
     std::lock_guard<std::mutex> ioLock(m_ioMutex);
     std::lock_guard<std::mutex> lock(m_mutex);
     if (!m_rawMonitors.empty()) {
@@ -2658,6 +2677,7 @@ void MonitorManager::OnDisplayPowerOff() {
     m_displayPoweredOn = false;
     std::lock_guard<std::mutex> lock(m_workerMutex);
     m_pendingWrites.clear();
+    m_hasPendingWrite = false;
 }
 
 void MonitorManager::OnDisplayPowerOn() {
@@ -2688,7 +2708,14 @@ bool MonitorManager::IsMainDisplayInternal() const {
 
 bool MonitorManager::IsTargetWmiOnly(const std::wstring& targetMonitorId) const {
     std::lock_guard<std::mutex> lock(m_mutex);
-    if (!targetMonitorId.empty()) {
+    bool isSyncTarget = targetMonitorId.empty() || _wcsicmp(targetMonitorId.c_str(), L"__SYNC__") == 0;
+    if (!isSyncTarget && _wcsicmp(targetMonitorId.c_str(), g_Settings.mainMonitorId.c_str()) == 0) {
+        const auto* mainCfg = g_Settings.FindMonitorConfig(g_Settings.mainMonitorId);
+        if (!mainCfg || mainCfg->controlMode == 0) {
+            isSyncTarget = true;
+        }
+    }
+    if (!isSyncTarget) {
         for (const auto& mon : m_monitors) {
             if (_wcsicmp(mon.id.c_str(), targetMonitorId.c_str()) == 0) {
                 return mon.isInternal;

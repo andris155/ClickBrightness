@@ -526,7 +526,8 @@ namespace winrt::ClickBrightness::implementation
             {
                 SetWindowPos(m_hwnd, hInsertAfter, targetX, m_currentY, width, height, swpFlags);
             }
-            StartShowAnimation();
+            ScheduleUncloakTimer();
+            m_animState = AnimState::Showing;
         }
         else if (m_animState == AnimState::Showing)
         {

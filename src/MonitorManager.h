@@ -138,7 +138,7 @@ private:
         int brightness;
     };
     bool HasPendingWriteForTargetLocked(const std::wstring& targetId) const;
-    int FindPendingWriteForMonitorLocked(const std::wstring& monitorId, int& outSyncVal) const;
+    int FindPendingWriteForMonitorLocked(const std::wstring& monitorId, bool isSyncedMode, int& outSyncVal) const;
 
     // Async worker thread state
     std::thread m_workerThread;

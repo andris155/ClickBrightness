@@ -256,6 +256,21 @@ inline CliCommand ParseCommandLine(const std::wstring& cmdLine)
                 ++i;
             }
         }
+        else if (_wcsicmp(arg.c_str(), L"--simulate-monitors") == 0 || _wcsicmp(arg.c_str(), L"--sim") == 0 ||
+                 _wcsicmp(arg.c_str(), L"--simulate-version") == 0)
+        {
+            skipArgIndices.push_back(i);
+            if (i + 1 < argc)
+            {
+                skipArgIndices.push_back(i + 1);
+                ++i;
+            }
+        }
+        else if (arg.rfind(L"--simulate-monitors=", 0) == 0 || arg.rfind(L"--sim=", 0) == 0 ||
+                 arg.rfind(L"--simulate-version=", 0) == 0)
+        {
+            skipArgIndices.push_back(i);
+        }
         else if (arg.rfind(L"--monitor=", 0) == 0)
         {
             cmd.monitorSelector = arg.substr(10);

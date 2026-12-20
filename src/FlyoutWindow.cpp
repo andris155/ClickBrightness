@@ -91,6 +91,7 @@ void FlyoutWindow::Show(const POINT* pTrayPos, const std::wstring& targetMonitor
     auto* p = GetOrCreateImpl(isSeparate ? s_separateFlyoutWindow : s_mainFlyoutWindow);
     if (p)
     {
+        p->ApplyPendingBrightness();
         p->SetTargetMonitor(targetMonitorId, trayIconId);
         p->ShowWindow(pTrayPos);
     }

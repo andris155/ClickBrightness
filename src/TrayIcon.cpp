@@ -714,12 +714,26 @@ void TrayIcon::Destroy() {
 void TrayIcon::UpdateWheelHook() {
     std::vector<HookSlotInfo> newSlots;
     std::vector<MainTrayKeyBinding> newBindings;
+    static std::map<std::wstring, UINT> s_bindingTokens;
+    static UINT s_nextBindingToken = 1;
+    auto getStableToken = [&](const std::wstring& monId) -> UINT {
+        std::wstring key = monId;
+        std::transform(key.begin(), key.end(), key.begin(), ::towlower);
+        auto it = s_bindingTokens.find(key);
+        if (it != s_bindingTokens.end()) return it->second;
+        UINT tok = kWheelBindingTokenFlag | (s_nextBindingToken++ & ~kWheelBindingTokenFlag);
+        if (tok == kWheelBindingTokenFlag) {
+            tok = kWheelBindingTokenFlag | (s_nextBindingToken++ & ~kWheelBindingTokenFlag);
+        }
+        s_bindingTokens[key] = tok;
+        return tok;
+    };
     if (m_created && m_hOwnerWnd && !g_MonitorManager.IsRemoteSession()) {
         // Collect main monitor's own key-scrolling binding (if enabled)
         const auto& mainCfg = g_Settings.GetEffectiveMonitorConfig(g_Settings.mainMonitorId);
         if (mainCfg.trayMainWheelEnabled && mainCfg.trayMainWheelKey != 0) {
             MainTrayKeyBinding b;
-            b.token = kWheelBindingTokenFlag | static_cast<UINT>(newBindings.size());
+            b.token = getStableToken(L"");
             b.targetMonitorId = L"";
             b.key = mainCfg.trayMainWheelKey;
             b.mods = mainCfg.trayMainWheelMods;
@@ -735,7 +749,7 @@ void TrayIcon::UpdateWheelHook() {
             if (!cfg.enabled || cfg.controlMode != 1) continue;
             if (cfg.trayMainWheelEnabled && cfg.trayMainWheelKey != 0) {
                 MainTrayKeyBinding b;
-                b.token = kWheelBindingTokenFlag | static_cast<UINT>(newBindings.size());
+                b.token = getStableToken(kv.first);
                 b.targetMonitorId = kv.first;
                 b.key = cfg.trayMainWheelKey;
                 b.mods = cfg.trayMainWheelMods;
@@ -832,12 +846,13 @@ void TrayIcon::RefreshWheelHookRects() {
 
 bool TrayIcon::ResolveWheelTarget(UINT targetToken, std::wstring& outMonitorId, int& outShowOsdOverride) const {
     if (targetToken & kWheelBindingTokenFlag) {
-        UINT idx = targetToken & ~kWheelBindingTokenFlag;
         std::lock_guard<std::mutex> lock(s_hookSlotsMutex);
-        if (idx < s_wheelBindings.size()) {
-            outMonitorId = s_wheelBindings[idx].targetMonitorId;
-            outShowOsdOverride = s_wheelBindings[idx].showOsd ? 1 : 0;
-            return true;
+        for (const auto& b : s_wheelBindings) {
+            if (b.token == targetToken) {
+                outMonitorId = b.targetMonitorId;
+                outShowOsdOverride = b.showOsd ? 1 : 0;
+                return true;
+            }
         }
         return false;
     }
@@ -1059,6 +1074,8 @@ bool TrayIcon::UpdateBrightnessForTarget(const std::wstring& targetMonitorId, in
                     m_iconCache[i] = NULL;
                 }
             }
+            m_lastSentIcon = NULL;
+            m_lastSentTip.clear();
             m_cachedMainMonitorId = g_Settings.mainMonitorId;
         }
         brightness = (std::clamp)(g_MonitorManager.GetEffectiveSyncedBrightness(g_Settings.mainMonitorId, rawBrightness), 0, 100);
@@ -1281,9 +1298,13 @@ void TrayIcon::SyncExtraTrayIcons(bool forceRefresh) {
             bool isCustomMode = (cfg.trayPercentageMode == 4 && !isOffBlocked);
             bool hidePctIcon = (cfg.trayPercentageMode == 2) || isCustomMode || isOffBlocked;
             HICON hIcon = NULL;
+            bool ownsIcon = false;
             if (!hidePctIcon) {
                 hIcon = CreateBrightnessIconForConfig(b, cfg);
-                if (hIcon) slot.iconCache[b] = hIcon;
+                if (hIcon) {
+                    slot.iconCache[b] = hIcon;
+                    ownsIcon = true;
+                }
             } else if (isCustomMode) {
                 HWND hTaskbar = FindWindowW(L"Shell_TrayWnd", NULL);
                 UINT dpi = hTaskbar ? GetDpiForWindow(hTaskbar) : GetDpiForSystem();
@@ -1314,7 +1335,7 @@ void TrayIcon::SyncExtraTrayIcons(bool forceRefresh) {
                 slot.lastSentIcon = nid.hIcon;
                 slot.lastSentTip = tip;
                 m_extraSlots.push_back(slot);
-            } else if (hIcon && !hidePctIcon) {
+            } else if (hIcon && ownsIcon) {
                 DestroyIcon(hIcon);
             }
         }
@@ -1326,7 +1347,7 @@ void TrayIcon::SyncExtraTrayIcons(bool forceRefresh) {
             int b = slot.lastBrightness;
             if (slot.isSyncSlot) {
                 b = g_MonitorManager.GetEffectiveSyncedBrightness(slot.monitorId, mainB);
-            } else if (b < 0) {
+            } else {
                 b = g_MonitorManager.GetMonitorBrightnessById(slot.monitorId);
             }
             if (forceRefresh || b != slot.lastBrightness || slot.lastBrightness < 0) {

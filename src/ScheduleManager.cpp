@@ -39,9 +39,11 @@ struct GradualTransition {
     ULONGLONG durationMs = 900000ULL;
     ULONGLONG lastSentTick = 0;
 };
+#include <mutex>
+static std::mutex s_gradualMutex;
 static std::map<std::wstring, GradualTransition> s_gradualTransitions;
 static constexpr ULONGLONG kMinGradualIntervalMs = 15000ULL; // Hard rate limit: >= 15s between DDC/CI writes
-static bool s_applyingGradualStep = false;
+static std::atomic<bool> s_applyingGradualStep{ false };
 
 struct PowerRuleState {
     bool initialized = false;
@@ -192,7 +194,10 @@ void Init(HWND hWnd) {
 }
 
 void Uninit() {
-    s_gradualTransitions.clear();
+    {
+        std::lock_guard<std::mutex> lock(s_gradualMutex);
+        s_gradualTransitions.clear();
+    }
     if (s_epmHandle) {
         PowerUnregisterFromEffectivePowerModeNotifications(s_epmHandle);
         s_epmHandle = nullptr;
@@ -475,23 +480,32 @@ static void ScheduleExactNextSecondIfImminent(const MonitorControlConfig& cfg, c
 static int GetDayNightStateForConfig(const MonitorControlConfig& cfg, bool forEnergy = false);
 
 static void ProcessGradualTransitions() {
-    if (s_gradualTransitions.empty()) return;
+    std::vector<std::pair<std::wstring, GradualTransition>> snapshot;
+    {
+        std::lock_guard<std::mutex> lock(s_gradualMutex);
+        if (s_gradualTransitions.empty()) return;
+        snapshot.assign(s_gradualTransitions.begin(), s_gradualTransitions.end());
+    }
     ULONGLONG now = GetTickCount64();
-    for (auto it = s_gradualTransitions.begin(); it != s_gradualTransitions.end(); ) {
-        auto& tr = it->second;
+    for (auto& [key, tr] : snapshot) {
         double progress = (tr.durationMs > 0)
             ? (std::clamp)(static_cast<double>(now - tr.startTick) / static_cast<double>(tr.durationMs), 0.0, 1.0)
             : 1.0;
 
+        bool sentUpdate = false;
+        int sentB = tr.lastSentBrightness;
+        bool shouldUpdateTick = false;
+
         if (now - tr.lastSentTick >= kMinGradualIntervalMs || progress >= 1.0) {
+            shouldUpdateTick = true;
             int minB = 0, maxB = 100;
             g_MonitorManager.GetTargetBounds(tr.targetId, minB, maxB);
             int nextB = static_cast<int>(std::round(tr.startBrightness + (tr.targetBrightness - tr.startBrightness) * progress));
             nextB = (std::clamp)(nextB, minB, maxB);
             if (nextB != tr.lastSentBrightness) {
-                s_applyingGradualStep = true;
+                s_applyingGradualStep.store(true, std::memory_order_release);
                 g_MonitorManager.SetMonitorBrightnessTarget(tr.targetId, nextB, true);
-                s_applyingGradualStep = false;
+                s_applyingGradualStep.store(false, std::memory_order_release);
                 if (tr.isMainTarget) {
                     g_TrayIcon.UpdateBrightness(nextB);
                     g_FlyoutWindow.SetBrightness(nextB, false);
@@ -499,15 +513,24 @@ static void ProcessGradualTransitions() {
                     g_TrayIcon.UpdateBrightnessForTarget(tr.targetId, nextB);
                     g_FlyoutWindow.SetBrightnessForTarget(tr.targetId, nextB, false);
                 }
-                tr.lastSentBrightness = nextB;
+                sentUpdate = true;
+                sentB = nextB;
             }
-            tr.lastSentTick = now;
         }
 
+        std::lock_guard<std::mutex> lock(s_gradualMutex);
+        auto it = s_gradualTransitions.find(key);
+        if (it == s_gradualTransitions.end() || it->second.startTick != tr.startTick) {
+            continue; // Cancelled or replaced while we were applying step
+        }
+        if (shouldUpdateTick) {
+            it->second.lastSentTick = now;
+        }
+        if (sentUpdate) {
+            it->second.lastSentBrightness = sentB;
+        }
         if (progress >= 1.0) {
-            it = s_gradualTransitions.erase(it);
-        } else {
-            ++it;
+            s_gradualTransitions.erase(it);
         }
     }
 }
@@ -542,7 +565,7 @@ void Tick() {
                 int targetB = (std::clamp)(rawTargetB, minB, maxB);
                 auto pit = s_powerStates.find(L"__SYNC__");
                 if (pit != s_powerStates.end() && (pit->second.activeByBattery || pit->second.activeByEnergySaver)) {
-                    s_gradualTransitions.erase(L"__SYNC__");
+                    { std::lock_guard<std::mutex> lock(s_gradualMutex); s_gradualTransitions.erase(L"__SYNC__"); }
                     if (pit->second.activeByBattery) pit->second.preBatteryBrightness = targetB;
                     if (pit->second.activeByEnergySaver) pit->second.preEnergySaverBrightness = targetB;
                 } else {
@@ -558,9 +581,9 @@ void Tick() {
                         tr.startTick = GetTickCount64();
                         tr.durationMs = static_cast<ULONGLONG>((std::clamp)(mainCfg.scheduleGradualDurationMin, 1, 60)) * 60000ULL;
                         tr.lastSentTick = tr.startTick;
-                        s_gradualTransitions[L"__SYNC__"] = tr;
+                        { std::lock_guard<std::mutex> lock(s_gradualMutex); s_gradualTransitions[L"__SYNC__"] = tr; }
                     } else {
-                        s_gradualTransitions.erase(L"__SYNC__");
+                        { std::lock_guard<std::mutex> lock(s_gradualMutex); s_gradualTransitions.erase(L"__SYNC__"); }
                         bool showOsd = mainCfg.scheduleShowOsd && (currentB != targetB);
                         ApplyTargetBrightness(L"", targetB, showOsd, true, &osdTargets);
                     }
@@ -592,9 +615,9 @@ void Tick() {
                             tr.startTick = GetTickCount64();
                             tr.durationMs = static_cast<ULONGLONG>((std::clamp)(mainCfg.scheduleGradualDurationMin, 1, 60)) * 60000ULL;
                             tr.lastSentTick = tr.startTick;
-                            s_gradualTransitions[L"__SYNC__"] = tr;
+                            { std::lock_guard<std::mutex> lock(s_gradualMutex); s_gradualTransitions[L"__SYNC__"] = tr; }
                         } else {
-                            s_gradualTransitions.erase(L"__SYNC__");
+                            { std::lock_guard<std::mutex> lock(s_gradualMutex); s_gradualTransitions.erase(L"__SYNC__"); }
                             bool showOsd = (govEnergy ? mainCfg.scheduleEnergySaverShowOsd : mainCfg.scheduleBatteryShowOsd) && (currentB != targetB);
                             ApplyTargetBrightness(L"", targetB, showOsd, true, &osdTargets);
                         }
@@ -628,7 +651,7 @@ void Tick() {
                 int targetB = (std::clamp)(rawTargetB, minB, maxB);
                 auto pit = s_powerStates.find(mon.id);
                 if (pit != s_powerStates.end() && (pit->second.activeByBattery || pit->second.activeByEnergySaver)) {
-                    s_gradualTransitions.erase(mon.id);
+                    { std::lock_guard<std::mutex> lock(s_gradualMutex); s_gradualTransitions.erase(mon.id); }
                     if (pit->second.activeByBattery) pit->second.preBatteryBrightness = targetB;
                     if (pit->second.activeByEnergySaver) pit->second.preEnergySaverBrightness = targetB;
                 } else {
@@ -644,9 +667,9 @@ void Tick() {
                         tr.startTick = GetTickCount64();
                         tr.durationMs = static_cast<ULONGLONG>((std::clamp)(cfg->scheduleGradualDurationMin, 1, 60)) * 60000ULL;
                         tr.lastSentTick = tr.startTick;
-                        s_gradualTransitions[mon.id] = tr;
+                        { std::lock_guard<std::mutex> lock(s_gradualMutex); s_gradualTransitions[mon.id] = tr; }
                     } else {
-                        s_gradualTransitions.erase(mon.id);
+                        { std::lock_guard<std::mutex> lock(s_gradualMutex); s_gradualTransitions.erase(mon.id); }
                         bool showOsd = cfg->scheduleShowOsd && (currentB != targetB);
                         ApplyTargetBrightness(mon.id, targetB, showOsd, false, &osdTargets);
                     }
@@ -678,9 +701,9 @@ void Tick() {
                             tr.startTick = GetTickCount64();
                             tr.durationMs = static_cast<ULONGLONG>((std::clamp)(cfg->scheduleGradualDurationMin, 1, 60)) * 60000ULL;
                             tr.lastSentTick = tr.startTick;
-                            s_gradualTransitions[mon.id] = tr;
+                            { std::lock_guard<std::mutex> lock(s_gradualMutex); s_gradualTransitions[mon.id] = tr; }
                         } else {
-                            s_gradualTransitions.erase(mon.id);
+                            { std::lock_guard<std::mutex> lock(s_gradualMutex); s_gradualTransitions.erase(mon.id); }
                             bool showOsd = (govEnergy ? cfg->scheduleEnergySaverShowOsd : cfg->scheduleBatteryShowOsd) && (currentB != targetB);
                             ApplyTargetBrightness(mon.id, targetB, showOsd, false, &osdTargets);
                         }
@@ -697,11 +720,15 @@ void Tick() {
 
 void Refresh() {
     s_lastEvaluatedStates.clear();
-    s_gradualTransitions.clear();
+    {
+        std::lock_guard<std::mutex> lock(s_gradualMutex);
+        s_gradualTransitions.clear();
+    }
     Tick();
 }
 
 void CancelGradualTransition(const std::wstring& targetId) {
+    std::lock_guard<std::mutex> lock(s_gradualMutex);
     if (s_gradualTransitions.empty()) return;
     if (targetId.empty() || _wcsicmp(targetId.c_str(), L"__SYNC__") == 0 ||
         (!g_Settings.mainMonitorId.empty() && _wcsicmp(targetId.c_str(), g_Settings.mainMonitorId.c_str()) == 0)) {
@@ -717,7 +744,7 @@ void CancelGradualTransition(const std::wstring& targetId) {
 }
 
 bool IsApplyingGradualStep() {
-    return s_applyingGradualStep;
+    return s_applyingGradualStep.load(std::memory_order_acquire);
 }
 
 static int GetDayNightStateForConfig(const MonitorControlConfig& cfg, bool forEnergy) {
@@ -886,7 +913,10 @@ static void CheckPowerRulesForTarget(const std::wstring& targetId, const std::ws
             // Battery rule is still active: keep battery brightness (unless battery was also released
             // or the user manually adjusted brightness away from the Energy Saver target)
             if (!batteryReleased) {
-                if (curB == energyTargetB) {
+                int minB = 0, maxB = 100;
+                g_MonitorManager.GetTargetBounds(targetId, minB, maxB);
+                int clampedEnergyTargetB = (std::clamp)(energyTargetB, minB, maxB);
+                if (curB == clampedEnergyTargetB) {
                     ApplyTargetBrightness(targetId, batteryTargetB, showEnergyOsd, isMainTarget, &osdTargets);
                 }
                 return;

@@ -338,7 +338,16 @@ namespace UpdateManager
             return trimmed;
         }
 
-        bool RunHiddenProcessAndWait(const std::wstring& cmdLine, DWORD timeoutMs, DWORD& outExitCode)
+        std::wstring GetSystem32Path(const wchar_t* relPath)
+        {
+            wchar_t sysDir[MAX_PATH] = {};
+            UINT len = GetSystemDirectoryW(sysDir, MAX_PATH);
+            std::wstring base = (len > 0 && len < MAX_PATH) ? std::wstring(sysDir, len) : L"C:\\Windows\\System32";
+            if (!base.empty() && base.back() != L'\\') base.push_back(L'\\');
+            return base + relPath;
+        }
+
+        bool RunHiddenProcessAndWait(const std::wstring& cmdLine, DWORD timeoutMs, DWORD& outExitCode, const wchar_t* applicationName = nullptr)
         {
             outExitCode = 1;
             std::wstring mutableCmd = cmdLine;
@@ -348,7 +357,7 @@ namespace UpdateManager
             si.wShowWindow = SW_HIDE;
             PROCESS_INFORMATION pi{};
 
-            if (!CreateProcessW(nullptr, mutableCmd.data(), nullptr, nullptr, FALSE, CREATE_NO_WINDOW, nullptr, nullptr, &si, &pi))
+            if (!CreateProcessW(applicationName, mutableCmd.data(), nullptr, nullptr, FALSE, CREATE_NO_WINDOW, nullptr, nullptr, &si, &pi))
             {
                 return false;
             }
@@ -1028,15 +1037,15 @@ namespace UpdateManager
 
             std::wstringstream ss;
             ss << L"@echo off\r\n"
-               << L"chcp 65001 >nul\r\n"
+               << L"\"%SystemRoot%\\System32\\chcp.com\" 65001 >nul\r\n"
                << L"setlocal\r\n"
                << L":wait\r\n"
-               << L"tasklist /FI \"PID eq " << pid << L"\" 2>NUL | find \"" << pid << L"\" >NUL\r\n"
+               << L"\"%SystemRoot%\\System32\\tasklist.exe\" /FI \"PID eq " << pid << L"\" 2>NUL | \"%SystemRoot%\\System32\\find.exe\" \"" << pid << L"\" >NUL\r\n"
                << L"if not errorlevel 1 (\r\n"
-               << L"  ping -n 2 127.0.0.1 >NUL\r\n"
+               << L"  \"%SystemRoot%\\System32\\ping.exe\" -n 2 127.0.0.1 >NUL\r\n"
                << L"  goto wait\r\n"
                << L")\r\n"
-               << L"msiexec.exe /i \"" << safeDownloaded << L"\" /passive /norestart\r\n"
+               << L"\"%SystemRoot%\\System32\\msiexec.exe\" /i \"" << safeDownloaded << L"\" /passive /norestart\r\n"
                << L"set \"ERR=%ERRORLEVEL%\"\r\n"
                << L"if \"%ERR%\"==\"0\" start \"\" \"" << safeExe << L"\"\r\n"
                << L"if \"%ERR%\"==\"3010\" start \"\" \"" << safeExe << L"\"\r\n"
@@ -1053,11 +1062,12 @@ namespace UpdateManager
             out.write(scriptUtf8.data(), static_cast<std::streamsize>(scriptUtf8.size()));
             out.close();
 
+            std::wstring cmdExe = GetSystem32Path(L"cmd.exe");
             std::wstring scriptParams = L"/c \"" + scriptPath.wstring() + L"\"";
             SHELLEXECUTEINFOW sei{};
             sei.cbSize = sizeof(sei);
             sei.lpVerb = L"open";
-            sei.lpFile = L"cmd.exe";
+            sei.lpFile = cmdExe.c_str();
             sei.lpParameters = scriptParams.c_str();
             sei.nShow = SW_HIDE;
             if (!ShellExecuteExW(&sei))
@@ -1079,14 +1089,15 @@ namespace UpdateManager
             std::filesystem::remove_all(extractDir, ec);
             std::filesystem::create_directories(extractDir, ec);
 
-            std::wstring psCmd = L"powershell.exe -NoProfile -NonInteractive -ExecutionPolicy Bypass -Command \"Expand-Archive -LiteralPath '"
+            std::wstring psExe = GetSystem32Path(L"WindowsPowerShell\\v1.0\\powershell.exe");
+            std::wstring psCmd = L"\"" + psExe + L"\" -NoProfile -NonInteractive -ExecutionPolicy Bypass -Command \"Expand-Archive -LiteralPath '"
                 + EscapePowerShellSingleQuoted(downloadedPath)
                 + L"' -DestinationPath '"
                 + EscapePowerShellSingleQuoted(extractDir.wstring())
                 + L"' -Force\"";
 
             DWORD exitCode = 1;
-            if (!RunHiddenProcessAndWait(psCmd, 120000, exitCode) || exitCode != 0)
+            if (!RunHiddenProcessAndWait(psCmd, 120000, exitCode, psExe.c_str()) || exitCode != 0)
             {
                 std::filesystem::remove_all(extractDir, ec);
                 result.errorMessage = L"Failed to extract portable update archive.";
@@ -1110,15 +1121,15 @@ namespace UpdateManager
 
             std::wstringstream ss;
             ss << L"@echo off\r\n"
-               << L"chcp 65001 >nul\r\n"
+               << L"\"%SystemRoot%\\System32\\chcp.com\" 65001 >nul\r\n"
                << L"setlocal\r\n"
                << L":wait\r\n"
-               << L"tasklist /FI \"PID eq " << pid << L"\" 2>NUL | find \"" << pid << L"\" >NUL\r\n"
+               << L"\"%SystemRoot%\\System32\\tasklist.exe\" /FI \"PID eq " << pid << L"\" 2>NUL | \"%SystemRoot%\\System32\\find.exe\" \"" << pid << L"\" >NUL\r\n"
                << L"if not errorlevel 1 (\r\n"
-               << L"  ping -n 2 127.0.0.1 >NUL\r\n"
+               << L"  \"%SystemRoot%\\System32\\ping.exe\" -n 2 127.0.0.1 >NUL\r\n"
                << L"  goto wait\r\n"
                << L")\r\n"
-               << L"robocopy \"" << safeExtractDir << L"\" \"" << safeAppDir << L"\" /E /IS /IT /R:5 /W:1 /XF settings.ini simulated_settings.ini *.log >NUL\r\n"
+               << L"\"%SystemRoot%\\System32\\robocopy.exe\" \"" << safeExtractDir << L"\" \"" << safeAppDir << L"\" /E /IS /IT /R:5 /W:1 /XF settings.ini simulated_settings.ini *.log >NUL\r\n"
                << L"set \"ERR=%ERRORLEVEL%\"\r\n"
                << L"if %ERR% LSS 8 (\r\n"
                << L"  start \"\" \"" << safeExe << L"\"\r\n"
@@ -1139,11 +1150,12 @@ namespace UpdateManager
             out.write(scriptUtf8.data(), static_cast<std::streamsize>(scriptUtf8.size()));
             out.close();
 
+            std::wstring cmdExe = GetSystem32Path(L"cmd.exe");
             std::wstring scriptParams = L"/c \"" + scriptPath.wstring() + L"\"";
             SHELLEXECUTEINFOW sei{};
             sei.cbSize = sizeof(sei);
             sei.lpVerb = L"open";
-            sei.lpFile = L"cmd.exe";
+            sei.lpFile = cmdExe.c_str();
             sei.lpParameters = scriptParams.c_str();
             sei.nShow = SW_HIDE;
             if (!ShellExecuteExW(&sei))

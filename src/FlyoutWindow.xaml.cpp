@@ -171,20 +171,55 @@ namespace winrt::ClickBrightness::implementation
         // Intercept keys on the slider before it handles them internally
         BrightnessSlider().PreviewKeyDown([this](auto&&, winrt::Microsoft::UI::Xaml::Input::KeyRoutedEventArgs const& e)
         {
+            auto key = e.Key();
+            bool isNavKey = (key == winrt::Windows::System::VirtualKey::Up ||
+                             key == winrt::Windows::System::VirtualKey::Down ||
+                             key == winrt::Windows::System::VirtualKey::Left ||
+                             key == winrt::Windows::System::VirtualKey::Right ||
+                             key == winrt::Windows::System::VirtualKey::PageUp ||
+                             key == winrt::Windows::System::VirtualKey::PageDown ||
+                             key == winrt::Windows::System::VirtualKey::Home ||
+                             key == winrt::Windows::System::VirtualKey::End);
+            if (!isNavKey) return;
+
             if (!g_Settings.flyoutKeyboardEnabled)
             {
-                auto key = e.Key();
-                if (key == winrt::Windows::System::VirtualKey::Up ||
-                    key == winrt::Windows::System::VirtualKey::Down ||
-                    key == winrt::Windows::System::VirtualKey::Left ||
-                    key == winrt::Windows::System::VirtualKey::Right ||
-                    key == winrt::Windows::System::VirtualKey::PageUp ||
-                    key == winrt::Windows::System::VirtualKey::PageDown ||
-                    key == winrt::Windows::System::VirtualKey::Home ||
-                    key == winrt::Windows::System::VirtualKey::End)
-                {
-                    e.Handled(true);
-                }
+                e.Handled(true);
+                return;
+            }
+
+            const auto& effCfg = g_Settings.GetEffectiveMonitorConfig(
+                (m_targetMonitorId.empty() || _wcsicmp(m_targetMonitorId.c_str(), L"__SYNC__") == 0) ? g_Settings.mainMonitorId : m_targetMonitorId);
+            int step = effCfg.flyoutScrollStep > 0 ? effCfg.flyoutScrollStep : 5;
+            if (key == winrt::Windows::System::VirtualKey::Up || key == winrt::Windows::System::VirtualKey::Right)
+            {
+                OnScrollAdjust(m_syncBaseBrightness + step);
+                e.Handled(true);
+            }
+            else if (key == winrt::Windows::System::VirtualKey::Down || key == winrt::Windows::System::VirtualKey::Left)
+            {
+                OnScrollAdjust(m_syncBaseBrightness - step);
+                e.Handled(true);
+            }
+            else if (key == winrt::Windows::System::VirtualKey::PageUp)
+            {
+                OnScrollAdjust(m_syncBaseBrightness + (step * 2 > 10 ? step * 2 : 10));
+                e.Handled(true);
+            }
+            else if (key == winrt::Windows::System::VirtualKey::PageDown)
+            {
+                OnScrollAdjust(m_syncBaseBrightness - (step * 2 > 10 ? step * 2 : 10));
+                e.Handled(true);
+            }
+            else if (key == winrt::Windows::System::VirtualKey::Home)
+            {
+                OnButtonClicked(0);
+                e.Handled(true);
+            }
+            else if (key == winrt::Windows::System::VirtualKey::End)
+            {
+                OnButtonClicked(100);
+                e.Handled(true);
             }
         });
 
@@ -723,7 +758,11 @@ namespace winrt::ClickBrightness::implementation
                         winrt::Microsoft::UI::Xaml::UIElement::PointerPressedEvent(),
                         winrt::box_value(winrt::Microsoft::UI::Xaml::Input::PointerEventHandler([this, monIdCopy, isDraggingSep, lastSepDragSent](auto&&, auto&&)
                         {
-                            *isDraggingSep = true;
+                            if (!*isDraggingSep)
+                            {
+                                *isDraggingSep = true;
+                                m_separateDragCount++;
+                            }
                             *lastSepDragSent = -1;
                             m_pendingSeparateBrightness.erase(monIdCopy);
                         })),
@@ -733,6 +772,7 @@ namespace winrt::ClickBrightness::implementation
                     {
                         if (!*isDraggingSep) return;
                         *isDraggingSep = false;
+                        if (m_separateDragCount > 0) m_separateDragCount--;
                         int minB = 0, maxB = 100;
                         g_MonitorManager.GetTargetBounds(monIdCopy, minB, maxB);
                         int v = (std::clamp)(static_cast<int>(std::round(sl.Value())), minB, maxB);
@@ -768,7 +808,9 @@ namespace winrt::ClickBrightness::implementation
                     {
                         const auto* sCfg = g_Settings.FindMonitorConfig(monIdCopy);
                         int base = sCfg ? (v - sCfg->offset) : v;
-                        OnScrollAdjust((std::clamp)(base, 0, 100));
+                        int targetMinB = 0, targetMaxB = 100;
+                        g_MonitorManager.GetTargetBounds(m_targetMonitorId, targetMinB, targetMaxB);
+                        OnScrollAdjust((std::clamp)(base, targetMinB, targetMaxB));
                         return;
                     }
                     if (g_MonitorManager.IsMonitorPoweredOff(monIdCopy))
@@ -1446,6 +1488,68 @@ namespace winrt::ClickBrightness::implementation
             GetCursorPos(&pt);
         }
 
+        // Check if opened from Windows hidden icons overflow window
+        HWND hOverflow = FindWindowW(L"TopLevelWindowForOverflowXamlIsland", NULL);
+        if (!hOverflow)
+        {
+            hOverflow = FindWindowW(L"NotifyIconOverflowWindow", NULL);
+        }
+        RECT rcOverflow = { 0 };
+        bool isFromOverflow = false;
+        if (hOverflow && ::IsWindowVisible(hOverflow))
+        {
+            RECT rcFrame = { 0 };
+            if (SUCCEEDED(DwmGetWindowAttribute(hOverflow, DWMWA_EXTENDED_FRAME_BOUNDS, &rcFrame, sizeof(rcFrame))) &&
+                (rcFrame.right > rcFrame.left) && (rcFrame.bottom > rcFrame.top))
+            {
+                rcOverflow = rcFrame;
+            }
+            else
+            {
+                GetWindowRect(hOverflow, &rcOverflow);
+            }
+
+            if (pt.x >= rcOverflow.left && pt.x <= rcOverflow.right &&
+                pt.y >= rcOverflow.top && pt.y <= rcOverflow.bottom)
+            {
+                isFromOverflow = true;
+            }
+        }
+
+        // Query tray icon rectangle before resolving monitor bounds/DPI
+        RECT rcIcon = { 0 };
+        NOTIFYICONIDENTIFIER nii = { sizeof(NOTIFYICONIDENTIFIER) };
+        nii.hWnd = g_TrayIcon.GetOwnerWnd();
+        nii.uID = (m_targetTrayId != 0) ? m_targetTrayId : g_TrayIcon.GetId();
+        if (m_targetTrayId == 0 && !m_targetMonitorId.empty())
+        {
+            for (const auto& slot : g_TrayIcon.GetExtraSlots())
+            {
+                if (slot.created && _wcsicmp(slot.monitorId.c_str(), m_targetMonitorId.c_str()) == 0)
+                {
+                    nii.uID = slot.uId;
+                    break;
+                }
+            }
+        }
+        if (SUCCEEDED(Shell_NotifyIconGetRect(&nii, &rcIcon)))
+        {
+            if (rcIcon.right > rcIcon.left && rcIcon.bottom > rcIcon.top)
+            {
+                pt.x = rcIcon.left + (rcIcon.right - rcIcon.left) / 2;
+                pt.y = rcIcon.top + (rcIcon.bottom - rcIcon.top) / 2;
+
+                if (!isFromOverflow && hOverflow && ::IsWindowVisible(hOverflow))
+                {
+                    if (rcIcon.left >= rcOverflow.left && rcIcon.right <= rcOverflow.right &&
+                        rcIcon.top >= rcOverflow.top && rcIcon.bottom <= rcOverflow.bottom)
+                    {
+                        isFromOverflow = true;
+                    }
+                }
+            }
+        }
+
         MONITORINFO mi = { sizeof(mi) };
         UINT dpi = 0;
         GetDisplayBoundsAndDpi(pt, mi, dpi);
@@ -1476,68 +1580,6 @@ namespace winrt::ClickBrightness::implementation
         m_lastH = height;
 
         SetBrightnessVisual(m_syncBaseBrightness);
-
-        // Check if opened from Windows hidden icons overflow window
-        HWND hOverflow = FindWindowW(L"TopLevelWindowForOverflowXamlIsland", NULL);
-        if (!hOverflow)
-        {
-            hOverflow = FindWindowW(L"NotifyIconOverflowWindow", NULL);
-        }
-        RECT rcOverflow = { 0 };
-        bool isFromOverflow = false;
-        if (hOverflow && ::IsWindowVisible(hOverflow))
-        {
-            RECT rcFrame = { 0 };
-            if (SUCCEEDED(DwmGetWindowAttribute(hOverflow, DWMWA_EXTENDED_FRAME_BOUNDS, &rcFrame, sizeof(rcFrame))) &&
-                (rcFrame.right > rcFrame.left) && (rcFrame.bottom > rcFrame.top))
-            {
-                rcOverflow = rcFrame;
-            }
-            else
-            {
-                GetWindowRect(hOverflow, &rcOverflow);
-            }
-
-            if (pt.x >= rcOverflow.left && pt.x <= rcOverflow.right &&
-                pt.y >= rcOverflow.top && pt.y <= rcOverflow.bottom)
-            {
-                isFromOverflow = true;
-            }
-        }
-
-        // Also query tray icon rectangle
-        RECT rcIcon = { 0 };
-        NOTIFYICONIDENTIFIER nii = { sizeof(NOTIFYICONIDENTIFIER) };
-        nii.hWnd = g_TrayIcon.GetOwnerWnd();
-        nii.uID = (m_targetTrayId != 0) ? m_targetTrayId : g_TrayIcon.GetId();
-        if (m_targetTrayId == 0 && !m_targetMonitorId.empty())
-        {
-            for (const auto& slot : g_TrayIcon.GetExtraSlots())
-            {
-                if (slot.created && _wcsicmp(slot.monitorId.c_str(), m_targetMonitorId.c_str()) == 0)
-                {
-                    nii.uID = slot.uId;
-                    break;
-                }
-            }
-        }
-        if (SUCCEEDED(Shell_NotifyIconGetRect(&nii, &rcIcon)))
-        {
-            if (rcIcon.right > rcIcon.left && rcIcon.bottom > rcIcon.top)
-            {
-                int iconCenterX = rcIcon.left + (rcIcon.right - rcIcon.left) / 2;
-                pt.x = iconCenterX;
-
-                if (!isFromOverflow && hOverflow && ::IsWindowVisible(hOverflow))
-                {
-                    if (rcIcon.left >= rcOverflow.left && rcIcon.right <= rcOverflow.right &&
-                        rcIcon.top >= rcOverflow.top && rcIcon.bottom <= rcOverflow.bottom)
-                    {
-                        isFromOverflow = true;
-                    }
-                }
-            }
-        }
 
         // Determine taskbar docking edge
         enum class TaskbarEdge { Bottom, Top, Left, Right };
@@ -1739,6 +1781,22 @@ namespace winrt::ClickBrightness::implementation
             {
                 m_isDraggingSlider = false;
                 CommitHardwareBrightness(m_syncBaseBrightness);
+            }
+            if (m_separateDragCount > 0)
+            {
+                m_separateDragCount = 0;
+                for (const auto& entry : m_syncEntries)
+                {
+                    if (entry.isSeparate && entry.slider)
+                    {
+                        int minB = 0, maxB = 100;
+                        g_MonitorManager.GetTargetBounds(entry.monitorId, minB, maxB);
+                        int v = (std::clamp)(static_cast<int>(std::round(entry.slider.Value())), minB, maxB);
+                        g_MonitorManager.SetMonitorBrightnessTarget(entry.monitorId, v, true);
+                        g_TrayIcon.UpdateBrightnessForTarget(entry.monitorId, v);
+                        m_hasSeparatePendingSave = true;
+                    }
+                }
             }
             ApplyPendingBrightness();
             if (m_hasSeparatePendingSave)
