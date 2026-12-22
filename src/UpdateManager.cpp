@@ -1158,7 +1158,13 @@ namespace UpdateManager
             DWORD pid = GetCurrentProcessId();
 
             std::wstring safeExtractDir = escapeBatchPercent(extractDir.wstring());
-            std::wstring safeAppDir = escapeBatchPercent(appDir.wstring());
+            std::wstring appDirStr = appDir.wstring();
+            if (!appDirStr.empty() && appDirStr.back() == L'\\')
+            {
+                // Avoid trailing backslash escaping the closing quote in robocopy's command line (e.g. drive root "E:\")
+                appDirStr.push_back(L'.');
+            }
+            std::wstring safeAppDir = escapeBatchPercent(appDirStr);
 
             std::wstringstream ss;
             ss << L"@echo off\r\n"

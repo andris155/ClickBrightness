@@ -2238,7 +2238,7 @@ void MonitorManager::WorkerLoop() {
         {
             std::unique_lock<std::mutex> lock(m_workerMutex);
             while (true) {
-                if (m_stopWorker || !m_pendingWrites.empty() || m_pendingPowerCheck) {
+                if (m_stopWorker || m_pendingPowerCheck) {
                     break;
                 }
                 if (m_pendingReinit) {
@@ -2248,6 +2248,9 @@ void MonitorManager::WorkerLoop() {
                     }
                     m_workerCv.wait_for(lock, std::chrono::milliseconds(m_pendingReinitDueTick - now));
                     continue;
+                }
+                if (!m_pendingWrites.empty()) {
+                    break;
                 }
                 m_workerCv.wait(lock);
             }
@@ -2434,12 +2437,14 @@ void MonitorManager::WorkerLoop() {
 
             bool anySuccess = false;
             bool coalescedAbort = false;
+            bool abortedForReinit = false;
             for (const auto& tgt : targets) {
                 // Check if a newer target brightness arrived while writing or worker is stopping
                 {
                     std::lock_guard<std::mutex> lock(m_workerMutex);
                     if (m_stopWorker || HasPendingWriteForTargetLocked(targetMonitorId) || m_pendingReinit) {
-                        // Coalesce: abort remaining old writes to immediately handle new target
+                        // Coalesce: abort remaining old writes to immediately handle new target or reinit
+                        abortedForReinit = (!m_stopWorker && m_pendingReinit && !HasPendingWriteForTargetLocked(targetMonitorId));
                         coalescedAbort = true;
                         break;
                     }
@@ -2513,6 +2518,7 @@ void MonitorManager::WorkerLoop() {
                                         {
                                             std::lock_guard<std::mutex> lock(m_workerMutex);
                                             if (m_stopWorker || HasPendingWriteForTargetLocked(targetMonitorId) || m_pendingReinit) {
+                                                abortedForReinit = (!m_stopWorker && m_pendingReinit && !HasPendingWriteForTargetLocked(targetMonitorId));
                                                 aborted = true;
                                                 ioLock.lock();
                                                 break;
@@ -2626,11 +2632,12 @@ void MonitorManager::WorkerLoop() {
             }
             {
                 std::lock_guard<std::mutex> lock(m_workerMutex);
+                if (abortedForReinit && !m_stopWorker && !HasPendingWriteForTargetLocked(targetMonitorId)) {
+                    m_pendingWrites.push_back({ targetMonitorId, targetBrightness });
+                }
                 m_activeWriteBrightness = kNoPendingBrightness;
                 m_activeWriteTargetId.clear();
-                if (m_pendingWrites.empty()) {
-                    m_hasPendingWrite = false;
-                }
+                m_hasPendingWrite = !m_pendingWrites.empty();
             }
         }
     }

@@ -567,6 +567,7 @@ void TrayIcon::OnLanguageChanged() {
     if (m_created) {
         int b = (m_lastBrightness >= 0) ? m_lastBrightness : g_Settings.cachedBrightness;
         UpdateBrightness(b);
+        SyncExtraTrayIcons(true);
     }
     if (s_trayMenuFlyout) {
         auto items = s_trayMenuFlyout.Items();
@@ -1315,7 +1316,7 @@ void TrayIcon::SyncExtraTrayIcons(bool forceRefresh) {
             const auto& cfg = g_Settings.GetEffectiveMonitorConfig(id);
             int b = d.isSyncSlot
                 ? g_MonitorManager.GetEffectiveSyncedBrightness(id, mainB)
-                : g_MonitorManager.GetMonitorBrightnessById(id);
+                : g_MonitorManager.GetCachedMonitorBrightnessById(id);
             b = (std::clamp)(b, 0, 100);
             slot.lastBrightness = b;
 
@@ -1373,7 +1374,7 @@ void TrayIcon::SyncExtraTrayIcons(bool forceRefresh) {
             if (slot.isSyncSlot) {
                 b = g_MonitorManager.GetEffectiveSyncedBrightness(slot.monitorId, mainB);
             } else {
-                b = g_MonitorManager.GetMonitorBrightnessById(slot.monitorId);
+                b = g_MonitorManager.GetCachedMonitorBrightnessById(slot.monitorId);
             }
             if (forceRefresh || b != slot.lastBrightness || slot.lastBrightness < 0) {
                 UpdateBrightnessForTarget(slot.monitorId, b);

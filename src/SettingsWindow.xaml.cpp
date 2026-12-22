@@ -881,7 +881,8 @@ namespace winrt::ClickBrightness::implementation
         }
         if (doTray)
         {
-            g_TrayIcon.SyncExtraTrayIcons();
+            g_TrayIcon.SyncExtraTrayIcons(true);
+            g_FlyoutWindow.RefreshOnDisplayChange();
         }
     }
 
@@ -1751,6 +1752,7 @@ namespace winrt::ClickBrightness::implementation
             cfg.enabled = MonitorEnabledToggle().IsOn();
             MonitorEnabledStatusText().Text(cfg.enabled ? g_Loc.Get(L"Common_On", L"On") : g_Loc.Get(L"Common_Off", L"Off"));
             ApplyAndSave();
+            g_FlyoutWindow.RefreshOnDisplayChange();
         });
 
         // Per-Monitor Custom Name TextBox
@@ -4368,7 +4370,15 @@ namespace winrt::ClickBrightness::implementation
                     strong->PopulateLanguageList();
                     strong->PopulateMonitorsSelectionList();
 
-                    strong->LoadSettingsToUI();
+                    if (g_Settings.FindMonitorConfig(strong->m_selectedConfigMonitorId) ||
+                        g_Settings.FindMonitorConfig(g_Settings.mainMonitorId))
+                    {
+                        strong->LoadMonitorConfigToUI();
+                    }
+                    else
+                    {
+                        strong->LoadSettingsToUI();
+                    }
                     strong->SetupBackdrop();
                     strong->ApplyTheme();
                     strong->ApplyAndSave();
@@ -4378,6 +4388,9 @@ namespace winrt::ClickBrightness::implementation
                     g_FlyoutWindow.RefreshOnDisplayChange();
                     g_TrayIcon.OnThemeChanged();
                     g_TrayIcon.OnLanguageChanged();
+                    SyncPowerStatePollTimer();
+                    ScheduleManager::Refresh();
+                    ScheduleManager::CheckPowerRules(true);
 
                     strong->ImportExportInfoBar().Severity(InfoBarSeverity::Success);
                     strong->ImportExportInfoBar().Title(g_Loc.Get(L"Msg_ImportSuccess_Title", L"Import successful"));
@@ -4473,7 +4486,15 @@ namespace winrt::ClickBrightness::implementation
             PopulateLanguageList();
             PopulateMonitorsSelectionList();
 
-            LoadSettingsToUI();
+            if (g_Settings.FindMonitorConfig(m_selectedConfigMonitorId) ||
+                g_Settings.FindMonitorConfig(g_Settings.mainMonitorId))
+            {
+                LoadMonitorConfigToUI();
+            }
+            else
+            {
+                LoadSettingsToUI();
+            }
             SetupBackdrop();
             ApplyTheme();
             ApplyAndSave();
@@ -4483,6 +4504,9 @@ namespace winrt::ClickBrightness::implementation
             g_FlyoutWindow.RefreshOnDisplayChange();
             g_TrayIcon.OnThemeChanged();
             g_TrayIcon.OnLanguageChanged();
+            SyncPowerStatePollTimer();
+            ScheduleManager::Refresh();
+            ScheduleManager::CheckPowerRules(true);
         });
     }
 
@@ -5603,7 +5627,9 @@ namespace winrt::ClickBrightness::implementation
         if (m_selectedConfigMonitorId.empty()) return;
         if (!g_Settings.FindMonitorConfig(m_selectedConfigMonitorId)) return;
         auto& cfg = g_Settings.GetOrCreateMonitorConfig(m_selectedConfigMonitorId);
+        int savedCachedBrightness = cfg.cachedBrightness;
         g_Settings.CopyCustomizationToMonitor(cfg);
+        cfg.cachedBrightness = savedCachedBrightness;
     }
 
     void SettingsWindow::OpenMonitorsSubpage(const std::wstring& subpageTag)
@@ -7293,8 +7319,6 @@ namespace winrt::ClickBrightness::implementation
         try
         {
             PopulateMonitorsInfo();
-            PopulateMonitorsSelectionList();
-            UpdateMonitorsSelectionUI();
             SetupBackdrop();
         }
         catch (...)
@@ -7651,9 +7675,10 @@ namespace winrt::ClickBrightness::implementation
             winrt::Microsoft::UI::Xaml::Controls::Canvas::SetLeft(dot, (std::clamp)(px - 5.0, 0.0, (std::max)(0.0, width - 10.0)));
             winrt::Microsoft::UI::Xaml::Controls::Canvas::SetTop(dot, (std::clamp)(py - 5.0, 0.0, (std::max)(0.0, height - 10.0)));
 
-            wchar_t tipBuf[128];
-            swprintf_s(tipBuf, L"%s (%02d:%02d) - %d%%", p.label.c_str(), p.minute / 60, p.minute % 60, p.brightness);
-            winrt::Microsoft::UI::Xaml::Controls::ToolTipService::SetToolTip(dot, winrt::box_value(tipBuf));
+            wchar_t timePctBuf[32];
+            swprintf_s(timePctBuf, L" (%02d:%02d) - %d%%", p.minute / 60, p.minute % 60, p.brightness);
+            std::wstring tipText = p.label + timePctBuf;
+            winrt::Microsoft::UI::Xaml::Controls::ToolTipService::SetToolTip(dot, winrt::box_value(tipText));
 
             int dragKind = p.kind;
             int dragSlot = p.slotIndex;

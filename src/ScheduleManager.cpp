@@ -790,7 +790,7 @@ static int GetDayNightStateForConfig(const MonitorControlConfig& cfg, bool forEn
 }
 
 static int ResolveTargetBrightness(const MonitorControlConfig& cfg, int restoreMode, int defaultB) {
-    if (restoreMode == 2) {
+    if (restoreMode == 2 && cfg.scheduleUseEnergyLevelsOnPowerRules) {
         int stateId = -1;
         int scheduledB = 0;
         if (GetDesiredEnergyStateAndBrightnessForConfig(cfg, stateId, scheduledB)) {

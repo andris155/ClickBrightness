@@ -604,6 +604,8 @@ static LRESULT CALLBACK MainWndProc(HWND hwnd, UINT uMsg, WPARAM wParam, LPARAM 
             case CliAction::Toggle:
             {
                 if (g_MonitorManager.IsRemoteSession()) return 0;
+                g_OverlayWindow.ApplyPendingBrightness();
+                g_FlyoutWindow.ApplyPendingBrightness();
                 for (const auto& tgt : getCliTargets())
                 {
                     const auto& effCfg = g_Settings.GetEffectiveMonitorConfig(tgt.empty() ? g_Settings.mainMonitorId : tgt);
@@ -1127,6 +1129,8 @@ static LRESULT CALLBACK MainWndProc(HWND hwnd, UINT uMsg, WPARAM wParam, LPARAM 
         }
         else if (action == 4 && effCfg.hotkeyPresetToggleEnabled)
         {
+            g_OverlayWindow.ApplyPendingBrightness();
+            g_FlyoutWindow.ApplyPendingBrightness();
             int curB = g_MonitorManager.GetTargetControlBrightness(targetMonId);
             int p1 = effCfg.hotkeyPresetToggle1Brightness;
             int p2 = effCfg.hotkeyPresetToggle2Brightness;
@@ -1178,10 +1182,10 @@ static LRESULT CALLBACK MainWndProc(HWND hwnd, UINT uMsg, WPARAM wParam, LPARAM 
 
     case WM_DEVICECHANGE:
     {
-        // DBT_DEVNODES_CHANGED (0x0007) is broadcast by Windows when GPU driver restarts/reloads
+        // DBT_DEVNODES_CHANGED (0x0007) fires for any device node change (USB, audio, Bluetooth, etc.),
+        // so re-check monitors without tearing down XAML backdrops (real GPU/DWM resets fire WM_DISPLAYCHANGE / WM_DWMCOMPOSITIONCHANGED).
         if (wParam == DBT_DEVNODES_CHANGED)
         {
-            s_pendingFullGpuReset = true;
             g_MonitorManager.OnDisplayChanged();
             StartGpuResetTimer(1500);
         }

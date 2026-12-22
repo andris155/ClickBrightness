@@ -278,7 +278,7 @@ namespace winrt::ClickBrightness::implementation
                 m_hasPendingBrightness = false;
                 if (m_targetMonitorId.empty() || _wcsicmp(m_targetMonitorId.c_str(), g_Settings.mainMonitorId.c_str()) == 0)
                 {
-                    g_Settings.cachedBrightness = finalVal;
+                    g_Settings.cachedBrightness = (std::clamp)(finalVal, 0, 100);
                 }
                 g_Settings.Save();
             }
@@ -801,6 +801,55 @@ namespace winrt::ClickBrightness::implementation
                         true
                     );
                 }
+                else
+                {
+                    sl.AddHandler(
+                        winrt::Microsoft::UI::Xaml::UIElement::PointerPressedEvent(),
+                        winrt::box_value(winrt::Microsoft::UI::Xaml::Input::PointerEventHandler([this, isDraggingSep, lastSepDragSent](auto&&, auto&&)
+                        {
+                            *isDraggingSep = true;
+                            m_isDraggingSlider = true;
+                            *lastSepDragSent = -1;
+                            if (m_debounceTimer) m_debounceTimer.Stop();
+                            m_hasPendingBrightness = false;
+                        })),
+                        true
+                    );
+                    auto finishSyncDrag = [this, isDraggingSep, lastSepDragSent](auto&&, auto&&)
+                    {
+                        if (!*isDraggingSep) return;
+                        *isDraggingSep = false;
+                        if (!m_isDraggingSlider) return;
+                        m_isDraggingSlider = false;
+                        int finalVal = m_syncBaseBrightness;
+                        bool alreadySent = (*lastSepDragSent == finalVal);
+                        *lastSepDragSent = -1;
+                        if (alreadySent)
+                        {
+                            if (m_debounceTimer) m_debounceTimer.Stop();
+                            m_hasPendingBrightness = false;
+                            if (m_targetMonitorId.empty() || _wcsicmp(m_targetMonitorId.c_str(), g_Settings.mainMonitorId.c_str()) == 0)
+                            {
+                                g_Settings.cachedBrightness = (std::clamp)(finalVal, 0, 100);
+                            }
+                            g_Settings.Save();
+                        }
+                        else
+                        {
+                            CommitHardwareBrightness(finalVal);
+                        }
+                    };
+                    sl.AddHandler(
+                        winrt::Microsoft::UI::Xaml::UIElement::PointerReleasedEvent(),
+                        winrt::box_value(winrt::Microsoft::UI::Xaml::Input::PointerEventHandler(finishSyncDrag)),
+                        true
+                    );
+                    sl.AddHandler(
+                        winrt::Microsoft::UI::Xaml::UIElement::PointerCaptureLostEvent(),
+                        winrt::box_value(winrt::Microsoft::UI::Xaml::Input::PointerEventHandler(finishSyncDrag)),
+                        true
+                    );
+                }
 
                 sl.ValueChanged([this, monIdCopy, isSeparate, isDraggingSep, lastSepDragSent, weakHdr, monName](auto&&, winrt::Microsoft::UI::Xaml::Controls::Primitives::RangeBaseValueChangedEventArgs const& e)
                 {
@@ -814,7 +863,21 @@ namespace winrt::ClickBrightness::implementation
                         int base = sCfg ? (v - sCfg->offset) : v;
                         int targetMinB = 0, targetMaxB = 100;
                         g_MonitorManager.GetTargetBounds(m_targetMonitorId, targetMinB, targetMaxB);
-                        OnScrollAdjust((std::clamp)(base, targetMinB, targetMaxB));
+                        int clampedBase = (std::clamp)(base, targetMinB, targetMaxB);
+                        if (*isDraggingSep)
+                        {
+                            SetBrightnessVisual(clampedBase);
+                            bool bypassWmi = g_Settings.disableWmiDelayLimits && g_MonitorManager.IsTargetWmiOnly(m_targetMonitorId);
+                            if (bypassWmi && *lastSepDragSent != m_syncBaseBrightness)
+                            {
+                                *lastSepDragSent = m_syncBaseBrightness;
+                                g_MonitorManager.SetMonitorBrightnessTarget(m_targetMonitorId, m_syncBaseBrightness, true);
+                            }
+                        }
+                        else
+                        {
+                            OnScrollAdjust(clampedBase);
+                        }
                         return;
                     }
                     if (auto hdrRef = weakHdr.get())
@@ -1160,7 +1223,8 @@ namespace winrt::ClickBrightness::implementation
                 entry.slider.Visibility(colVis);
                 SetPanelButtonsEnabled(entry.sepButtons, colEnabled);
                 if (entry.sepButtons) entry.sepButtons.Visibility(colVis);
-                if (static_cast<int>(std::round(entry.slider.Value())) != effB)
+                if (!(entry.isDragging && *entry.isDragging) &&
+                    static_cast<int>(std::round(entry.slider.Value())) != effB)
                 {
                     entry.slider.Value(effB);
                     if (!m_isVisible) m_needsRenderBeforeShow = true;
@@ -1228,7 +1292,7 @@ namespace winrt::ClickBrightness::implementation
         g_MonitorManager.SetMonitorBrightnessTarget(m_targetMonitorId, val);
         if (m_targetMonitorId.empty() || _wcsicmp(m_targetMonitorId.c_str(), g_Settings.mainMonitorId.c_str()) == 0)
         {
-            g_Settings.cachedBrightness = val;
+            g_Settings.cachedBrightness = (std::clamp)(val, 0, 100);
         }
         g_Settings.Save();
     }
@@ -1304,7 +1368,7 @@ namespace winrt::ClickBrightness::implementation
             g_MonitorManager.SetMonitorBrightnessTarget(m_targetMonitorId, m_pendingBrightness);
             if (m_targetMonitorId.empty() || _wcsicmp(m_targetMonitorId.c_str(), g_Settings.mainMonitorId.c_str()) == 0)
             {
-                g_Settings.cachedBrightness = m_pendingBrightness;
+                g_Settings.cachedBrightness = (std::clamp)(m_pendingBrightness, 0, 100);
             }
             g_Settings.Save();
         }

@@ -175,9 +175,10 @@ namespace winrt::ClickBrightness::implementation
     {
         bool isDark = ThemeHelper::IsOverlayInDarkMode(g_Settings.overlayTheme);
         int curTrans = g_Settings.transparencyEnabled ? 1 : 0;
-        COLORREF accCol = g_Settings.overlayUseWindowsAccent
+        const auto mainCfg = g_Settings.GetEffectiveMonitorConfig(g_Settings.mainMonitorId);
+        COLORREF accCol = mainCfg.overlayUseWindowsAccent
             ? ThemeHelper::GetAccentColors().GetForTheme(!isDark)
-            : ((g_Settings.overlayUseDualColors && isDark) ? g_Settings.overlayAccentColorDark : g_Settings.overlayAccentColor);
+            : ((mainCfg.overlayUseDualColors && isDark) ? mainCfg.overlayAccentColorDark : mainCfg.overlayAccentColor);
 
         if (m_lastTheme == (isDark ? 1 : 0) && m_lastTransparency == curTrans && m_lastAccentCol == accCol)
         {
@@ -691,6 +692,10 @@ namespace winrt::ClickBrightness::implementation
         {
             ApplyPendingBrightness();
         }
+        else if (m_debounceTimer)
+        {
+            m_debounceTimer.Stop();
+        }
 
         g_TrayIcon.UpdateBrightnessForTarget(targetMonitorId, target);
         g_FlyoutWindow.SetBrightnessForTarget(targetMonitorId, target, false);
@@ -751,7 +756,7 @@ namespace winrt::ClickBrightness::implementation
                 _wcsicmp(m_pendingTargetMonitorId.c_str(), L"__SYNC__") == 0 ||
                 _wcsicmp(m_pendingTargetMonitorId.c_str(), g_Settings.mainMonitorId.c_str()) == 0)
             {
-                g_Settings.cachedBrightness = m_pendingBrightness;
+                g_Settings.cachedBrightness = (std::clamp)(m_pendingBrightness, 0, 100);
             }
             g_Settings.Save();
         }
