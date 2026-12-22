@@ -293,6 +293,10 @@ static void OnWakeResyncTick()
     {
         StopTimer(s_wakeResyncTimer);
     }
+    if (g_OverlayWindow.HasPendingChange() || g_FlyoutWindow.IsInteracting())
+    {
+        return;
+    }
     if (g_MonitorManager.IsDisplayPoweredOn())
     {
         g_MonitorManager.Reinitialize();
@@ -317,6 +321,10 @@ static void OnPowerStatusResyncTick()
     else
     {
         StopTimer(s_powerStatusResyncTimer);
+    }
+    if (g_OverlayWindow.HasPendingChange() || g_FlyoutWindow.IsInteracting())
+    {
+        return;
     }
     if (g_MonitorManager.IsDisplayPoweredOn())
     {
@@ -1183,11 +1191,11 @@ static LRESULT CALLBACK MainWndProc(HWND hwnd, UINT uMsg, WPARAM wParam, LPARAM 
     case WM_DEVICECHANGE:
     {
         // DBT_DEVNODES_CHANGED (0x0007) fires for any device node change (USB, audio, Bluetooth, etc.),
-        // so re-check monitors without tearing down XAML backdrops (real GPU/DWM resets fire WM_DISPLAYCHANGE / WM_DWMCOMPOSITIONCHANGED).
+        // so only schedule a lightweight background monitor re-check instead of blocking the UI thread
+        // or tearing down tray/hotkey resources (real GPU/DWM resets fire WM_DISPLAYCHANGE / WM_DWMCOMPOSITIONCHANGED).
         if (wParam == DBT_DEVNODES_CHANGED)
         {
             g_MonitorManager.OnDisplayChanged();
-            StartGpuResetTimer(1500);
         }
         return 0;
     }

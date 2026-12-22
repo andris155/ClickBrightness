@@ -857,12 +857,14 @@ static void CheckPowerRulesForTarget(const std::wstring& targetId, const std::ws
     int batteryTargetB = ResolveTargetBrightness(cfg, cfg.scheduleBatteryRestoreMode, cfg.scheduleBatteryBrightness);
     if (cfg.scheduleUseEnergyLevelsOnPowerRules &&
         (cfg.scheduleBatteryRestoreMode == 2 || cfg.scheduleEnergySaverRestoreMode == 2)) {
-        int energyState = -1;
-        int dummyB = 0;
-        if (GetDesiredEnergyStateAndBrightnessForConfig(cfg, energyState, dummyB)) {
-            st.lastSolarState = energyState;
-        } else {
-            st.lastSolarState = GetDayNightStateForConfig(cfg, true);
+        if (energyJustActivated || batteryJustActivated || triggeredByToggleChange || st.lastSolarState == -1) {
+            int energyState = -1;
+            int dummyB = 0;
+            if (GetDesiredEnergyStateAndBrightnessForConfig(cfg, energyState, dummyB)) {
+                st.lastSolarState = energyState;
+            } else {
+                st.lastSolarState = GetDayNightStateForConfig(cfg, true);
+            }
         }
     } else {
         st.lastSolarState = -1;

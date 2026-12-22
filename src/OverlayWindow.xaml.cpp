@@ -523,6 +523,7 @@ namespace winrt::ClickBrightness::implementation
         }
         else if (m_animState == AnimState::Hiding)
         {
+            StopAnimation();
             if (posChanged)
             {
                 SetWindowPos(m_hwnd, hInsertAfter, targetX, m_currentY, width, height, swpFlags);

@@ -815,13 +815,20 @@ namespace winrt::ClickBrightness::implementation
                         })),
                         true
                     );
-                    auto finishSyncDrag = [this, isDraggingSep, lastSepDragSent](auto&&, auto&&)
+                    auto finishSyncDrag = [this, monIdCopy, weakSl, isDraggingSep, lastSepDragSent](auto&&, auto&&)
                     {
                         if (!*isDraggingSep) return;
                         *isDraggingSep = false;
                         if (!m_isDraggingSlider) return;
                         m_isDraggingSlider = false;
                         int finalVal = m_syncBaseBrightness;
+                        if (auto slRef = weakSl.get())
+                        {
+                            int effVal = g_MonitorManager.GetEffectiveSyncedBrightness(monIdCopy, finalVal);
+                            m_isUpdatingSlider = true;
+                            slRef.Value(effVal);
+                            m_isUpdatingSlider = false;
+                        }
                         bool alreadySent = (*lastSepDragSent == finalVal);
                         *lastSepDragSent = -1;
                         if (alreadySent)
