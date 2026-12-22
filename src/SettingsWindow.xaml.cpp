@@ -1045,7 +1045,6 @@ namespace winrt::ClickBrightness::implementation
 
                 // Monitors & Per-Monitor Controls
                 { g_Loc.Get(L"Opt_MainMonitor", L"Main Display").c_str(), catMon, L"main display primary monitor reference sync", L"Monitors", MainMonitorComboBox() },
-                { g_Loc.Get(L"Opt_SyncLaptopFnKeys", L"Sync External Monitors with Laptop Fn Keys").c_str(), catMon, L"laptop fn keys internal display sync external", L"Monitors", SyncLaptopFnKeysToggle() },
                 { g_Loc.Get(L"Opt_ShowSeparateInMultiFlyout", L"Show Separate Monitors in Multi-Monitor Flyout").c_str(), catMon, L"separate monitors multi monitor flyout show hide sliders", L"Monitors", ShowSeparateInMultiFlyoutToggle() },
                 { g_Loc.Get(L"Opt_DisableTurnedOffControl", L"Disable Control for Turned-Off Monitors").c_str(), catMon, L"disable turned off monitor powered off standby brightness control", L"Monitors", DisableTurnedOffControlToggle() },
                 { g_Loc.Get(L"Opt_SyncOverscrollMax", L"Overscroll at maximum limit").c_str(), catMon, L"overscroll 100 max limit sync offset range", L"Monitors_Brightness", SyncOverscrollMaxToggle() },
@@ -1700,17 +1699,6 @@ namespace winrt::ClickBrightness::implementation
             g_TrayIcon.UpdateBrightness(newMainB);
             g_TrayIcon.SyncExtraTrayIcons(true);
             g_FlyoutWindow.RefreshOnDisplayChange();
-        });
-
-        // Sync External Monitors with Laptop Fn Keys
-        SyncLaptopFnKeysToggle().Toggled([this](auto&&, auto&&)
-        {
-            if (m_isUpdatingUI) return;
-            bool on = SyncLaptopFnKeysToggle().IsOn();
-            g_Settings.syncExternalWithLaptopFnKeys = on;
-            SyncLaptopFnKeysStatusText().Text(on ? g_Loc.Get(L"Common_On", L"On") : g_Loc.Get(L"Common_Off", L"Off"));
-            g_MonitorManager.UpdateFnSyncListener();
-            ApplyAndSave();
         });
 
         // Show Separate Monitors in Multi-Monitor Flyout
@@ -5602,10 +5590,6 @@ namespace winrt::ClickBrightness::implementation
         bool prevUpdating = m_isUpdatingUI;
         m_isUpdatingUI = true;
 
-        bool isMainInternal = g_MonitorManager.IsMainDisplayInternal();
-        SyncLaptopFnKeysCard().Visibility(isMainInternal ? winrt::Microsoft::UI::Xaml::Visibility::Visible : winrt::Microsoft::UI::Xaml::Visibility::Collapsed);
-        SyncLaptopFnKeysToggle().IsOn(g_Settings.syncExternalWithLaptopFnKeys);
-        SyncLaptopFnKeysStatusText().Text(g_Settings.syncExternalWithLaptopFnKeys ? g_Loc.Get(L"Common_On", L"On") : g_Loc.Get(L"Common_Off", L"Off"));
         ShowSeparateInMultiFlyoutToggle().IsOn(g_Settings.showSeparateInMultiFlyout);
         ShowSeparateInMultiFlyoutStatusText().Text(g_Settings.showSeparateInMultiFlyout ? g_Loc.Get(L"Common_On", L"On") : g_Loc.Get(L"Common_Off", L"Off"));
         DisableTurnedOffControlToggle().IsOn(g_Settings.disableTurnedOffControl);
@@ -6209,8 +6193,6 @@ namespace winrt::ClickBrightness::implementation
         MainMonitorDescText().Text(g_Loc.Get(L"Desc_MainMonitor", L"Primary reference display used for brightness offsets and Sync mode"));
         MainMonitorConfirmText().Text(g_Loc.Get(L"Confirm_MainMonitor", L"Changing the main display will update Sync mode and tray icons. Do you want to continue?"));
         ConfirmMainMonitorButton().Content(box_value(g_Loc.Get(L"Btn_ConfirmMainMonitor", L"Yes, change main display")));
-        SyncLaptopFnKeysTitleText().Text(g_Loc.Get(L"Opt_SyncLaptopFnKeys", L"Sync External Monitors with Laptop Fn Keys"));
-        SyncLaptopFnKeysDescText().Text(g_Loc.Get(L"Desc_SyncLaptopFnKeys", L"Automatically sync external Sync-mode monitors when adjusting internal display brightness via laptop Fn keys"));
         ShowSeparateInMultiFlyoutTitleText().Text(g_Loc.Get(L"Opt_ShowSeparateInMultiFlyout", L"Show Separate Monitors in Multi-Monitor Flyout"));
         ShowSeparateInMultiFlyoutDescText().Text(g_Loc.Get(L"Desc_ShowSeparateInMultiFlyout", L"Include Separate-mode displays with their individual preset buttons in the main multi-monitor flyout"));
         DisableTurnedOffControlTitleText().Text(g_Loc.Get(L"Opt_DisableTurnedOffControl", L"Disable Control for Turned-Off Monitors"));

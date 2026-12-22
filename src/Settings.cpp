@@ -435,7 +435,6 @@ bool AppSettings::ImportFromFile(const std::wstring& path) {
 
     // Multi-Monitor Sync & Separate Configs
     mainMonitorId = iniFile.GetString(L"Monitors", L"MainId", L"");
-    syncExternalWithLaptopFnKeys = (iniFile.GetInt(L"Monitors", L"SyncLaptopFnKeys", 0) != 0);
     showSeparateInMultiFlyout = (iniFile.GetInt(L"Monitors", L"ShowSeparateInMultiFlyout", 1) != 0);
     disableTurnedOffControl = (iniFile.GetInt(L"Monitors", L"DisableTurnedOffControl", 0) != 0);
 
@@ -658,7 +657,6 @@ bool AppSettings::ExportToFile(const std::wstring& path) const {
 
     addSec(L"Monitors");
     addLine(L"MainId", mainMonitorId);
-    addLine(L"SyncLaptopFnKeys", syncExternalWithLaptopFnKeys ? L"1" : L"0");
     addLine(L"ShowSeparateInMultiFlyout", showSeparateInMultiFlyout ? L"1" : L"0");
     addLine(L"DisableTurnedOffControl", disableTurnedOffControl ? L"1" : L"0");
     addLine(L"ConfiguredIds", cfgIds);

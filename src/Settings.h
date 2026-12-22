@@ -237,7 +237,6 @@ struct AppSettings {
 
     // Multi-Monitor Sync & Separate Configuration
     std::wstring mainMonitorId;
-    bool syncExternalWithLaptopFnKeys = false; // Default: OFF
     bool showSeparateInMultiFlyout = true;     // Default: ON
     bool disableTurnedOffControl = false;      // Default: OFF
     std::map<std::wstring, MonitorControlConfig> monitorConfigs;

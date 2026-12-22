@@ -14,8 +14,6 @@
   "Desc_SubmenuFlyout": "Felugró csúszka görgetése és kiemelési színe",
   "Opt_MainMonitor": "Fő kijelző",
   "Desc_MainMonitor": "Elsődleges referenciakijelző a fényerő-eltolásokhoz és a Szinkron módhoz",
-  "Opt_SyncLaptopFnKeys": "Külső monitorok szinkronizálása laptop Fn gombokkal",
-  "Desc_SyncLaptopFnKeys": "Külső szinkron módú monitorok automatikus szinkronizálása a belső kijelző laptop Fn gombos állításakor",
   "Sec_MonitorConfig": "Kijelző beállítása",
   "Opt_ConfigMonitor": "Kiválasztott kijelző",
   "Desc_ConfigMonitor": "Válasszon egy észlelt kijelzőt a mód, név és vezérlők beállításához",

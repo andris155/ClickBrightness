@@ -2865,7 +2865,7 @@ void MonitorManager::HandleWmiBrightnessEvent(const std::wstring& instanceName, 
     if (matchedId.empty()) return;
 
     if (matchedIsMain || matchedControlMode == 0) {
-        if (!g_Settings.syncExternalWithLaptopFnKeys || !IsMainDisplayInternal()) return;
+        if (!IsMainDisplayInternal()) return;
         SetMonitorBrightnessTarget(L"__SYNC__", brightness, true);
         HWND hMain = FindWindowW(L"ClickBrightness_MessageWndClass", L"ClickBrightness_HiddenMsgWindow");
         if (!hMain) hMain = FindWindowW(L"ClickBrightness_MessageWndClass", NULL);
@@ -2884,7 +2884,7 @@ void MonitorManager::HandleWmiBrightnessEvent(const std::wstring& instanceName, 
 
 void MonitorManager::UpdateFnSyncListener() {
     std::lock_guard<std::mutex> lock(m_fnSyncMutex);
-    bool shouldRun = (GetSimMonitorCount() == 0) && g_Settings.syncExternalWithLaptopFnKeys && IsMainDisplayInternal();
+    bool shouldRun = (GetSimMonitorCount() == 0) && IsMainDisplayInternal();
     if (!shouldRun) {
         m_fnSyncRunning = false;
         if (m_fnSyncStopEvent) SetEvent(m_fnSyncStopEvent);

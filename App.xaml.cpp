@@ -322,7 +322,7 @@ static void OnPowerStatusResyncTick()
     {
         g_MonitorManager.Reinitialize();
         int b = g_MonitorManager.GetCachedBrightness();
-        if (g_Settings.syncExternalWithLaptopFnKeys && g_MonitorManager.IsMainDisplayInternal())
+        if (g_MonitorManager.IsMainDisplayInternal())
         {
             g_MonitorManager.SetMonitorBrightnessTarget(L"__SYNC__", b, true);
         }

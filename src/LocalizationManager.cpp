@@ -303,8 +303,6 @@ void LocalizationManager::LoadBuiltInDefaults() {
         { L"Desc_SubmenuFlyout", L"Flyout scrolling and slider accent color" },
         { L"Opt_MainMonitor", L"Main Display" },
         { L"Desc_MainMonitor", L"Primary reference display used for brightness offsets and Sync mode" },
-        { L"Opt_SyncLaptopFnKeys", L"Sync External Monitors with Laptop Fn Keys" },
-        { L"Desc_SyncLaptopFnKeys", L"Automatically sync external Sync-mode monitors when adjusting internal display brightness via laptop Fn keys" },
         { L"Sec_MonitorConfig", L"Display Configuration" },
         { L"Opt_ConfigMonitor", L"Selected Display" },
         { L"Desc_ConfigMonitor", L"Choose a detected display to configure its mode, name, and controls" },

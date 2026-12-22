@@ -14,8 +14,6 @@
   "Desc_SubmenuFlyout": "Flyout scrolling and slider accent color",
   "Opt_MainMonitor": "Main Display",
   "Desc_MainMonitor": "Primary reference display used for brightness offsets and Sync mode",
-  "Opt_SyncLaptopFnKeys": "Sync External Monitors with Laptop Fn Keys",
-  "Desc_SyncLaptopFnKeys": "Automatically sync external Sync-mode monitors when adjusting internal display brightness via laptop Fn keys",
   "Sec_MonitorConfig": "Display Configuration",
   "Opt_ConfigMonitor": "Selected Display",
   "Desc_ConfigMonitor": "Choose a detected display to configure its mode, name, and controls",
