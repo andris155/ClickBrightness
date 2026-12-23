@@ -37,10 +37,10 @@ namespace winrt::ClickBrightness::implementation
         void SetupBackdrop();
         void AdjustNavigationViewMargin(bool force = false);
         void UpdateTitleBarButtons(bool isDark);
-        void PopulateMonitorsInfo();
+        void PopulateMonitorsInfo(bool preserveUnsavedConfig = false);
         void UpdateLocalizedStrings();
         void PopulateLanguageList();
-        void PopulateMonitorsSelectionList();
+        void PopulateMonitorsSelectionList(bool preserveUnsavedConfig = false);
         void UpdateMonitorsSelectionUI();
         void LoadMonitorConfigToUI();
         void SaveCurrentMonitorConfigFromUI();

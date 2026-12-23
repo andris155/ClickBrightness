@@ -1419,7 +1419,14 @@ namespace winrt::ClickBrightness::implementation
                     m_isUpdatingSlider = false;
                     if (g_MonitorManager.IsMonitorPoweredOff(entry.monitorId))
                     {
-                        entry.header.Text(entry.displayName + L"\n" + std::to_wstring(clamped) + L"% (" + g_Loc.Get(L"Common_Off", L"Off") + L")");
+                        if (g_Settings.disableTurnedOffControl)
+                        {
+                            entry.header.Text(entry.displayName + L"\n(" + g_Loc.Get(L"Common_Off", L"Off") + L")");
+                        }
+                        else
+                        {
+                            entry.header.Text(entry.displayName + L"\n" + std::to_wstring(clamped) + L"% (" + g_Loc.Get(L"Common_Off", L"Off") + L")");
+                        }
                         entry.header.Opacity(0.55);
                     }
                     else

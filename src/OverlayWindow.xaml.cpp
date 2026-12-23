@@ -346,6 +346,7 @@ namespace winrt::ClickBrightness::implementation
             COLORREF accCol = entries[0].useWindowsAccent
                 ? ThemeHelper::GetAccentColors().GetForTheme(!isDark)
                 : entries[0].accentColor;
+            m_lastAccentCol = accCol;
             IndicatorBorder().Background(winrt::Microsoft::UI::Xaml::Media::SolidColorBrush(
                 winrt::Microsoft::UI::ColorHelper::FromArgb(255, GetRValue(accCol), GetGValue(accCol), GetBValue(accCol))));
             PercentText().Opacity(entries[0].isPoweredOff ? 0.55 : 1.0);
@@ -759,7 +760,7 @@ namespace winrt::ClickBrightness::implementation
             {
                 g_Settings.cachedBrightness = (std::clamp)(m_pendingBrightness, 0, 100);
             }
-            g_Settings.Save();
+            ScheduleSettingsSave();
         }
     }
 
@@ -948,6 +949,16 @@ namespace winrt::ClickBrightness::implementation
                 ApplyPendingBrightness();
             });
         }
+        if (!m_saveTimer)
+        {
+            m_saveTimer = dq.CreateTimer();
+            m_saveTimer.IsRepeating(false);
+            m_saveTimer.Interval(std::chrono::milliseconds(500));
+            m_saveTimer.Tick([this](auto&&, auto&&)
+            {
+                FlushPendingSave();
+            });
+        }
     }
 
     void OverlayWindow::ScheduleHideTimer(int timeoutMs)
@@ -983,6 +994,32 @@ namespace winrt::ClickBrightness::implementation
         }
     }
 
+    void OverlayWindow::ScheduleSettingsSave()
+    {
+        m_hasPendingSave = true;
+        EnsureTimersInitialized();
+        if (m_saveTimer)
+        {
+            m_saveTimer.Stop();
+            m_saveTimer.Interval(std::chrono::milliseconds(500));
+            m_saveTimer.Start();
+        }
+        else
+        {
+            FlushPendingSave();
+        }
+    }
+
+    void OverlayWindow::FlushPendingSave()
+    {
+        if (m_saveTimer) m_saveTimer.Stop();
+        if (m_hasPendingSave)
+        {
+            m_hasPendingSave = false;
+            g_Settings.Save();
+        }
+    }
+
     void OverlayWindow::FinishHide()
     {
         StopAnimation();
@@ -1015,9 +1052,11 @@ namespace winrt::ClickBrightness::implementation
     {
         StopAnimation();
         ApplyPendingBrightness();
+        FlushPendingSave();
         if (m_hideTimer) m_hideTimer.Stop();
         if (m_uncloakTimer) m_uncloakTimer.Stop();
         if (m_debounceTimer) m_debounceTimer.Stop();
+        if (m_saveTimer) m_saveTimer.Stop();
         HWND h = m_hwnd;
         m_hwnd = NULL;
         if (m_appWindow)

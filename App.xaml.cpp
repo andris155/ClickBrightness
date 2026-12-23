@@ -118,6 +118,7 @@ static void DestroySimToast()
 }
 
 static bool s_pendingFullGpuReset = false;
+static bool s_pendingPowerResume = false;
 static int s_wakeResyncCount = 0;
 static int s_powerStatusResyncCount = 0;
 
@@ -197,17 +198,18 @@ static void HandleSuspendStatusChange()
     auto status = PowerManager::SystemSuspendStatus();
     if (status == SystemSuspendStatus::Entering)
     {
+        s_pendingPowerResume = false;
         StopTimer(s_wakeResyncTimer);
         g_MonitorManager.OnPowerSuspend();
         SyncPowerStatePollTimer();
     }
     else if (status == SystemSuspendStatus::AutoResume || status == SystemSuspendStatus::ManualResume)
     {
+        s_pendingPowerResume = true;
         g_MonitorManager.OnPowerResume();
         SyncPowerStatePollTimer();
         int b = g_MonitorManager.GetCachedBrightness();
         g_TrayIcon.UpdateBrightness(b);
-        ScheduleManager::OnPowerResume();
         StartGpuResetTimer(500);
     }
 }
@@ -216,7 +218,9 @@ static void OnGpuResetCooldownTick()
 {
     if (!g_hMainWnd) return;
     bool fullGpuReset = s_pendingFullGpuReset;
+    bool pendingPowerResume = s_pendingPowerResume;
     s_pendingFullGpuReset = false;
+    s_pendingPowerResume = false;
 
     // 1. Re-initialize physical monitors on the new display/GPU state
     g_MonitorManager.Reinitialize();
@@ -239,8 +243,15 @@ static void OnGpuResetCooldownTick()
     g_TrayIcon.SyncExtraTrayIcons(true);
     g_FlyoutWindow.RefreshOnDisplayChange();
     g_OverlayWindow.RefreshOnDisplayChange();
-    ScheduleManager::CheckPowerRules(false, false);
-    ScheduleManager::Refresh();
+    if (pendingPowerResume)
+    {
+        ScheduleManager::OnPowerResume();
+    }
+    else
+    {
+        ScheduleManager::CheckPowerRules(false, false);
+        ScheduleManager::Refresh();
+    }
 
     // If driver is still settling or a newly plugged monitor isn't ready yet, start retry loop
     if (!g_MonitorManager.IsDriverAvailable() || g_MonitorManager.HasUnresponsiveMonitor())
@@ -326,18 +337,55 @@ static void OnPowerStatusResyncTick()
     {
         return;
     }
-    if (g_MonitorManager.IsDisplayPoweredOn())
+    if (!g_MonitorManager.IsDisplayPoweredOn())
+    {
+        return;
+    }
+
+    static std::atomic<bool> s_powerResyncInFlight{ false };
+    bool expected = false;
+    if (!s_powerResyncInFlight.compare_exchange_strong(expected, true))
+    {
+        return;
+    }
+
+    auto dq = winrt::Microsoft::UI::Dispatching::DispatcherQueue::GetForCurrentThread();
+    if (!dq)
+    {
+        s_powerResyncInFlight.store(false);
+        return;
+    }
+
+    std::thread([dq]()
     {
         g_MonitorManager.Reinitialize();
-        int b = g_MonitorManager.GetCachedBrightness();
-        if (g_MonitorManager.IsMainDisplayInternal())
+        s_powerResyncInFlight.store(false);
+
+        dq.TryEnqueue([]()
         {
-            g_MonitorManager.SetMonitorBrightnessTarget(L"__SYNC__", b, true);
-        }
-        g_TrayIcon.UpdateBrightness(b);
-        g_TrayIcon.SyncExtraTrayIcons(true);
-        g_FlyoutWindow.SetBrightness(b, false);
-    }
+            if (!g_hMainWnd || !g_MonitorManager.IsDisplayPoweredOn())
+            {
+                return;
+            }
+            if (g_OverlayWindow.HasPendingChange() || g_FlyoutWindow.IsInteracting())
+            {
+                return;
+            }
+            const auto mainCfg = g_Settings.GetEffectiveMonitorConfig(g_Settings.mainMonitorId);
+            if (mainCfg.scheduleBatteryEnabled || mainCfg.scheduleEnergySaverEnabled)
+            {
+                return;
+            }
+            int b = g_MonitorManager.GetCachedBrightness();
+            if (g_MonitorManager.IsMainDisplayInternal())
+            {
+                g_MonitorManager.SetMonitorBrightnessTarget(L"__SYNC__", b, true, false);
+            }
+            g_TrayIcon.UpdateBrightness(b);
+            g_TrayIcon.SyncExtraTrayIcons(true);
+            g_FlyoutWindow.SetBrightness(b, false);
+        });
+    }).detach();
 }
 
 static void StartGpuResetTimer(int ms)
@@ -1228,17 +1276,18 @@ static LRESULT CALLBACK MainWndProc(HWND hwnd, UINT uMsg, WPARAM wParam, LPARAM 
         {
             if (wParam == PBT_APMSUSPEND)
             {
+                s_pendingPowerResume = false;
                 StopTimer(s_wakeResyncTimer);
                 g_MonitorManager.OnPowerSuspend();
                 SyncPowerStatePollTimer();
             }
             else if (wParam == PBT_APMRESUMEAUTOMATIC || wParam == PBT_APMRESUMESUSPEND)
             {
+                s_pendingPowerResume = true;
                 g_MonitorManager.OnPowerResume();
                 SyncPowerStatePollTimer();
                 int b = g_MonitorManager.GetCachedBrightness();
                 g_TrayIcon.UpdateBrightness(b);
-                ScheduleManager::OnPowerResume();
                 StartGpuResetTimer(500);
             }
         }
@@ -1574,6 +1623,21 @@ namespace winrt::ClickBrightness::implementation
             // Check command line for initial actions
             LPWSTR cmdLine = GetCommandLineW();
             CliCommand cmd = ParseCommandLine(cmdLine ? cmdLine : L"");
+
+            // Ensure monitors are enumerated synchronously before running cold-start CLI commands
+            bool needsImmediateMonitors =
+                cmd.action == CliAction::ShowFlyout ||
+                cmd.action == CliAction::SetBrightness ||
+                cmd.action == CliAction::StepUp ||
+                cmd.action == CliAction::StepDown ||
+                cmd.action == CliAction::Preset1 ||
+                cmd.action == CliAction::Preset2 ||
+                cmd.action == CliAction::Toggle;
+            if (needsImmediateMonitors)
+            {
+                g_MonitorManager.Reinitialize();
+                g_MonitorManager.UpdateFnSyncListener();
+            }
 
             auto getColdCliTargets = [&]() -> std::vector<std::wstring>
             {

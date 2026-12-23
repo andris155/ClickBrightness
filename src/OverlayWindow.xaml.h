@@ -49,6 +49,8 @@ namespace winrt::ClickBrightness::implementation
         void ScheduleHideTimer(int timeoutMs);
         void ScheduleUncloakTimer();
         void ScheduleDebounceTimer(int delayMs);
+        void ScheduleSettingsSave();
+        void FlushPendingSave();
         UINT GetCurrentDpi(HMONITOR hMon);
         static LRESULT CALLBACK SubclassProc(HWND hWnd, UINT uMsg, WPARAM wParam, LPARAM lParam, UINT_PTR uIdSubclass, DWORD_PTR dwRefData);
 
@@ -61,6 +63,7 @@ namespace winrt::ClickBrightness::implementation
         int m_pendingBrightness{ 45 };
         std::wstring m_pendingTargetMonitorId;
         bool m_hasPendingChange{ false };
+        bool m_hasPendingSave{ false };
         bool m_isVisible{ false };
         int m_osdWidthDip{ 194 };
         int m_osdHeightDip{ 47 };
@@ -85,6 +88,7 @@ namespace winrt::ClickBrightness::implementation
         winrt::Microsoft::UI::Dispatching::DispatcherQueueTimer m_hideTimer{ nullptr };
         winrt::Microsoft::UI::Dispatching::DispatcherQueueTimer m_uncloakTimer{ nullptr };
         winrt::Microsoft::UI::Dispatching::DispatcherQueueTimer m_debounceTimer{ nullptr };
+        winrt::Microsoft::UI::Dispatching::DispatcherQueueTimer m_saveTimer{ nullptr };
     };
 }
 

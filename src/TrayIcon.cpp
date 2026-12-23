@@ -1102,12 +1102,15 @@ bool TrayIcon::UpdateBrightnessForTarget(const std::wstring& targetMonitorId, in
             }
             m_lastSentIcon = NULL;
             m_lastSentTip.clear();
+            m_hasLastSyncBase = false;
             m_cachedMainMonitorId = g_Settings.mainMonitorId;
         }
         brightness = (std::clamp)(g_MonitorManager.GetEffectiveSyncedBrightness(g_Settings.mainMonitorId, rawBrightness), 0, 100);
         bool driverUnavailable = !g_MonitorManager.IsDriverAvailable() || g_MonitorManager.IsRemoteSession();
         if (!driverUnavailable) {
             m_lastBrightness = brightness;
+            m_lastSyncBaseBrightness = rawBrightness;
+            m_hasLastSyncBase = true;
         }
         const auto& cfg = g_Settings.GetEffectiveMonitorConfig(g_Settings.mainMonitorId);
 
@@ -1184,7 +1187,15 @@ bool TrayIcon::UpdateBrightnessForTarget(const std::wstring& targetMonitorId, in
         }
     }
     // If slot hasn't been created yet (e.g., schedule ran before initial SyncExtraTrayIcons),
-    // sync extra tray icons now and retry.
+    // only sync extra tray icons when this monitor should actually have one.
+    const auto targetCfg = g_Settings.FindMonitorConfig(targetMonitorId);
+    bool shouldHaveSlot = targetCfg && targetCfg->enabled &&
+                          targetCfg->trayPercentageMode != 3 &&
+                          !g_MonitorManager.IsRemoteSession() &&
+                          !(g_Settings.disableTurnedOffControl && g_MonitorManager.IsMonitorPoweredOff(targetMonitorId));
+    if (!shouldHaveSlot) {
+        return false;
+    }
     SyncExtraTrayIcons();
     for (auto& slot : m_extraSlots) {
         if (_wcsicmp(slot.monitorId.c_str(), targetMonitorId.c_str()) == 0 && slot.created) {
@@ -1289,7 +1300,7 @@ void TrayIcon::SyncExtraTrayIcons(bool forceRefresh) {
         }
     }
 
-    int mainB = (m_lastBrightness >= 0) ? m_lastBrightness : g_Settings.cachedBrightness;
+    int mainB = m_hasLastSyncBase ? m_lastSyncBaseBrightness : ((m_lastBrightness >= 0) ? m_lastBrightness : g_Settings.cachedBrightness);
 
     // Add missing slots
     UINT nextId = 2;

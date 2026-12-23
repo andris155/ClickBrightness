@@ -1595,10 +1595,10 @@ int MonitorManager::GetCurrentBrightness() {
             ReadCandidate cand{ mon.id, mon.hPhysical, mon.isInternal, mon.isHdr, mon.hdrAdapterId, mon.hdrTargetId, mon.useLowLevelVcp10, mon.wmiInstanceName, mon.minBrightness, mon.maxBrightness };
             fallbackCandidates.push_back(cand);
             if (g_Settings.IsMonitorSelected(mon.id)) {
-                if (mon.isPrimary) {
-                    primarySelected.push_back(cand);
-                }
                 if (!(g_Settings.disableTurnedOffControl && mon.isPoweredOff)) {
+                    if (mon.isPrimary) {
+                        primarySelected.push_back(cand);
+                    }
                     otherSelected.push_back(cand);
                 }
             }
@@ -2059,8 +2059,8 @@ std::vector<BrightnessChangeEntry> MonitorManager::GetChangedMonitorsForTarget(c
     return result;
 }
 
-bool MonitorManager::SetMonitorBrightnessTarget(const std::wstring& targetMonitorId, int brightness, bool async) {
-    if (!ScheduleManager::IsApplyingGradualStep()) {
+bool MonitorManager::SetMonitorBrightnessTarget(const std::wstring& targetMonitorId, int brightness, bool async, bool cancelGradual) {
+    if (cancelGradual && !ScheduleManager::IsApplyingGradualStep()) {
         ScheduleManager::CancelGradualTransition(targetMonitorId);
     }
     int minB = 0, maxB = 100;
@@ -2175,6 +2175,7 @@ bool MonitorManager::SetMonitorBrightnessTarget(const std::wstring& targetMonito
 
     bool allSuccess = true;
     bool anySuccess = false;
+    bool anyConfirmedOff = false;
     std::lock_guard<std::mutex> ioLock(m_ioMutex);
     for (const auto& tgt : syncTargets) {
         if (isSim) {
@@ -2212,6 +2213,9 @@ bool MonitorManager::SetMonitorBrightnessTarget(const std::wstring& targetMonito
             }
             if (!handleValid || !SetMonitorBrightnessWithRetry(tgt.hPhysical, tgt.targetVal, tgt.useLowLevelVcp10)) {
                 allSuccess = false;
+                if (handleValid && IsExternalMonitorPoweredOffVcp(tgt.hPhysical)) {
+                    anyConfirmedOff = true;
+                }
             } else {
                 anySuccess = true;
             }
@@ -2221,7 +2225,7 @@ bool MonitorManager::SetMonitorBrightnessTarget(const std::wstring& targetMonito
     if (!syncTargets.empty()) {
         if (anySuccess) {
             m_consecutiveFailures = 0;
-        } else {
+        } else if (!anyConfirmedOff) {
             int fails = ++m_consecutiveFailures;
             // Match WorkerLoop: require 3 consecutive operations where all targets fail before declaring driver unavailable
             if (fails >= 3) {
@@ -2363,7 +2367,7 @@ void MonitorManager::WorkerLoop() {
                 }
                 std::lock_guard<std::mutex> lock(m_mutex);
                 for (auto& mon : m_monitors) {
-                    if (!mon.isInternal && mon.hPhysical == item.hPhysical) {
+                    if (!mon.isInternal && !mon.isHdr && mon.hasPhysicalHandle && mon.id == item.id && mon.hPhysical == item.hPhysical) {
                         mon.lastPowerCheckTick = checkNow;
                         if (mon.isPoweredOff != isOff) {
                             mon.isPoweredOff = isOff;
@@ -2448,6 +2452,7 @@ void MonitorManager::WorkerLoop() {
             }
 
             bool anySuccess = false;
+            bool anyConfirmedOff = false;
             bool coalescedAbort = false;
             bool abortedForReinit = false;
             for (const auto& tgt : targets) {
@@ -2609,6 +2614,9 @@ void MonitorManager::WorkerLoop() {
                         }
                     } else if (!tgt.isInternal && !tgt.isHdr && !isSim) {
                         bool vcpOff = IsExternalMonitorPoweredOffVcp(tgt.hPhysical);
+                        if (vcpOff) {
+                            anyConfirmedOff = true;
+                        }
                         std::lock_guard<std::mutex> lock(m_mutex);
                         for (auto& mon : m_monitors) {
                             if (!mon.isInternal && !mon.isHdr && mon.id == tgt.id) {
@@ -2637,7 +2645,7 @@ void MonitorManager::WorkerLoop() {
             if (!targets.empty() && !coalescedAbort) {
                 if (anySuccess) {
                     m_consecutiveFailures = 0;
-                } else {
+                } else if (!anyConfirmedOff) {
                     int fails = ++m_consecutiveFailures;
                     // Require 3 consecutive operations where all targets fail before declaring driver unavailable
                     if (fails >= 3) {
@@ -2773,6 +2781,25 @@ bool MonitorManager::IsMainDisplayInternal() const {
         }
     }
     return false;
+}
+
+int MonitorManager::OnMainMonitorChanged() {
+    std::lock_guard<std::mutex> lock(m_mutex);
+    std::lock_guard<std::recursive_mutex> cfgLock(AppSettings::GetMutex());
+    for (const auto& mon : m_monitors) {
+        if (_wcsicmp(mon.id.c_str(), g_Settings.mainMonitorId.c_str()) == 0) {
+            int pct = SafeCalcBrightnessPercent(mon.currentBrightness, mon.minBrightness, mon.maxBrightness);
+            m_cachedBrightness = (std::clamp)(pct, 0, 100);
+            m_syncBaseBrightness = m_cachedBrightness;
+            g_Settings.cachedBrightness = m_cachedBrightness;
+            m_lastObservedMainId = g_Settings.mainMonitorId;
+            m_lastObservedMainDisplayHdr = mon.displayIsHdr;
+            m_lastObservedMainIsHdr = mon.isHdr;
+            m_lastObservedMainBrightness = m_cachedBrightness;
+            return m_cachedBrightness;
+        }
+    }
+    return m_cachedBrightness;
 }
 
 bool MonitorManager::IsTargetWmiOnly(const std::wstring& targetMonitorId) const {

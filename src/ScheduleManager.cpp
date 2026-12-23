@@ -426,31 +426,33 @@ static bool GetDesiredEnergyStateAndBrightnessForConfig(const MonitorControlConf
 }
 
 static void ScheduleExactNextSecondIfImminent(const MonitorControlConfig& cfg, const SYSTEMTIME& st) {
-    if ((!s_hWnd.load(std::memory_order_acquire) && !s_exactTimer) || !cfg.scheduleEnabled) return;
+    bool watchEnergySchedule = cfg.scheduleUseEnergyLevelsOnPowerRules &&
+                               ((cfg.scheduleBatteryEnabled && cfg.scheduleBatteryRestoreMode == 2) ||
+                                (cfg.scheduleEnergySaverEnabled && cfg.scheduleEnergySaverRestoreMode == 2));
+    if ((!s_hWnd.load(std::memory_order_acquire) && !s_exactTimer) || (!cfg.scheduleEnabled && !watchEnergySchedule)) return;
     int nowM = st.wHour * 60 + st.wMinute;
     int nextM = (nowM + 1) % 1440;
     bool hit = false;
 
-    int dayM = 0, nightM = 0;
-    if (GetTransitionMinutesForConfig(cfg, st, dayM, nightM)) {
-        if (nextM == dayM || nextM == nightM) {
-            hit = true;
-        }
-    }
-    if (!hit && cfg.scheduleMoreEnabled) {
-        int extraCount = (std::clamp)(cfg.scheduleMoreCount, 1, 10);
-        for (int i = 0; i < extraCount; ++i) {
-            int m = (std::clamp)(cfg.scheduleExtraSlots[i].hour, 0, 23) * 60 +
-                    (std::clamp)(cfg.scheduleExtraSlots[i].minute, 0, 59);
-            if (nextM == m) {
+    if (cfg.scheduleEnabled) {
+        int dayM = 0, nightM = 0;
+        if (GetTransitionMinutesForConfig(cfg, st, dayM, nightM)) {
+            if (nextM == dayM || nextM == nightM) {
                 hit = true;
-                break;
+            }
+        }
+        if (!hit && cfg.scheduleMoreEnabled) {
+            int extraCount = (std::clamp)(cfg.scheduleMoreCount, 1, 10);
+            for (int i = 0; i < extraCount; ++i) {
+                int m = (std::clamp)(cfg.scheduleExtraSlots[i].hour, 0, 23) * 60 +
+                        (std::clamp)(cfg.scheduleExtraSlots[i].minute, 0, 59);
+                if (nextM == m) {
+                    hit = true;
+                    break;
+                }
             }
         }
     }
-    bool watchEnergySchedule = cfg.scheduleUseEnergyLevelsOnPowerRules &&
-                               ((cfg.scheduleBatteryEnabled && cfg.scheduleBatteryRestoreMode == 2) ||
-                                (cfg.scheduleEnergySaverEnabled && cfg.scheduleEnergySaverRestoreMode == 2));
     if (!hit && watchEnergySchedule) {
         int eDayM = 0, eNightM = 0;
         if (GetTransitionMinutesForConfig(cfg, st, eDayM, eNightM, true)) {
@@ -560,7 +562,7 @@ void Tick() {
         int rawTargetB = 0;
         if (!GetDesiredStateAndBrightnessForConfig(mainCfg, desired, rawTargetB)) {
             s_lastEvaluatedStates.erase(L"__SYNC__");
-            if (mainCfg.scheduleEnabled) ScheduleExactNextSecondIfImminent(mainCfg, st);
+            ScheduleExactNextSecondIfImminent(mainCfg, st);
         } else {
             ScheduleExactNextSecondIfImminent(mainCfg, st);
             auto it = s_lastEvaluatedStates.find(L"__SYNC__");
@@ -600,7 +602,7 @@ void Tick() {
         if (pit != s_powerStates.end() && (pit->second.activeByEnergySaver || pit->second.activeByBattery)) {
             bool govEnergy = pit->second.activeByEnergySaver;
             int govRestoreMode = govEnergy ? mainCfg.scheduleEnergySaverRestoreMode : mainCfg.scheduleBatteryRestoreMode;
-            if (govRestoreMode == 2 && mainCfg.scheduleEnabled && mainCfg.scheduleUseEnergyLevelsOnPowerRules) {
+            if (govRestoreMode == 2 && mainCfg.scheduleUseEnergyLevelsOnPowerRules) {
                 int energyState = -1;
                 int targetB = 0;
                 if (GetDesiredEnergyStateAndBrightnessForConfig(mainCfg, energyState, targetB)) {
@@ -646,7 +648,7 @@ void Tick() {
         int rawTargetB = 0;
         if (!GetDesiredStateAndBrightnessForConfig(*cfg, desired, rawTargetB)) {
             s_lastEvaluatedStates.erase(mon.id);
-            if (cfg->scheduleEnabled) ScheduleExactNextSecondIfImminent(*cfg, st);
+            ScheduleExactNextSecondIfImminent(*cfg, st);
         } else {
             ScheduleExactNextSecondIfImminent(*cfg, st);
             auto it = s_lastEvaluatedStates.find(mon.id);
@@ -686,7 +688,7 @@ void Tick() {
         if (pit != s_powerStates.end() && (pit->second.activeByEnergySaver || pit->second.activeByBattery)) {
             bool govEnergy = pit->second.activeByEnergySaver;
             int govRestoreMode = govEnergy ? cfg->scheduleEnergySaverRestoreMode : cfg->scheduleBatteryRestoreMode;
-            if (govRestoreMode == 2 && cfg->scheduleEnabled && cfg->scheduleUseEnergyLevelsOnPowerRules) {
+            if (govRestoreMode == 2 && cfg->scheduleUseEnergyLevelsOnPowerRules) {
                 int energyState = -1;
                 int targetB = 0;
                 if (GetDesiredEnergyStateAndBrightnessForConfig(*cfg, energyState, targetB)) {
@@ -928,7 +930,7 @@ static void CheckPowerRulesForTarget(const std::wstring& targetId, const std::ws
                 }
                 return;
             }
-        } else {
+        } else if (!(batteryReleased && st.activeByBattery)) {
             ApplyTargetBrightness(targetId, restoredB, showEnergyOsd, isMainTarget, &osdTargets);
         }
     }

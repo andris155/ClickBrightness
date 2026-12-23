@@ -71,6 +71,8 @@ private:
     std::map<std::wstring, HICON> m_customIconCache;
     std::vector<ExtraTraySlot> m_extraSlots;
     int m_lastBrightness;
+    int m_lastSyncBaseBrightness{ 0 };
+    bool m_hasLastSyncBase{ false };
     HICON m_lastSentIcon{ NULL };
     std::wstring m_lastSentTip;
     std::wstring m_cachedMainMonitorId;

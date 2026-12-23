@@ -1678,11 +1678,11 @@ namespace winrt::ClickBrightness::implementation
             MainMonitorConfirmFlyout().Hide();
             if (m_pendingMainMonitorId.empty()) return;
 
-            g_Settings.mainMonitorId = m_pendingMainMonitorId;
-            m_pendingMainMonitorId.clear();
-
             {
                 std::lock_guard<std::recursive_mutex> cfgLock(AppSettings::GetMutex());
+                g_Settings.mainMonitorId = m_pendingMainMonitorId;
+                m_pendingMainMonitorId.clear();
+
                 if (g_Settings.FindMonitorConfig(g_Settings.mainMonitorId))
                 {
                     auto& mainCfg = g_Settings.GetOrCreateMonitorConfig(g_Settings.mainMonitorId);
@@ -1695,11 +1695,12 @@ namespace winrt::ClickBrightness::implementation
                 }
             }
             g_MonitorManager.UpdateFnSyncListener();
+            int newMainB = g_MonitorManager.OnMainMonitorChanged();
             PopulateMonitorsSelectionList();
             LoadMonitorConfigToUI();
             ApplyAndSave();
+            ScheduleManager::Refresh();
             g_TrayIcon.InvalidateIconCache();
-            int newMainB = g_MonitorManager.GetMonitorBrightnessById(g_Settings.mainMonitorId);
             g_TrayIcon.UpdateBrightness(newMainB);
             g_TrayIcon.SyncExtraTrayIcons(true);
             g_FlyoutWindow.RefreshOnDisplayChange();
@@ -1751,9 +1752,12 @@ namespace winrt::ClickBrightness::implementation
         MonitorEnabledToggle().Toggled([this](auto&&, auto&&)
         {
             if (m_isUpdatingUI || m_selectedConfigMonitorId.empty()) return;
-            auto& cfg = g_Settings.GetOrCreateMonitorConfig(m_selectedConfigMonitorId);
-            cfg.enabled = MonitorEnabledToggle().IsOn();
-            MonitorEnabledStatusText().Text(cfg.enabled ? g_Loc.Get(L"Common_On", L"On") : g_Loc.Get(L"Common_Off", L"Off"));
+            bool enabled = MonitorEnabledToggle().IsOn();
+            {
+                std::lock_guard<std::recursive_mutex> cfgLock(AppSettings::GetMutex());
+                g_Settings.GetOrCreateMonitorConfig(m_selectedConfigMonitorId).enabled = enabled;
+            }
+            MonitorEnabledStatusText().Text(enabled ? g_Loc.Get(L"Common_On", L"On") : g_Loc.Get(L"Common_Off", L"Off"));
             ApplyAndSave();
             g_FlyoutWindow.RefreshOnDisplayChange();
         });
@@ -1762,8 +1766,11 @@ namespace winrt::ClickBrightness::implementation
         MonitorCustomNameTextBox().TextChanged([this](auto&&, auto&&)
         {
             if (m_isUpdatingUI || m_selectedConfigMonitorId.empty()) return;
-            auto& cfg = g_Settings.GetOrCreateMonitorConfig(m_selectedConfigMonitorId);
-            cfg.customName = AppSettings::SanitizeMonitorName(MonitorCustomNameTextBox().Text().c_str(), 20);
+            std::wstring sanitized = AppSettings::SanitizeMonitorName(MonitorCustomNameTextBox().Text().c_str(), 20);
+            {
+                std::lock_guard<std::recursive_mutex> cfgLock(AppSettings::GetMutex());
+                g_Settings.GetOrCreateMonitorConfig(m_selectedConfigMonitorId).customName = sanitized;
+            }
             ScheduleSave(false, true);
         });
 
@@ -1771,28 +1778,31 @@ namespace winrt::ClickBrightness::implementation
         MonitorControlModeComboBox().SelectionChanged([this](auto&&, auto&&)
         {
             if (m_isUpdatingUI || m_selectedConfigMonitorId.empty()) return;
-            auto& cfg = g_Settings.GetOrCreateMonitorConfig(m_selectedConfigMonitorId);
-            int prevMode = cfg.controlMode;
             int idx = MonitorControlModeComboBox().SelectedIndex();
-            cfg.controlMode = (idx == 1) ? 1 : 0;
-            if (prevMode != 1 && cfg.controlMode == 1)
             {
-                if (cfg.trayPercentageMode == 3)
+                std::lock_guard<std::recursive_mutex> cfgLock(AppSettings::GetMutex());
+                auto& cfg = g_Settings.GetOrCreateMonitorConfig(m_selectedConfigMonitorId);
+                int prevMode = cfg.controlMode;
+                cfg.controlMode = (idx == 1) ? 1 : 0;
+                if (prevMode != 1 && cfg.controlMode == 1)
                 {
-                    cfg.trayPercentageMode = 0; // Follow Windows
-                }
-                for (const auto& kv : g_Settings.monitorConfigs)
-                {
-                    if (_wcsicmp(kv.first.c_str(), m_selectedConfigMonitorId.c_str()) == 0) continue;
-                    AppSettings::ClearMatchingHotkey(cfg, kv.second.hotkeyUpKey, kv.second.hotkeyUpMods);
-                    AppSettings::ClearMatchingHotkey(cfg, kv.second.hotkeyDownKey, kv.second.hotkeyDownMods);
-                    AppSettings::ClearMatchingHotkey(cfg, kv.second.hotkeyPreset1Key, kv.second.hotkeyPreset1Mods);
-                    AppSettings::ClearMatchingHotkey(cfg, kv.second.hotkeyPreset2Key, kv.second.hotkeyPreset2Mods);
-                    AppSettings::ClearMatchingHotkey(cfg, kv.second.hotkeyPresetToggleKey, kv.second.hotkeyPresetToggleMods);
-                    bool otherIsMain = (_wcsicmp(kv.first.c_str(), g_Settings.mainMonitorId.c_str()) == 0);
-                    if (otherIsMain || (kv.second.enabled && kv.second.controlMode == 1))
+                    if (cfg.trayPercentageMode == 3)
                     {
-                        AppSettings::ClearMatchingTrayWheelKey(cfg, kv.second.trayMainWheelKey, kv.second.trayMainWheelMods);
+                        cfg.trayPercentageMode = 0; // Follow Windows
+                    }
+                    for (const auto& kv : g_Settings.monitorConfigs)
+                    {
+                        if (_wcsicmp(kv.first.c_str(), m_selectedConfigMonitorId.c_str()) == 0) continue;
+                        AppSettings::ClearMatchingHotkey(cfg, kv.second.hotkeyUpKey, kv.second.hotkeyUpMods);
+                        AppSettings::ClearMatchingHotkey(cfg, kv.second.hotkeyDownKey, kv.second.hotkeyDownMods);
+                        AppSettings::ClearMatchingHotkey(cfg, kv.second.hotkeyPreset1Key, kv.second.hotkeyPreset1Mods);
+                        AppSettings::ClearMatchingHotkey(cfg, kv.second.hotkeyPreset2Key, kv.second.hotkeyPreset2Mods);
+                        AppSettings::ClearMatchingHotkey(cfg, kv.second.hotkeyPresetToggleKey, kv.second.hotkeyPresetToggleMods);
+                        bool otherIsMain = (_wcsicmp(kv.first.c_str(), g_Settings.mainMonitorId.c_str()) == 0);
+                        if (otherIsMain || (kv.second.enabled && kv.second.controlMode == 1))
+                        {
+                            AppSettings::ClearMatchingTrayWheelKey(cfg, kv.second.trayMainWheelKey, kv.second.trayMainWheelMods);
+                        }
                     }
                 }
             }
@@ -1974,15 +1984,20 @@ namespace winrt::ClickBrightness::implementation
             int minVal = (std::clamp)(static_cast<int>(std::round(MonitorMinBrightnessSlider().Value())), 0, 100);
             int maxVal = (std::clamp)(static_cast<int>(std::round(MonitorMaxBrightnessSlider().Value())), 0, 100);
             if (maxVal < minVal) maxVal = minVal;
-            auto& cfg = g_Settings.GetOrCreateMonitorConfig(m_selectedConfigMonitorId);
-            cfg.minBrightnessPct = minVal;
-            cfg.maxBrightnessPct = maxVal;
+            int controlMode = 0;
+            {
+                std::lock_guard<std::recursive_mutex> cfgLock(AppSettings::GetMutex());
+                auto& cfg = g_Settings.GetOrCreateMonitorConfig(m_selectedConfigMonitorId);
+                cfg.minBrightnessPct = minVal;
+                cfg.maxBrightnessPct = maxVal;
+                controlMode = cfg.controlMode;
+            }
             ApplyMonitorLimitsButton().IsEnabled(false);
             syncScheduleBounds();
             ApplyAndSave();
 
             bool isMain = (_wcsicmp(m_selectedConfigMonitorId.c_str(), g_Settings.mainMonitorId.c_str()) == 0);
-            if (!isMain && cfg.controlMode == 0)
+            if (!isMain && controlMode == 0)
             {
                 int syncBase = g_MonitorManager.GetTargetControlBrightness(L"");
                 int newEff = g_MonitorManager.GetEffectiveSyncedBrightness(m_selectedConfigMonitorId, syncBase);
@@ -2021,7 +2036,10 @@ namespace winrt::ClickBrightness::implementation
         {
             if (m_isUpdatingUI || m_selectedConfigMonitorId.empty()) return;
             bool on = MonitorForceVcp10Toggle().IsOn();
-            g_Settings.GetOrCreateMonitorConfig(m_selectedConfigMonitorId).forceLowLevelVcp10 = on;
+            {
+                std::lock_guard<std::recursive_mutex> cfgLock(AppSettings::GetMutex());
+                g_Settings.GetOrCreateMonitorConfig(m_selectedConfigMonitorId).forceLowLevelVcp10 = on;
+            }
             MonitorForceVcp10StatusText().Text(on ? g_Loc.Get(L"Common_On", L"On") : g_Loc.Get(L"Common_Off", L"Off"));
             ApplyAndSave();
             g_MonitorManager.Reinitialize();
@@ -2033,7 +2051,10 @@ namespace winrt::ClickBrightness::implementation
         {
             if (m_isUpdatingUI || m_selectedConfigMonitorId.empty()) return;
             bool on = MonitorBlockDdcCiToggle().IsOn();
-            g_Settings.GetOrCreateMonitorConfig(m_selectedConfigMonitorId).blockDdcCi = on;
+            {
+                std::lock_guard<std::recursive_mutex> cfgLock(AppSettings::GetMutex());
+                g_Settings.GetOrCreateMonitorConfig(m_selectedConfigMonitorId).blockDdcCi = on;
+            }
             MonitorBlockDdcCiStatusText().Text(on ? g_Loc.Get(L"Common_On", L"On") : g_Loc.Get(L"Common_Off", L"Off"));
             ApplyAndSave();
             g_MonitorManager.Reinitialize();
@@ -2045,7 +2066,10 @@ namespace winrt::ClickBrightness::implementation
         {
             if (m_isUpdatingUI || m_selectedConfigMonitorId.empty()) return;
             bool on = MonitorPreferDdcOverHdrToggle().IsOn();
-            g_Settings.GetOrCreateMonitorConfig(m_selectedConfigMonitorId).preferDdcOverHdr = on;
+            {
+                std::lock_guard<std::recursive_mutex> cfgLock(AppSettings::GetMutex());
+                g_Settings.GetOrCreateMonitorConfig(m_selectedConfigMonitorId).preferDdcOverHdr = on;
+            }
             MonitorPreferDdcOverHdrStatusText().Text(on ? g_Loc.Get(L"Common_On", L"On") : g_Loc.Get(L"Common_Off", L"Off"));
             ApplyAndSave();
             g_MonitorManager.Reinitialize();
@@ -2098,12 +2122,17 @@ namespace winrt::ClickBrightness::implementation
         {
             if (m_selectedConfigMonitorId.empty()) return;
             int val = (std::clamp)(static_cast<int>(std::round(MonitorOffsetSlider().Value())), -100, 100);
-            auto& cfg = g_Settings.GetOrCreateMonitorConfig(m_selectedConfigMonitorId);
-            cfg.offset = val;
+            int controlMode = 0;
+            {
+                std::lock_guard<std::recursive_mutex> cfgLock(AppSettings::GetMutex());
+                auto& cfg = g_Settings.GetOrCreateMonitorConfig(m_selectedConfigMonitorId);
+                cfg.offset = val;
+                controlMode = cfg.controlMode;
+            }
             ApplyMonitorOffsetButton().IsEnabled(false);
             ApplyAndSave();
 
-            if (cfg.controlMode == 0)
+            if (controlMode == 0)
             {
                 syncSelectedMonitorIfNeeded();
             }
@@ -2114,11 +2143,16 @@ namespace winrt::ClickBrightness::implementation
         {
             if (m_isUpdatingUI || m_selectedConfigMonitorId.empty()) return;
             bool on = SyncOverscrollMaxToggle().IsOn();
-            auto& cfg = g_Settings.GetOrCreateMonitorConfig(m_selectedConfigMonitorId);
-            cfg.syncOverscrollMax = on;
+            int controlMode = 0;
+            {
+                std::lock_guard<std::recursive_mutex> cfgLock(AppSettings::GetMutex());
+                auto& cfg = g_Settings.GetOrCreateMonitorConfig(m_selectedConfigMonitorId);
+                cfg.syncOverscrollMax = on;
+                controlMode = cfg.controlMode;
+            }
             SyncOverscrollMaxStatusText().Text(on ? g_Loc.Get(L"Common_On", L"On") : g_Loc.Get(L"Common_Off", L"Off"));
             ApplyAndSave();
-            if (cfg.controlMode == 0)
+            if (controlMode == 0)
             {
                 syncSelectedMonitorIfNeeded();
             }
@@ -2129,11 +2163,16 @@ namespace winrt::ClickBrightness::implementation
         {
             if (m_isUpdatingUI || m_selectedConfigMonitorId.empty()) return;
             bool on = SyncOverscrollMinToggle().IsOn();
-            auto& cfg = g_Settings.GetOrCreateMonitorConfig(m_selectedConfigMonitorId);
-            cfg.syncOverscrollMin = on;
+            int controlMode = 0;
+            {
+                std::lock_guard<std::recursive_mutex> cfgLock(AppSettings::GetMutex());
+                auto& cfg = g_Settings.GetOrCreateMonitorConfig(m_selectedConfigMonitorId);
+                cfg.syncOverscrollMin = on;
+                controlMode = cfg.controlMode;
+            }
             SyncOverscrollMinStatusText().Text(on ? g_Loc.Get(L"Common_On", L"On") : g_Loc.Get(L"Common_Off", L"Off"));
             ApplyAndSave();
-            if (cfg.controlMode == 0)
+            if (controlMode == 0)
             {
                 syncSelectedMonitorIfNeeded();
             }
@@ -2416,6 +2455,7 @@ namespace winrt::ClickBrightness::implementation
                 m_curPreset2Key = 0x7F; m_curPreset2Mods = 0; // VK_F16
                 m_curPresetToggleKey = 0x80; m_curPresetToggleMods = 0; // VK_F17
                 const UINT defaultKeys[] = { m_curUpKey, m_curDownKey, m_curPreset1Key, m_curPreset2Key, m_curPresetToggleKey };
+                std::lock_guard<std::recursive_mutex> cfgLock(AppSettings::GetMutex());
                 for (auto& kv : g_Settings.monitorConfigs)
                 {
                     if (_wcsicmp(kv.first.c_str(), m_selectedConfigMonitorId.c_str()) == 0) continue;
@@ -3293,6 +3333,7 @@ namespace winrt::ClickBrightness::implementation
         {
             if (!m_isDraggingTimeline) return;
             m_isDraggingTimeline = false;
+            LoadSettingsToUI();
             UpdateScheduleTimeline();
         });
 
@@ -3630,6 +3671,7 @@ namespace winrt::ClickBrightness::implementation
         {
             if (!m_isDraggingTimeline || !m_draggingTimelineIsEnergy) return;
             m_isDraggingTimeline = false;
+            LoadSettingsToUI();
             RenderScheduleTimeline(true);
         });
 
@@ -4366,6 +4408,7 @@ namespace winrt::ClickBrightness::implementation
                 if (g_Settings.ImportFromFile(path))
                 {
                     strong->StopCapture(false);
+                    g_MonitorManager.Reinitialize();
                     g_TrayIcon.UpdateWheelHook();
                     g_MonitorManager.UpdateFnSyncListener();
                     g_Loc.SetLanguage(g_Settings.language);
@@ -5442,7 +5485,7 @@ namespace winrt::ClickBrightness::implementation
         }
     }
 
-    void SettingsWindow::PopulateMonitorsInfo()
+    void SettingsWindow::PopulateMonitorsInfo(bool preserveUnsavedConfig)
     {
         bool isRemote = g_MonitorManager.IsRemoteSession();
         bool isSafeMode = g_MonitorManager.IsDdcSafeModeActive();
@@ -5476,7 +5519,7 @@ namespace winrt::ClickBrightness::implementation
             HardwareStatusInfoBar().Message(g_Loc.Get(L"Status_Offline_Msg", L"No DDC/CI compatible monitor answered, or driver is still initializing."));
             MonitorsSummaryText().Text(g_Loc.Get(L"Status_Summary_Offline", L"DDC/CI communication unavailable. Using fallback state."));
         }
-        PopulateMonitorsSelectionList();
+        PopulateMonitorsSelectionList(preserveUnsavedConfig);
     }
 
     void SettingsWindow::PopulateLanguageList()
@@ -5510,7 +5553,7 @@ namespace winrt::ClickBrightness::implementation
         m_isUpdatingUI = false;
     }
 
-    void SettingsWindow::PopulateMonitorsSelectionList()
+    void SettingsWindow::PopulateMonitorsSelectionList(bool preserveUnsavedConfig)
     {
         bool prevUpdating = m_isUpdatingUI;
         m_isUpdatingUI = true;
@@ -5528,27 +5571,33 @@ namespace winrt::ClickBrightness::implementation
             return;
         }
 
-        if (g_Settings.mainMonitorId.empty())
+        bool hasUnresponsive = g_MonitorManager.HasUnresponsiveMonitor();
+        std::wstring mainMonitorId;
         {
-            g_Settings.mainMonitorId = monitors[0].id;
-        }
-        bool mainFound = false;
-        for (const auto& mon : monitors)
-        {
-            if (_wcsicmp(mon.id.c_str(), g_Settings.mainMonitorId.c_str()) == 0)
+            std::lock_guard<std::recursive_mutex> cfgLock(AppSettings::GetMutex());
+            if (g_Settings.mainMonitorId.empty())
             {
-                mainFound = true;
-                break;
+                g_Settings.mainMonitorId = monitors[0].id;
             }
-        }
-        if (!mainFound && !g_MonitorManager.HasUnresponsiveMonitor())
-        {
-            g_Settings.mainMonitorId = monitors[0].id;
+            bool mainFound = false;
+            for (const auto& mon : monitors)
+            {
+                if (_wcsicmp(mon.id.c_str(), g_Settings.mainMonitorId.c_str()) == 0)
+                {
+                    mainFound = true;
+                    break;
+                }
+            }
+            if (!mainFound && !hasUnresponsive)
+            {
+                g_Settings.mainMonitorId = monitors[0].id;
+            }
+            mainMonitorId = g_Settings.mainMonitorId;
         }
 
         if (m_selectedConfigMonitorId.empty())
         {
-            m_selectedConfigMonitorId = g_Settings.mainMonitorId;
+            m_selectedConfigMonitorId = mainMonitorId;
         }
 
         int displayIndex = 1;
@@ -5560,10 +5609,13 @@ namespace winrt::ClickBrightness::implementation
         {
             m_cachedMonitorIds.push_back(mon.id);
             std::wstring monName = !mon.friendlyName.empty() ? mon.friendlyName : mon.description;
-            auto& cfg = g_Settings.GetOrCreateMonitorConfig(mon.id, monName);
-            if (cfg.customName.empty())
             {
-                cfg.customName = AppSettings::SanitizeMonitorName(monName, 20);
+                std::lock_guard<std::recursive_mutex> cfgLock(AppSettings::GetMutex());
+                auto& cfg = g_Settings.GetOrCreateMonitorConfig(mon.id, monName);
+                if (cfg.customName.empty())
+                {
+                    cfg.customName = AppSettings::SanitizeMonitorName(monName, 20);
+                }
             }
 
             std::wstring dispNum = std::to_wstring(displayIndex);
@@ -5609,7 +5661,10 @@ namespace winrt::ClickBrightness::implementation
 
         m_isUpdatingUI = prevUpdating;
         UpdateMonitorsSelectionUI();
-        LoadMonitorConfigToUI();
+        if (!preserveUnsavedConfig || !configFound)
+        {
+            LoadMonitorConfigToUI();
+        }
     }
 
     void SettingsWindow::UpdateMonitorsSelectionUI()
@@ -5640,6 +5695,19 @@ namespace winrt::ClickBrightness::implementation
     {
         std::wstring prevSubpage = m_currentMonitorsSubpage;
         m_currentMonitorsSubpage = subpageTag;
+
+        if (m_currentMonitorsSubpage != L"Schedule_Location")
+        {
+            m_scheduleLocationReturnSubpage.clear();
+        }
+        if (m_currentMonitorsSubpage != L"Schedule_Levels")
+        {
+            m_scheduleLevelsReturnSubpage.clear();
+        }
+        if (m_currentMonitorsSubpage != L"Schedule_EnergyLevels")
+        {
+            m_scheduleEnergyLevelsReturnSubpage.clear();
+        }
 
         std::optional<MonitorControlConfig> cfg = g_Settings.FindMonitorConfig(m_selectedConfigMonitorId);
         bool isMain = (_wcsicmp(m_selectedConfigMonitorId.c_str(), g_Settings.mainMonitorId.c_str()) == 0);
@@ -5860,18 +5928,28 @@ namespace winrt::ClickBrightness::implementation
             return;
         }
 
-        bool isMain = (_wcsicmp(m_selectedConfigMonitorId.c_str(), g_Settings.mainMonitorId.c_str()) == 0);
-        if (isMain && !cfg->enabled)
+        bool isMain = false;
         {
-            g_Settings.GetOrCreateMonitorConfig(m_selectedConfigMonitorId).enabled = true;
-        }
-        if (isMain && cfg->controlMode != 0)
-        {
-            g_Settings.GetOrCreateMonitorConfig(m_selectedConfigMonitorId).controlMode = 0;
-        }
-        if (isMain && cfg->trayPercentageMode == 3)
-        {
-            g_Settings.GetOrCreateMonitorConfig(m_selectedConfigMonitorId).trayPercentageMode = 0;
+            std::lock_guard<std::recursive_mutex> cfgLock(AppSettings::GetMutex());
+            isMain = (_wcsicmp(m_selectedConfigMonitorId.c_str(), g_Settings.mainMonitorId.c_str()) == 0);
+            if (isMain)
+            {
+                if (!cfg->enabled)
+                {
+                    cfg->enabled = true;
+                    g_Settings.GetOrCreateMonitorConfig(m_selectedConfigMonitorId).enabled = true;
+                }
+                if (cfg->controlMode != 0)
+                {
+                    cfg->controlMode = 0;
+                    g_Settings.GetOrCreateMonitorConfig(m_selectedConfigMonitorId).controlMode = 0;
+                }
+                if (cfg->trayPercentageMode == 3)
+                {
+                    cfg->trayPercentageMode = 0;
+                    g_Settings.GetOrCreateMonitorConfig(m_selectedConfigMonitorId).trayPercentageMode = 0;
+                }
+            }
         }
 
         MonitorEnabledCard().Visibility(isMain ? winrt::Microsoft::UI::Xaml::Visibility::Collapsed : winrt::Microsoft::UI::Xaml::Visibility::Visible);
@@ -7326,7 +7404,7 @@ namespace winrt::ClickBrightness::implementation
     {
         try
         {
-            PopulateMonitorsInfo();
+            PopulateMonitorsInfo(true);
             SetupBackdrop();
         }
         catch (...)
@@ -7504,8 +7582,16 @@ namespace winrt::ClickBrightness::implementation
 
         if (mode == 1)
         {
-            int dayM = dayH * 60 + dayMin;
-            int nightM = nightH * 60 + nightMin;
+            auto dayTp = isEnergy ? ScheduleEnergyDayTimePicker() : ScheduleDayTimePicker();
+            auto nightTp = isEnergy ? ScheduleEnergyNightTimePicker() : ScheduleNightTimePicker();
+            int uiDayM = dayTp
+                ? static_cast<int>(std::chrono::duration_cast<std::chrono::minutes>(dayTp.Time()).count())
+                : (dayH * 60 + dayMin);
+            int uiNightM = nightTp
+                ? static_cast<int>(std::chrono::duration_cast<std::chrono::minutes>(nightTp.Time()).count())
+                : (nightH * 60 + nightMin);
+            int dayM = (std::clamp)(uiDayM, 0, 1439);
+            int nightM = (std::clamp)(uiNightM, 0, 1439);
             pts.push_back({ dayM, 0, dayB, g_Loc.Get(L"Opt_ScheduleDayStart", L"Daytime Start Time"), 1, -1 });
             pts.push_back({ nightM, 1, nightB, g_Loc.Get(L"Opt_ScheduleNightStart", L"Nighttime Start Time"), 0, -1 });
         }
@@ -7538,7 +7624,9 @@ namespace winrt::ClickBrightness::implementation
             for (int i = 0; i < count; ++i)
             {
                 const auto& slot = extraSlots[i];
-                int m = (std::clamp)(slot.hour, 0, 23) * 60 + (std::clamp)(slot.minute, 0, 59);
+                int m = (i < static_cast<int>(extraSlotsUI.size()) && extraSlotsUI[i].timePicker)
+                    ? (std::clamp)(static_cast<int>(std::chrono::duration_cast<std::chrono::minutes>(extraSlotsUI[i].timePicker.Time()).count()), 0, 1439)
+                    : ((std::clamp)(slot.hour, 0, 23) * 60 + (std::clamp)(slot.minute, 0, 59));
                 int b = (i < static_cast<int>(extraSlotsUI.size()))
                     ? (std::clamp)(static_cast<int>(std::round(extraSlotsUI[i].slider.Value())), minB, maxB)
                     : (std::clamp)(slot.brightness, minB, maxB);
@@ -7756,12 +7844,15 @@ namespace winrt::ClickBrightness::implementation
             dayNumberBox.Value(newB);
             if (mode == 1)
             {
-                dayHour = newH;
-                dayMinute = newM;
                 dayTimePicker.Time(std::chrono::hours(newH) + std::chrono::minutes(newM));
             }
             if (commit)
             {
+                if (mode == 1)
+                {
+                    dayHour = newH;
+                    dayMinute = newM;
+                }
                 dayBright = newB;
                 int otherUi = static_cast<int>(std::round(nightSlider.Value()));
                 applyBtn.IsEnabled(otherUi != nightBright);
@@ -7773,12 +7864,15 @@ namespace winrt::ClickBrightness::implementation
             nightNumberBox.Value(newB);
             if (mode == 1)
             {
-                nightHour = newH;
-                nightMinute = newM;
                 nightTimePicker.Time(std::chrono::hours(newH) + std::chrono::minutes(newM));
             }
             if (commit)
             {
+                if (mode == 1)
+                {
+                    nightHour = newH;
+                    nightMinute = newM;
+                }
                 nightBright = newB;
                 int otherUi = static_cast<int>(std::round(daySlider.Value()));
                 applyBtn.IsEnabled(otherUi != dayBright);
@@ -7790,13 +7884,13 @@ namespace winrt::ClickBrightness::implementation
                  m_draggingTimelineSlot < static_cast<int>(extraSlotsUI.size()))
         {
             int idx = m_draggingTimelineSlot;
-            extraSlots[idx].hour = newH;
-            extraSlots[idx].minute = newM;
             extraSlotsUI[idx].timePicker.Time(std::chrono::hours(newH) + std::chrono::minutes(newM));
             extraSlotsUI[idx].slider.Value(newB);
             extraSlotsUI[idx].numberBox.Value(newB);
             if (commit)
             {
+                extraSlots[idx].hour = newH;
+                extraSlots[idx].minute = newM;
                 extraSlots[idx].brightness = newB;
                 int count = (std::clamp)(isEnergy ? g_Settings.scheduleEnergyMoreCount : g_Settings.scheduleMoreCount, 0, 10);
                 bool dirty = false;

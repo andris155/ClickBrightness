@@ -72,10 +72,11 @@ public:
         return m_cachedBrightness;
     }
     bool SetBrightness(int brightness, bool async = true);
-    bool SetMonitorBrightnessTarget(const std::wstring& targetMonitorId, int brightness, bool async = true);
+    bool SetMonitorBrightnessTarget(const std::wstring& targetMonitorId, int brightness, bool async = true, bool cancelGradual = true);
     std::vector<BrightnessChangeEntry> GetChangedMonitorsForTarget(const std::wstring& targetMonitorId, int targetBrightness) const;
 
     bool IsMainDisplayInternal() const;
+    int OnMainMonitorChanged();
     bool IsTargetWmiOnly(const std::wstring& targetMonitorId) const;
     void UpdateFnSyncListener();
     void HandleWmiBrightnessEvent(const std::wstring& instanceName, int brightness);
