@@ -121,6 +121,7 @@ static void ApplyTargetBrightness(const std::wstring& targetId, int targetB, boo
     int currentB = g_MonitorManager.GetTargetControlBrightness(targetId);
     bool showOsd = showOsdFlag && (currentB != targetB);
 
+    g_OverlayWindow.CancelPendingChangeForTarget(targetId);
     g_MonitorManager.SetMonitorBrightnessTarget(targetId, targetB, true);
     if (isMainTarget) {
         g_TrayIcon.UpdateBrightness(targetB);

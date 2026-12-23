@@ -764,6 +764,24 @@ namespace winrt::ClickBrightness::implementation
         }
     }
 
+    void OverlayWindow::CancelPendingChangeForTarget(const std::wstring& targetMonitorId)
+    {
+        if (!m_hasPendingChange) return;
+        auto isSync = [](const std::wstring& id) {
+            return id.empty() || _wcsicmp(id.c_str(), L"__SYNC__") == 0 ||
+                   (!g_Settings.mainMonitorId.empty() && _wcsicmp(id.c_str(), g_Settings.mainMonitorId.c_str()) == 0);
+        };
+        if ((isSync(m_pendingTargetMonitorId) && isSync(targetMonitorId)) ||
+            _wcsicmp(m_pendingTargetMonitorId.c_str(), targetMonitorId.c_str()) == 0)
+        {
+            m_hasPendingChange = false;
+            if (m_debounceTimer)
+            {
+                m_debounceTimer.Stop();
+            }
+        }
+    }
+
     void OverlayWindow::StopAnimation()
     {
         if (m_renderingToken.value != 0)

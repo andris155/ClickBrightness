@@ -23,6 +23,7 @@ namespace winrt::ClickBrightness::implementation
         void TriggerBrightnessSetForTarget(const std::wstring& targetMonitorId, int target, bool showOsd = true);
         void ShowBatchOsd(const std::vector<std::pair<std::wstring, int>>& targets);
         void ApplyPendingBrightness();
+        void CancelPendingChangeForTarget(const std::wstring& targetMonitorId);
         bool HasPendingChange() const { return m_hasPendingChange; }
         void UpdateContent(int brightness);
         void UpdateMultiContent(const std::wstring& targetMonitorId, int brightness);

@@ -72,6 +72,8 @@ namespace winrt::ClickBrightness::implementation
         bool m_needsRenderBeforeShow{ false };
         ULONGLONG m_showTick{ 0 };
         ULONGLONG m_hideTick{ 0 };
+        int m_wheelRemainder{ 0 };
+        ULONGLONG m_wheelLastTick{ 0 };
 
         int m_lastTheme{ -1 };
         int m_lastTransparency{ -1 };

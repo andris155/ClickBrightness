@@ -376,14 +376,14 @@ static void OnPowerStatusResyncTick()
             {
                 return;
             }
-            int b = g_MonitorManager.GetCachedBrightness();
+            int syncB = g_MonitorManager.GetTargetControlBrightness(L"__SYNC__");
             if (g_MonitorManager.IsMainDisplayInternal())
             {
-                g_MonitorManager.SetMonitorBrightnessTarget(L"__SYNC__", b, true, false);
+                g_MonitorManager.SetMonitorBrightnessTarget(L"__SYNC__", syncB, true, false);
             }
-            g_TrayIcon.UpdateBrightness(b);
+            g_TrayIcon.UpdateBrightness(syncB);
             g_TrayIcon.SyncExtraTrayIcons(true);
-            g_FlyoutWindow.SetBrightness(b, false);
+            g_FlyoutWindow.SetBrightness(syncB, false);
         });
     }).detach();
 }

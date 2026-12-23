@@ -93,8 +93,20 @@ namespace winrt::ClickBrightness::implementation
             int delta = ptrPt.Properties().MouseWheelDelta();
             if (delta != 0)
             {
-                int step = (delta > 0) ? effCfg.flyoutScrollStep : -effCfg.flyoutScrollStep;
-                OnScrollAdjust(m_syncBaseBrightness + step);
+                ULONGLONG nowTick = GetTickCount64();
+                if ((nowTick - m_wheelLastTick) > 800)
+                {
+                    m_wheelRemainder = 0;
+                }
+                m_wheelLastTick = nowTick;
+
+                int total = m_wheelRemainder + delta;
+                int notches = total / WHEEL_DELTA;
+                m_wheelRemainder = total % WHEEL_DELTA;
+                if (notches != 0)
+                {
+                    OnScrollAdjust(m_syncBaseBrightness + notches * effCfg.flyoutScrollStep);
+                }
                 e.Handled(true);
             }
         };
@@ -949,6 +961,7 @@ namespace winrt::ClickBrightness::implementation
                     auto applySeparateValue = [this, monIdCopy, weakHdr, monName, weakSl](int val, bool isScroll, bool saveNow)
                     {
                         if (g_Settings.disableTurnedOffControl && g_MonitorManager.IsMonitorPoweredOff(monIdCopy)) return;
+                        g_OverlayWindow.CancelPendingChangeForTarget(monIdCopy);
                         auto slRef = weakSl.get();
                         if (!slRef) return;
                         int minB = 0, maxB = 100;
@@ -997,7 +1010,9 @@ namespace winrt::ClickBrightness::implementation
                         }
                     };
 
-                    auto onSepWheel = [this, monIdCopy, weakSl, applySeparateValue](auto&&, winrt::Microsoft::UI::Xaml::Input::PointerRoutedEventArgs const& e)
+                    auto sepWheelRemainder = std::make_shared<int>(0);
+                    auto sepWheelLastTick = std::make_shared<ULONGLONG>(0);
+                    auto onSepWheel = [this, monIdCopy, weakSl, applySeparateValue, sepWheelRemainder, sepWheelLastTick](auto&&, winrt::Microsoft::UI::Xaml::Input::PointerRoutedEventArgs const& e)
                     {
                         if (e.Handled()) return;
                         if (g_Settings.disableTurnedOffControl && g_MonitorManager.IsMonitorPoweredOff(monIdCopy))
@@ -1017,9 +1032,21 @@ namespace winrt::ClickBrightness::implementation
                         int delta = ptrPt.Properties().MouseWheelDelta();
                         if (delta != 0)
                         {
-                            int cur = static_cast<int>(std::round(slRef.Value()));
-                            int step = (delta > 0) ? sepCfg.flyoutScrollStep : -sepCfg.flyoutScrollStep;
-                            applySeparateValue(cur + step, true, false);
+                            ULONGLONG nowTick = GetTickCount64();
+                            if ((nowTick - *sepWheelLastTick) > 800)
+                            {
+                                *sepWheelRemainder = 0;
+                            }
+                            *sepWheelLastTick = nowTick;
+
+                            int total = *sepWheelRemainder + delta;
+                            int notches = total / WHEEL_DELTA;
+                            *sepWheelRemainder = total % WHEEL_DELTA;
+                            if (notches != 0)
+                            {
+                                int cur = static_cast<int>(std::round(slRef.Value()));
+                                applySeparateValue(cur + notches * sepCfg.flyoutScrollStep, true, false);
+                            }
                             e.Handled(true);
                         }
                     };
@@ -1294,6 +1321,7 @@ namespace winrt::ClickBrightness::implementation
 
     void FlyoutWindow::CommitHardwareBrightness(int val)
     {
+        g_OverlayWindow.CancelPendingChangeForTarget(m_targetMonitorId);
         if (m_debounceTimer) m_debounceTimer.Stop();
         m_hasPendingBrightness = false;
         g_MonitorManager.SetMonitorBrightnessTarget(m_targetMonitorId, val);
@@ -1320,6 +1348,7 @@ namespace winrt::ClickBrightness::implementation
 
     void FlyoutWindow::OnScrollAdjust(int val)
     {
+        g_OverlayWindow.CancelPendingChangeForTarget(m_targetMonitorId);
         SetBrightnessVisual(val);
         bool bypassWmi = g_Settings.disableWmiDelayLimits && g_MonitorManager.IsTargetWmiOnly(m_targetMonitorId);
         if (!g_Settings.flyoutScrollDelayEnabled || bypassWmi)
@@ -1334,6 +1363,7 @@ namespace winrt::ClickBrightness::implementation
 
     void FlyoutWindow::OnButtonClicked(int val)
     {
+        g_OverlayWindow.CancelPendingChangeForTarget(m_targetMonitorId);
         SetBrightnessVisual(val);
         bool bypassWmi = g_Settings.disableWmiDelayLimits && g_MonitorManager.IsTargetWmiOnly(m_targetMonitorId);
         if (!g_Settings.flyoutButtonDelayEnabled || bypassWmi)
@@ -1409,7 +1439,9 @@ namespace winrt::ClickBrightness::implementation
             {
                 if (entry.isSeparate && !targetMonitorId.empty() && _wcsicmp(targetMonitorId.c_str(), entry.monitorId.c_str()) == 0)
                 {
-                    int clamped = (std::clamp)(brightness, 0, 100);
+                    int minB = 0, maxB = 100;
+                    g_MonitorManager.GetTargetBounds(entry.monitorId, minB, maxB);
+                    int clamped = (std::clamp)(brightness, minB, maxB);
                     m_isUpdatingSlider = true;
                     if (static_cast<int>(std::round(entry.slider.Value())) != clamped)
                     {

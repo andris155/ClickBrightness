@@ -91,6 +91,15 @@ void OverlayWindow::ApplyPendingBrightness()
     }
 }
 
+void OverlayWindow::CancelPendingChangeForTarget(const std::wstring& targetMonitorId)
+{
+    if (s_overlayWindow)
+    {
+        auto p = winrt::get_self<winrt::ClickBrightness::implementation::OverlayWindow>(s_overlayWindow);
+        if (p) p->CancelPendingChangeForTarget(targetMonitorId);
+    }
+}
+
 bool OverlayWindow::HasPendingChange() const
 {
     if (s_overlayWindow)

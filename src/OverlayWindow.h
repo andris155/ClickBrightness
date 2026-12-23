@@ -18,6 +18,7 @@ public:
     void TriggerBrightnessSetForTarget(const std::wstring& targetMonitorId, int target, bool showOsd = true);
     void ShowBatchOsd(const std::vector<std::pair<std::wstring, int>>& targets);
     void ApplyPendingBrightness();
+    void CancelPendingChangeForTarget(const std::wstring& targetMonitorId);
     bool HasPendingChange() const;
     void OnThemeChanged();
     void Hide();
