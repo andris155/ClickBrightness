@@ -1609,7 +1609,7 @@ int MonitorManager::GetCurrentBrightness() {
             {
                 std::lock_guard<std::mutex> lock(m_mutex);
                 for (const auto& mon : m_monitors) {
-                    if (!mon.isInternal && !mon.isHdr && mon.id == cand.id && mon.hPhysical == cand.hPhysical && mon.hPhysical != NULL) {
+                    if (!mon.isInternal && !mon.isHdr && mon.id == cand.id && mon.hasPhysicalHandle && mon.hPhysical == cand.hPhysical) {
                         handleValid = true;
                         break;
                     }
@@ -1786,7 +1786,7 @@ int MonitorManager::GetMonitorBrightnessById(const std::wstring& monitorId) {
         {
             std::lock_guard<std::mutex> lock(m_mutex);
             for (const auto& mon : m_monitors) {
-                if (!mon.isInternal && !mon.isHdr && mon.id == matchedId && mon.hPhysical == hPhysical && mon.hPhysical != NULL) {
+                if (!mon.isInternal && !mon.isHdr && mon.id == matchedId && mon.hasPhysicalHandle && mon.hPhysical == hPhysical) {
                     handleValid = true;
                     break;
                 }
@@ -2195,7 +2195,7 @@ bool MonitorManager::SetMonitorBrightnessTarget(const std::wstring& targetMonito
             {
                 std::lock_guard<std::mutex> lock(m_mutex);
                 for (const auto& mon : m_monitors) {
-                    if (!mon.isInternal && !mon.isHdr && mon.id == tgt.id && mon.hPhysical == tgt.hPhysical && mon.hPhysical != NULL) {
+                    if (!mon.isInternal && !mon.isHdr && mon.id == tgt.id && mon.hasPhysicalHandle && mon.hPhysical == tgt.hPhysical) {
                         handleValid = true;
                         break;
                     }
@@ -2244,6 +2244,9 @@ void MonitorManager::WorkerLoop() {
                 if (m_pendingReinit) {
                     ULONGLONG now = GetTickCount64();
                     if (now >= m_pendingReinitDueTick) {
+                        break;
+                    }
+                    if (!m_pendingWrites.empty()) {
                         break;
                     }
                     m_workerCv.wait_for(lock, std::chrono::milliseconds(m_pendingReinitDueTick - now));
@@ -2442,9 +2445,10 @@ void MonitorManager::WorkerLoop() {
                 // Check if a newer target brightness arrived while writing or worker is stopping
                 {
                     std::lock_guard<std::mutex> lock(m_workerMutex);
-                    if (m_stopWorker || HasPendingWriteForTargetLocked(targetMonitorId) || m_pendingReinit) {
-                        // Coalesce: abort remaining old writes to immediately handle new target or reinit
-                        abortedForReinit = (!m_stopWorker && m_pendingReinit && !HasPendingWriteForTargetLocked(targetMonitorId));
+                    if (m_stopWorker || HasPendingWriteForTargetLocked(targetMonitorId) ||
+                        (m_pendingReinit && GetTickCount64() >= m_pendingReinitDueTick)) {
+                        // Coalesce: abort remaining old writes to immediately handle new target or due reinit
+                        abortedForReinit = (!m_stopWorker && m_pendingReinit && GetTickCount64() >= m_pendingReinitDueTick && !HasPendingWriteForTargetLocked(targetMonitorId));
                         coalescedAbort = true;
                         break;
                     }
@@ -2458,7 +2462,7 @@ void MonitorManager::WorkerLoop() {
                                   : (tgt.isInternal ? (mon.isInternal && mon.wmiInstanceName == tgt.wmiInstanceName)
                                                     : (!mon.isInternal && mon.id == tgt.id &&
                                                        (tgt.isHdr ? mon.isHdr
-                                                                  : (!mon.isHdr && mon.hPhysical == tgt.hPhysical && mon.hPhysical != NULL))))) {
+                                                                  : (!mon.isHdr && mon.hasPhysicalHandle && mon.hPhysical == tgt.hPhysical))))) {
                             return true;
                         }
                     }
@@ -2504,6 +2508,7 @@ void MonitorManager::WorkerLoop() {
                             if (IsMonitorHandleGoneError(err)) {
                                 std::lock_guard<std::mutex> lock(m_workerMutex);
                                 m_pendingReinit = true;
+                                m_pendingReinitDueTick = 0;
                             } else {
                                 // Immediate 1-time retry for transient I2C/checksum errors, then progressive backoff
                                 if (IsTransientDdcCiError(err)) {
@@ -2517,8 +2522,9 @@ void MonitorManager::WorkerLoop() {
                                         Sleep(delayMs);
                                         {
                                             std::lock_guard<std::mutex> lock(m_workerMutex);
-                                            if (m_stopWorker || HasPendingWriteForTargetLocked(targetMonitorId) || m_pendingReinit) {
-                                                abortedForReinit = (!m_stopWorker && m_pendingReinit && !HasPendingWriteForTargetLocked(targetMonitorId));
+                                            if (m_stopWorker || HasPendingWriteForTargetLocked(targetMonitorId) ||
+                                                (m_pendingReinit && GetTickCount64() >= m_pendingReinitDueTick)) {
+                                                abortedForReinit = (!m_stopWorker && m_pendingReinit && GetTickCount64() >= m_pendingReinitDueTick && !HasPendingWriteForTargetLocked(targetMonitorId));
                                                 aborted = true;
                                                 ioLock.lock();
                                                 break;
@@ -2534,6 +2540,7 @@ void MonitorManager::WorkerLoop() {
                                         if (IsMonitorHandleGoneError(GetLastError())) {
                                             std::lock_guard<std::mutex> lock(m_workerMutex);
                                             m_pendingReinit = true;
+                                            m_pendingReinitDueTick = 0;
                                             break;
                                         }
                                     }
