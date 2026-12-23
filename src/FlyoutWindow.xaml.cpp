@@ -255,6 +255,7 @@ namespace winrt::ClickBrightness::implementation
                     if (bypassWmi && m_lastDragSentBrightness != m_syncBaseBrightness)
                     {
                         m_lastDragSentBrightness = m_syncBaseBrightness;
+                        g_OverlayWindow.CancelPendingChangeForTarget(m_targetMonitorId);
                         g_MonitorManager.SetMonitorBrightnessTarget(m_targetMonitorId, m_syncBaseBrightness, true);
                     }
                 }
@@ -286,6 +287,7 @@ namespace winrt::ClickBrightness::implementation
             m_lastDragSentBrightness = -1;
             if (alreadySent)
             {
+                g_OverlayWindow.CancelPendingChangeForTarget(m_targetMonitorId);
                 if (m_debounceTimer) m_debounceTimer.Stop();
                 m_hasPendingBrightness = false;
                 if (m_targetMonitorId.empty() || _wcsicmp(m_targetMonitorId.c_str(), g_Settings.mainMonitorId.c_str()) == 0)
@@ -792,9 +794,13 @@ namespace winrt::ClickBrightness::implementation
                         int minB = 0, maxB = 100;
                         g_MonitorManager.GetTargetBounds(monIdCopy, minB, maxB);
                         int v = (std::clamp)(static_cast<int>(std::round(slRef.Value())), minB, maxB);
+                        m_isUpdatingSlider = true;
+                        slRef.Value(v);
+                        m_isUpdatingSlider = false;
                         bool alreadySent = (*lastSepDragSent == v);
                         *lastSepDragSent = -1;
                         m_pendingSeparateBrightness.erase(monIdCopy);
+                        g_OverlayWindow.CancelPendingChangeForTarget(monIdCopy);
                         if (!alreadySent)
                         {
                             g_MonitorManager.SetMonitorBrightnessTarget(monIdCopy, v, true);
@@ -845,6 +851,7 @@ namespace winrt::ClickBrightness::implementation
                         *lastSepDragSent = -1;
                         if (alreadySent)
                         {
+                            g_OverlayWindow.CancelPendingChangeForTarget(m_targetMonitorId);
                             if (m_debounceTimer) m_debounceTimer.Stop();
                             m_hasPendingBrightness = false;
                             if (m_targetMonitorId.empty() || _wcsicmp(m_targetMonitorId.c_str(), g_Settings.mainMonitorId.c_str()) == 0)
@@ -911,6 +918,7 @@ namespace winrt::ClickBrightness::implementation
                             if (bypassWmi && *lastSepDragSent != m_syncBaseBrightness)
                             {
                                 *lastSepDragSent = m_syncBaseBrightness;
+                                g_OverlayWindow.CancelPendingChangeForTarget(m_targetMonitorId);
                                 g_MonitorManager.SetMonitorBrightnessTarget(m_targetMonitorId, m_syncBaseBrightness, true);
                             }
                         }
@@ -939,6 +947,7 @@ namespace winrt::ClickBrightness::implementation
                     bool bypassWmi = g_Settings.disableWmiDelayLimits && g_MonitorManager.IsTargetWmiOnly(monIdCopy);
                     if (!*isDraggingSep || bypassWmi)
                     {
+                        g_OverlayWindow.CancelPendingChangeForTarget(monIdCopy);
                         if (g_Settings.flyoutScrollDelayEnabled && !bypassWmi)
                         {
                             int delayMs = (g_Settings.flyoutScrollDelayMs < 50) ? 500 : g_Settings.flyoutScrollDelayMs;
@@ -1460,6 +1469,10 @@ namespace winrt::ClickBrightness::implementation
             {
                 if (entry.isSeparate && !targetMonitorId.empty() && _wcsicmp(targetMonitorId.c_str(), entry.monitorId.c_str()) == 0)
                 {
+                    if (entry.isDragging && *entry.isDragging)
+                    {
+                        return;
+                    }
                     int minB = 0, maxB = 100;
                     g_MonitorManager.GetTargetBounds(entry.monitorId, minB, maxB);
                     int clamped = (std::clamp)(brightness, minB, maxB);
@@ -1941,6 +1954,7 @@ namespace winrt::ClickBrightness::implementation
                         int minB = 0, maxB = 100;
                         g_MonitorManager.GetTargetBounds(entry.monitorId, minB, maxB);
                         int v = (std::clamp)(static_cast<int>(std::round(entry.slider.Value())), minB, maxB);
+                        g_OverlayWindow.CancelPendingChangeForTarget(entry.monitorId);
                         g_MonitorManager.SetMonitorBrightnessTarget(entry.monitorId, v, true);
                         g_TrayIcon.UpdateBrightnessForTarget(entry.monitorId, v);
                         m_hasSeparatePendingSave = true;

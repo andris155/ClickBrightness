@@ -167,6 +167,16 @@ static void StartPowerStatusResyncTimer(int ms);
 static void StartPowerRuleDelayTimer();
 static void StartPresetToggleReleaseTimer();
 
+static int ResolvePresetToggleTarget(const std::wstring& targetMonId, const MonitorControlConfig& effCfg)
+{
+    int minB = 0, maxB = 100;
+    g_MonitorManager.GetTargetBounds(targetMonId, minB, maxB);
+    int curB = g_MonitorManager.GetTargetControlBrightness(targetMonId);
+    int p1 = (std::clamp)(effCfg.hotkeyPresetToggle1Brightness, minB, maxB);
+    int p2 = (std::clamp)(effCfg.hotkeyPresetToggle2Brightness, minB, maxB);
+    return (curB == p1) ? p2 : ((curB == p2) ? p1 : (abs(curB - p1) < abs(curB - p2) ? p2 : p1));
+}
+
 static void UnsubscribePowerManager()
 {
     if (s_powerManagerSubscribed)
@@ -271,9 +281,13 @@ static void OnGpuResetCooldownTick()
 
         if (!s_shuttingDown.load(std::memory_order_acquire))
         {
-            dq.TryEnqueue([fullGpuReset, pendingPowerResume]()
+            bool enqueued = dq.TryEnqueue([fullGpuReset, pendingPowerResume]()
             {
-                if (!g_hMainWnd || s_shuttingDown.load(std::memory_order_acquire)) return;
+                if (!g_hMainWnd || s_shuttingDown.load(std::memory_order_acquire))
+                {
+                    s_gpuResetInFlight.store(false, std::memory_order_release);
+                    return;
+                }
 
                 SyncPowerStatePollTimer();
                 g_HotkeyManager.RegisterAll(g_hMainWnd);
@@ -311,6 +325,9 @@ static void OnGpuResetCooldownTick()
                     StartMonitorRetryTimer();
                 }
 
+                // Clear in-flight on the UI thread before checking rerun so back-to-back display events are never lost
+                s_gpuResetInFlight.store(false, std::memory_order_release);
+
                 // If another display/GPU reset arrived while we were reinitializing, schedule a follow-up pass
                 if (s_pendingGpuResetRerun.exchange(false, std::memory_order_acq_rel))
                 {
@@ -321,9 +338,15 @@ static void OnGpuResetCooldownTick()
                     StartGpuResetTimer(150);
                 }
             });
+            if (!enqueued)
+            {
+                s_gpuResetInFlight.store(false, std::memory_order_release);
+            }
         }
-
-        s_gpuResetInFlight.store(false, std::memory_order_release);
+        else
+        {
+            s_gpuResetInFlight.store(false, std::memory_order_release);
+        }
     });
 }
 
@@ -741,10 +764,7 @@ static LRESULT CALLBACK MainWndProc(HWND hwnd, UINT uMsg, WPARAM wParam, LPARAM 
                 for (const auto& tgt : getCliTargets())
                 {
                     const auto& effCfg = g_Settings.GetEffectiveMonitorConfig(tgt.empty() ? g_Settings.mainMonitorId : tgt);
-                    int curB = g_MonitorManager.GetTargetControlBrightness(tgt);
-                    int p1 = effCfg.hotkeyPresetToggle1Brightness;
-                    int p2 = effCfg.hotkeyPresetToggle2Brightness;
-                    int target = (curB == p1) ? p2 : ((curB == p2) ? p1 : (abs(curB - p1) < abs(curB - p2) ? p2 : p1));
+                    int target = ResolvePresetToggleTarget(tgt, effCfg);
                     g_OverlayWindow.TriggerBrightnessSetForTarget(tgt, target, cmd.showOsd);
                 }
                 return 1;
@@ -806,6 +826,12 @@ static LRESULT CALLBACK MainWndProc(HWND hwnd, UINT uMsg, WPARAM wParam, LPARAM 
     case WM_APP_BRIGHTNESS_UPDATED:
     {
         SyncPowerStatePollTimer();
+        static bool s_initialHotkeysRegistered = false;
+        if (!s_initialHotkeysRegistered && g_MonitorManager.IsDriverAvailable() && !g_MonitorManager.IsRemoteSession())
+        {
+            s_initialHotkeysRegistered = true;
+            g_HotkeyManager.RegisterAll(hwnd);
+        }
         if (g_OverlayWindow.HasPendingChange() || g_FlyoutWindow.IsInteracting())
         {
             return 0;
@@ -1263,10 +1289,7 @@ static LRESULT CALLBACK MainWndProc(HWND hwnd, UINT uMsg, WPARAM wParam, LPARAM 
         {
             g_OverlayWindow.ApplyPendingBrightness();
             g_FlyoutWindow.ApplyPendingBrightness();
-            int curB = g_MonitorManager.GetTargetControlBrightness(targetMonId);
-            int p1 = effCfg.hotkeyPresetToggle1Brightness;
-            int p2 = effCfg.hotkeyPresetToggle2Brightness;
-            int target = (curB == p1) ? p2 : ((curB == p2) ? p1 : (abs(curB - p1) < abs(curB - p2) ? p2 : p1));
+            int target = ResolvePresetToggleTarget(targetMonId, effCfg);
             g_OverlayWindow.TriggerBrightnessSetForTarget(targetMonId, target, effCfg.hotkeyPresetToggleShowOsd);
         }
         return 0;
@@ -1809,10 +1832,7 @@ namespace winrt::ClickBrightness::implementation
                 for (const auto& tgt : getColdCliTargets())
                 {
                     const auto& effCfg = g_Settings.GetEffectiveMonitorConfig(tgt.empty() ? g_Settings.mainMonitorId : tgt);
-                    int curB = g_MonitorManager.GetTargetControlBrightness(tgt);
-                    int p1 = effCfg.hotkeyPresetToggle1Brightness;
-                    int p2 = effCfg.hotkeyPresetToggle2Brightness;
-                    int target = (curB == p1) ? p2 : ((curB == p2) ? p1 : (abs(curB - p1) < abs(curB - p2) ? p2 : p1));
+                    int target = ResolvePresetToggleTarget(tgt, effCfg);
                     g_OverlayWindow.TriggerBrightnessSetForTarget(tgt, target, cmd.showOsd);
                 }
                 break;

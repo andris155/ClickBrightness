@@ -8,6 +8,7 @@
 #include "TrayIcon.h"
 #include "FlyoutWindow.h"
 #include "Settings.h"
+#include "ScheduleManager.h"
 #include "LocalizationManager.h"
 #include "DpiHelper.h"
 #include "ThemeHelper.h"
@@ -567,6 +568,7 @@ namespace winrt::ClickBrightness::implementation
         m_displayedBrightness = target;
         m_pendingBrightness = target;
         m_hasPendingChange = true;
+        ScheduleManager::CancelGradualTransition(targetMonitorId);
 
         bool dndSuppressed = (g_Settings.osdSuppressOnDnd && ThemeHelper::IsDoNotDisturbActive());
         if (showOsd && !dndSuppressed)
@@ -615,6 +617,7 @@ namespace winrt::ClickBrightness::implementation
         m_displayedBrightness = target;
         m_pendingBrightness = target;
         m_hasPendingChange = true;
+        ScheduleManager::CancelGradualTransition(targetMonitorId);
 
         const auto& effCfg = targetMonitorId.empty()
             ? g_Settings.GetEffectiveMonitorConfig(g_Settings.mainMonitorId)
@@ -674,6 +677,10 @@ namespace winrt::ClickBrightness::implementation
         m_displayedBrightness = target;
         m_pendingBrightness = target;
         m_hasPendingChange = changed;
+        if (changed)
+        {
+            ScheduleManager::CancelGradualTransition(targetMonitorId);
+        }
 
         bool dndSuppressed = (g_Settings.osdSuppressOnDnd && ThemeHelper::IsDoNotDisturbActive());
         if (showOsd && !dndSuppressed)

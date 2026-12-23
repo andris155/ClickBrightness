@@ -1808,6 +1808,8 @@ namespace winrt::ClickBrightness::implementation
             }
             LoadMonitorConfigToUI();
             ApplyAndSave();
+            ScheduleManager::Refresh();
+            ScheduleManager::CheckPowerRules(true);
             g_TrayIcon.SyncExtraTrayIcons(true);
             g_FlyoutWindow.RefreshOnDisplayChange();
         });
@@ -2757,12 +2759,23 @@ namespace winrt::ClickBrightness::implementation
         {
             auto weak = get_weak();
             HWND hwnd = m_hwnd;
+            std::wstring initialMonitorId = m_selectedConfigMonitorId;
             auto chosenHstr = co_await TrayIcon::PickCustomIconFileAsync(hwnd, g_Settings.trayCustomIcon);
             auto strong = weak.get();
             if (!strong || strong->m_isClosing || strong->m_isAppExiting) co_return;
             std::wstring chosen = chosenHstr.c_str();
             if (!chosen.empty() && strong->m_hwnd == hwnd && IsWindow(hwnd))
             {
+                if (!initialMonitorId.empty() && _wcsicmp(initialMonitorId.c_str(), strong->m_selectedConfigMonitorId.c_str()) != 0)
+                {
+                    {
+                        std::lock_guard<std::recursive_mutex> cfgLock(AppSettings::GetMutex());
+                        g_Settings.GetOrCreateMonitorConfig(initialMonitorId).trayCustomIcon = chosen;
+                    }
+                    g_Settings.Save();
+                    g_TrayIcon.OnThemeChanged();
+                    co_return;
+                }
                 g_Settings.trayCustomIcon = chosen;
                 strong->m_isUpdatingUI = true;
                 SelectSunPresetInComboBox(strong->TrayCustomIconPresetComboBox(), g_Settings.trayCustomIcon);
@@ -2824,12 +2837,23 @@ namespace winrt::ClickBrightness::implementation
         {
             auto weak = get_weak();
             HWND hwnd = m_hwnd;
+            std::wstring initialMonitorId = m_selectedConfigMonitorId;
             auto chosenHstr = co_await TrayIcon::PickCustomIconFileAsync(hwnd, g_Settings.trayCustomIconDark);
             auto strong = weak.get();
             if (!strong || strong->m_isClosing || strong->m_isAppExiting) co_return;
             std::wstring chosen = chosenHstr.c_str();
             if (!chosen.empty() && strong->m_hwnd == hwnd && IsWindow(hwnd))
             {
+                if (!initialMonitorId.empty() && _wcsicmp(initialMonitorId.c_str(), strong->m_selectedConfigMonitorId.c_str()) != 0)
+                {
+                    {
+                        std::lock_guard<std::recursive_mutex> cfgLock(AppSettings::GetMutex());
+                        g_Settings.GetOrCreateMonitorConfig(initialMonitorId).trayCustomIconDark = chosen;
+                    }
+                    g_Settings.Save();
+                    g_TrayIcon.OnThemeChanged();
+                    co_return;
+                }
                 g_Settings.trayCustomIconDark = chosen;
                 strong->m_isUpdatingUI = true;
                 SelectSunPresetInComboBox(strong->TrayCustomIconDarkPresetComboBox(), g_Settings.trayCustomIconDark);
@@ -3630,6 +3654,7 @@ namespace winrt::ClickBrightness::implementation
             g_Settings.scheduleUseEnergyLevelsOnPowerRules = on;
             ApplyAndSave();
             ScheduleManager::Refresh();
+            ScheduleManager::CheckPowerRules(true);
         });
 
         ScheduleEnergyMoreCountComboBox().SelectionChanged([this](auto&&, auto&&)
@@ -4322,6 +4347,19 @@ namespace winrt::ClickBrightness::implementation
         {
             g_MonitorManager.ResetDdcSafeMode();
             g_MonitorManager.Reinitialize();
+            g_MonitorManager.UpdateFnSyncListener();
+            SyncPowerStatePollTimer();
+            HWND hMain = FindWindowW(L"ClickBrightness_MessageWndClass", NULL);
+            if (hMain && !g_MonitorManager.IsRemoteSession())
+            {
+                g_HotkeyManager.RegisterAll(hMain);
+            }
+            int b = g_MonitorManager.GetCachedBrightness();
+            g_TrayIcon.UpdateBrightness(b);
+            g_TrayIcon.SyncExtraTrayIcons(true);
+            g_FlyoutWindow.RefreshOnDisplayChange();
+            ScheduleManager::CheckPowerRules(false, false);
+            ScheduleManager::Refresh();
             PopulateMonitorsInfo();
         });
 
@@ -5593,7 +5631,32 @@ namespace winrt::ClickBrightness::implementation
             }
             if (!mainFound && !hasUnresponsive)
             {
-                g_Settings.mainMonitorId = monitors[0].id;
+                bool picked = false;
+                for (const auto& mon : monitors)
+                {
+                    if (mon.isPrimary && !mon.ddcBlocked)
+                    {
+                        g_Settings.mainMonitorId = mon.id;
+                        picked = true;
+                        break;
+                    }
+                }
+                if (!picked)
+                {
+                    for (const auto& mon : monitors)
+                    {
+                        if (!mon.ddcBlocked)
+                        {
+                            g_Settings.mainMonitorId = mon.id;
+                            picked = true;
+                            break;
+                        }
+                    }
+                }
+                if (!picked)
+                {
+                    g_Settings.mainMonitorId = monitors[0].id;
+                }
             }
             mainMonitorId = g_Settings.mainMonitorId;
         }

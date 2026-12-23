@@ -1124,7 +1124,13 @@ bool AppSettings::IsDdcModelBlocked(const std::wstring& modelId) const {
 }
 
 std::wstring AppSettings::SanitizeMonitorName(const std::wstring& name, size_t maxLen) {
-    std::wstring s = name;
+    std::wstring s;
+    s.reserve(name.size());
+    for (wchar_t ch : name) {
+        if (ch != L'\r' && ch != L'\n') {
+            s.push_back(ch);
+        }
+    }
     while (!s.empty() && iswspace(s.front())) s.erase(s.begin());
     while (!s.empty() && iswspace(s.back())) s.pop_back();
     if (maxLen > 0 && s.length() > maxLen) {

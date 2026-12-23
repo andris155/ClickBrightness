@@ -486,6 +486,9 @@ static void ScheduleExactNextSecondIfImminent(const MonitorControlConfig& cfg, c
 static int GetDayNightStateForConfig(const MonitorControlConfig& cfg, bool forEnergy = false);
 
 static void ProcessGradualTransitions() {
+    if (g_OverlayWindow.HasPendingChange() || g_FlyoutWindow.IsInteracting()) {
+        return;
+    }
     std::vector<std::pair<std::wstring, GradualTransition>> snapshot;
     {
         std::lock_guard<std::mutex> lock(s_gradualMutex);

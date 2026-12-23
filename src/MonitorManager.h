@@ -154,12 +154,20 @@ private:
     bool m_stopWorker;
 
     // Laptop Fn-key WMI event listener
+    struct RecentInternalWrite {
+        ULONGLONG tick = 0;
+        int value = -1;
+    };
+    void RecordAppInternalWrite(int brightness);
+    bool IsRecentAppInternalWriteEcho(int brightness) const;
+
     std::mutex m_fnSyncMutex;
     std::thread m_fnSyncThread;
     std::atomic<bool> m_fnSyncRunning{ false };
     HANDLE m_fnSyncStopEvent{ NULL };
-    std::atomic<ULONGLONG> m_lastAppInternalWriteTick{ 0 };
-    std::atomic<int> m_lastAppInternalWriteVal{ -1 };
+    mutable std::mutex m_recentInternalWritesMutex;
+    RecentInternalWrite m_recentInternalWrites[16] = {};
+    size_t m_recentInternalWriteIndex{ 0 };
 };
 
 extern MonitorManager g_MonitorManager;

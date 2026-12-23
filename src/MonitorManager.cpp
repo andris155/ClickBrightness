@@ -1304,6 +1304,7 @@ void MonitorManager::EnumMonitorsInternal() {
             newMonitors.push_back(info);
         }
     } else {
+        ScopedComInit com;
         DisplayConfigSummary dispCfg = QueryDisplayConfigInfo();
         EnumContext ctx;
         ctx.rawMonitors = &newRawMonitors;
@@ -2086,7 +2087,9 @@ bool MonitorManager::SetMonitorBrightnessTarget(const std::wstring& targetMonito
         }
         if (isSyncTarget) {
             m_syncBaseBrightness = brightness;
-            m_cachedBrightness = (std::clamp)(brightness, 0, 100);
+            m_cachedBrightness = !g_Settings.mainMonitorId.empty()
+                ? (std::clamp)(GetEffectiveSyncedBrightnessLocked(g_Settings.mainMonitorId, brightness), 0, 100)
+                : (std::clamp)(brightness, 0, 100);
             g_Settings.cachedBrightness = m_cachedBrightness;
             if (!g_Settings.mainMonitorId.empty()) {
                 auto it = g_Settings.monitorConfigs.find(g_Settings.mainMonitorId);
@@ -2195,8 +2198,7 @@ bool MonitorManager::SetMonitorBrightnessTarget(const std::wstring& targetMonito
                 anySuccess = true;
             }
         } else if (tgt.isInternal) {
-            m_lastAppInternalWriteTick = GetTickCount64();
-            m_lastAppInternalWriteVal = (int)tgt.targetVal;
+            RecordAppInternalWrite(static_cast<int>(tgt.targetVal));
             // Prefer targeted WMI write for live per-panel brightness, then sync the active power scheme.
             // Fall back to power scheme if WMI is unavailable or fails.
             if (ConnectWmiServices(pWmiSync) && SetInternalBrightnessWmi(pWmiSync.Get(), tgt.wmiInstanceName, tgt.targetVal)) {
@@ -2506,8 +2508,7 @@ void MonitorManager::WorkerLoop() {
                     } else if (tgt.isHdr) {
                         ok = SetHdrSdrWhiteLevelPercent(tgt.hdrAdapterId, tgt.hdrTargetId, tgt.targetVal);
                     } else if (tgt.isInternal) {
-                        m_lastAppInternalWriteTick = GetTickCount64();
-                        m_lastAppInternalWriteVal = (int)tgt.targetVal;
+                        RecordAppInternalWrite(static_cast<int>(tgt.targetVal));
                         // Prefer targeted WMI write for live per-panel brightness, then sync the active power scheme.
                         // Fall back to power scheme if WMI is unavailable or fails.
                         if (ConnectWmiServices(pWmiSvc) && SetInternalBrightnessWmi(pWmiSvc.Get(), tgt.wmiInstanceName, tgt.targetVal)) {
@@ -2894,10 +2895,27 @@ private:
     MonitorManager* m_mgr;
 };
 
+void MonitorManager::RecordAppInternalWrite(int brightness) {
+    std::lock_guard<std::mutex> lock(m_recentInternalWritesMutex);
+    m_recentInternalWrites[m_recentInternalWriteIndex] = { GetTickCount64(), brightness };
+    m_recentInternalWriteIndex = (m_recentInternalWriteIndex + 1) % std::size(m_recentInternalWrites);
+}
+
+bool MonitorManager::IsRecentAppInternalWriteEcho(int brightness) const {
+    const ULONGLONG now = GetTickCount64();
+    std::lock_guard<std::mutex> lock(m_recentInternalWritesMutex);
+    for (const auto& entry : m_recentInternalWrites) {
+        if (entry.value == brightness && entry.tick != 0 && (now - entry.tick) < 600) {
+            return true;
+        }
+    }
+    return false;
+}
+
 void MonitorManager::HandleWmiBrightnessEvent(const std::wstring& instanceName, int brightness) {
     brightness = (std::clamp)(brightness, 0, 100);
-    if (GetTickCount64() - m_lastAppInternalWriteTick.load() < 600 && brightness == m_lastAppInternalWriteVal.load()) {
-        return; // Ignore echo from our own WMI write
+    if (IsRecentAppInternalWriteEcho(brightness)) {
+        return; // Ignore echo from our own recent WMI writes
     }
 
     std::wstring matchedId;
