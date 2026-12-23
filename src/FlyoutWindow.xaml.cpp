@@ -658,7 +658,7 @@ namespace winrt::ClickBrightness::implementation
             for (const auto& mon : g_MonitorManager.GetMonitors())
             {
                 if (_wcsicmp(mon.id.c_str(), g_Settings.mainMonitorId.c_str()) == 0) continue;
-                const auto* cfg = g_Settings.FindMonitorConfig(mon.id);
+                const auto cfg = g_Settings.FindMonitorConfig(mon.id);
                 if (!cfg || !cfg->enabled) continue;
                 if (cfg->controlMode == 1 && !g_Settings.showSeparateInMultiFlyout) continue;
                 if (g_Settings.disableTurnedOffControl && mon.isPoweredOff) continue;
@@ -694,7 +694,7 @@ namespace winrt::ClickBrightness::implementation
             for (const auto& mon : g_MonitorManager.GetMonitors())
             {
                 if (_wcsicmp(mon.id.c_str(), g_Settings.mainMonitorId.c_str()) == 0) continue;
-                const auto* cfg = g_Settings.FindMonitorConfig(mon.id);
+                const auto cfg = g_Settings.FindMonitorConfig(mon.id);
                 if (!cfg || !cfg->enabled) continue;
                 bool isSeparate = (cfg->controlMode == 1);
                 if (isSeparate != wantSeparate) continue;
@@ -866,7 +866,7 @@ namespace winrt::ClickBrightness::implementation
                     int v = (std::clamp)(static_cast<int>(std::round(e.NewValue())), minB, maxB);
                     if (!isSeparate)
                     {
-                        const auto* sCfg = g_Settings.FindMonitorConfig(monIdCopy);
+                        const auto sCfg = g_Settings.FindMonitorConfig(monIdCopy);
                         int base = sCfg ? (v - sCfg->offset) : v;
                         int targetMinB = 0, targetMaxB = 100;
                         g_MonitorManager.GetTargetBounds(m_targetMonitorId, targetMinB, targetMaxB);
@@ -1109,7 +1109,7 @@ namespace winrt::ClickBrightness::implementation
 
         std::wstring targetId = m_targetMonitorId.empty() ? g_Settings.mainMonitorId : m_targetMonitorId;
         bool isTargetOff = g_MonitorManager.IsMonitorPoweredOff(targetId);
-        const auto* cfg = g_Settings.FindMonitorConfig(targetId);
+        const auto cfg = g_Settings.FindMonitorConfig(targetId);
         if (enabledCount > 1 && cfg && !cfg->customName.empty())
         {
             TitleText().FontSize(12);
@@ -1477,7 +1477,7 @@ namespace winrt::ClickBrightness::implementation
             if (g_Settings.IsMonitorSelected(m.id)) enabledCount++;
         }
         std::wstring targetIdForHeight = m_targetMonitorId.empty() ? g_Settings.mainMonitorId : m_targetMonitorId;
-        const auto* cfgForHeight = g_Settings.FindMonitorConfig(targetIdForHeight);
+        const auto cfgForHeight = g_Settings.FindMonitorConfig(targetIdForHeight);
         bool isTwoRowTitle = (enabledCount > 1 && cfgForHeight && !cfgForHeight->customName.empty());
 
         int width = DpiHelper::Scale(!m_syncEntries.empty() ? (137 + extraWidth) : 121, dpi);
@@ -1526,7 +1526,7 @@ namespace winrt::ClickBrightness::implementation
             if (g_Settings.IsMonitorSelected(m.id)) enabledCount++;
         }
         std::wstring targetIdForHeight = m_targetMonitorId.empty() ? g_Settings.mainMonitorId : m_targetMonitorId;
-        const auto* cfgForHeight = g_Settings.FindMonitorConfig(targetIdForHeight);
+        const auto cfgForHeight = g_Settings.FindMonitorConfig(targetIdForHeight);
         bool isTwoRowTitle = (enabledCount > 1 && cfgForHeight && !cfgForHeight->customName.empty());
 
         int width = DpiHelper::Scale(!m_syncEntries.empty() ? (137 + extraWidth) : 121, dpi);
@@ -1655,7 +1655,7 @@ namespace winrt::ClickBrightness::implementation
             if (g_Settings.IsMonitorSelected(m.id)) enabledCount++;
         }
         std::wstring targetIdForHeight = m_targetMonitorId.empty() ? g_Settings.mainMonitorId : m_targetMonitorId;
-        const auto* cfgForHeight = g_Settings.FindMonitorConfig(targetIdForHeight);
+        const auto cfgForHeight = g_Settings.FindMonitorConfig(targetIdForHeight);
         bool isTwoRowTitle = (enabledCount > 1 && cfgForHeight && !cfgForHeight->customName.empty());
 
         int width = DpiHelper::Scale(!m_syncEntries.empty() ? (137 + extraWidth) : 121, dpi);

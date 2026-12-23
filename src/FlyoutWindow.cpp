@@ -55,7 +55,7 @@ static std::wstring FindFirstSeparateMonitorId()
         {
             continue;
         }
-        const auto* cfg = g_Settings.FindMonitorConfig(mon.id);
+        const auto cfg = g_Settings.FindMonitorConfig(mon.id);
         if (cfg && cfg->enabled && cfg->controlMode == 1)
         {
             return mon.id;
@@ -187,7 +187,7 @@ static bool IsMonitorAvailableForFlyout(const std::wstring& monId)
     {
         if (_wcsicmp(mon.id.c_str(), monId.c_str()) == 0)
         {
-            const auto* cfg = g_Settings.FindMonitorConfig(mon.id);
+            const auto cfg = g_Settings.FindMonitorConfig(mon.id);
             return (!cfg || cfg->enabled);
         }
     }

@@ -523,7 +523,7 @@ static LRESULT CALLBACK MainWndProc(HWND hwnd, UINT uMsg, WPARAM wParam, LPARAM 
                     {
                         if (!g_Settings.mainMonitorId.empty() && _wcsicmp(mon.id.c_str(), g_Settings.mainMonitorId.c_str()) == 0)
                             continue;
-                        const auto* cfg = g_Settings.FindMonitorConfig(mon.id);
+                        const auto cfg = g_Settings.FindMonitorConfig(mon.id);
                         if (cfg && cfg->enabled && cfg->controlMode == 1)
                         {
                             targets.push_back(mon.id);
@@ -1585,7 +1585,7 @@ namespace winrt::ClickBrightness::implementation
                     {
                         if (!g_Settings.mainMonitorId.empty() && _wcsicmp(mon.id.c_str(), g_Settings.mainMonitorId.c_str()) == 0)
                             continue;
-                        const auto* cfg = g_Settings.FindMonitorConfig(mon.id);
+                        const auto cfg = g_Settings.FindMonitorConfig(mon.id);
                         if (cfg && cfg->enabled && cfg->controlMode == 1)
                         {
                             targets.push_back(mon.id);

@@ -1681,14 +1681,17 @@ namespace winrt::ClickBrightness::implementation
             g_Settings.mainMonitorId = m_pendingMainMonitorId;
             m_pendingMainMonitorId.clear();
 
-            if (g_Settings.FindMonitorConfig(g_Settings.mainMonitorId))
             {
-                auto& mainCfg = g_Settings.GetOrCreateMonitorConfig(g_Settings.mainMonitorId);
-                mainCfg.enabled = true;
-                mainCfg.controlMode = 0;
-                if (mainCfg.trayPercentageMode == 3)
+                std::lock_guard<std::recursive_mutex> cfgLock(AppSettings::GetMutex());
+                if (g_Settings.FindMonitorConfig(g_Settings.mainMonitorId))
                 {
-                    mainCfg.trayPercentageMode = 0; // Follow Windows
+                    auto& mainCfg = g_Settings.GetOrCreateMonitorConfig(g_Settings.mainMonitorId);
+                    mainCfg.enabled = true;
+                    mainCfg.controlMode = 0;
+                    if (mainCfg.trayPercentageMode == 3)
+                    {
+                        mainCfg.trayPercentageMode = 0; // Follow Windows
+                    }
                 }
             }
             g_MonitorManager.UpdateFnSyncListener();
@@ -1910,7 +1913,7 @@ namespace winrt::ClickBrightness::implementation
 
         auto updateMonitorLimitsApplyState = [this]() {
             if (m_selectedConfigMonitorId.empty()) return;
-            const auto* cfg = g_Settings.FindMonitorConfig(m_selectedConfigMonitorId);
+            const auto cfg = g_Settings.FindMonitorConfig(m_selectedConfigMonitorId);
             int savedMin = cfg ? cfg->minBrightnessPct : 0;
             int savedMax = cfg ? cfg->maxBrightnessPct : 100;
             int uiMin = (std::clamp)(static_cast<int>(std::round(MonitorMinBrightnessSlider().Value())), 0, 100);
@@ -2052,7 +2055,7 @@ namespace winrt::ClickBrightness::implementation
         // Per-Monitor Offset Slider, NumberBox & Apply
         auto updateMonitorOffsetApplyState = [this]() {
             if (m_selectedConfigMonitorId.empty()) return;
-            const auto* cfg = g_Settings.FindMonitorConfig(m_selectedConfigMonitorId);
+            const auto cfg = g_Settings.FindMonitorConfig(m_selectedConfigMonitorId);
             int savedOffset = cfg ? cfg->offset : 0;
             int uiOffset = (std::clamp)(static_cast<int>(std::round(MonitorOffsetSlider().Value())), -100, 100);
             ApplyMonitorOffsetButton().IsEnabled(uiOffset != savedOffset);
@@ -5625,6 +5628,7 @@ namespace winrt::ClickBrightness::implementation
     void SettingsWindow::SaveCurrentMonitorConfigFromUI()
     {
         if (m_selectedConfigMonitorId.empty()) return;
+        std::lock_guard<std::recursive_mutex> cfgLock(AppSettings::GetMutex());
         if (!g_Settings.FindMonitorConfig(m_selectedConfigMonitorId)) return;
         auto& cfg = g_Settings.GetOrCreateMonitorConfig(m_selectedConfigMonitorId);
         int savedCachedBrightness = cfg.cachedBrightness;
@@ -5637,7 +5641,7 @@ namespace winrt::ClickBrightness::implementation
         std::wstring prevSubpage = m_currentMonitorsSubpage;
         m_currentMonitorsSubpage = subpageTag;
 
-        const MonitorControlConfig* cfg = g_Settings.FindMonitorConfig(m_selectedConfigMonitorId);
+        std::optional<MonitorControlConfig> cfg = g_Settings.FindMonitorConfig(m_selectedConfigMonitorId);
         bool isMain = (_wcsicmp(m_selectedConfigMonitorId.c_str(), g_Settings.mainMonitorId.c_str()) == 0);
         bool isSyncNonMain = (!isMain && (!cfg || cfg->controlMode == 0));
 
@@ -5843,7 +5847,7 @@ namespace winrt::ClickBrightness::implementation
         bool prevUpdating = m_isUpdatingUI;
         m_isUpdatingUI = true;
 
-        const MonitorControlConfig* cfg = g_Settings.FindMonitorConfig(m_selectedConfigMonitorId);
+        std::optional<MonitorControlConfig> cfg = g_Settings.FindMonitorConfig(m_selectedConfigMonitorId);
         if (!cfg && !g_Settings.mainMonitorId.empty())
         {
             m_selectedConfigMonitorId = g_Settings.mainMonitorId;
@@ -6615,6 +6619,7 @@ namespace winrt::ClickBrightness::implementation
             UINT normVk = AppSettings::NormalizeScrollKeyVk(vkCode);
             if (normVk != 0)
             {
+                std::lock_guard<std::recursive_mutex> cfgLock(AppSettings::GetMutex());
                 for (auto& kv : g_Settings.monitorConfigs)
                 {
                     if (_wcsicmp(kv.first.c_str(), m_selectedConfigMonitorId.c_str()) == 0) continue;
@@ -6658,10 +6663,13 @@ namespace winrt::ClickBrightness::implementation
                 m_curPresetToggleKey = 0; m_curPresetToggleMods = 0;
                 g_Settings.hotkeyPresetToggleKey = 0; g_Settings.hotkeyPresetToggleMods = 0;
             }
-            for (auto& kv : g_Settings.monitorConfigs)
             {
-                if (_wcsicmp(kv.first.c_str(), m_selectedConfigMonitorId.c_str()) == 0) continue;
-                AppSettings::ClearMatchingHotkey(kv.second, vkCode, mods);
+                std::lock_guard<std::recursive_mutex> cfgLock(AppSettings::GetMutex());
+                for (auto& kv : g_Settings.monitorConfigs)
+                {
+                    if (_wcsicmp(kv.first.c_str(), m_selectedConfigMonitorId.c_str()) == 0) continue;
+                    AppSettings::ClearMatchingHotkey(kv.second, vkCode, mods);
+                }
             }
         }
 
@@ -7842,9 +7850,12 @@ namespace winrt::ClickBrightness::implementation
                 }
                 if (!initialMonitorId.empty() && _wcsicmp(initialMonitorId.c_str(), self->m_selectedConfigMonitorId.c_str()) != 0)
                 {
-                    auto& targetCfg = g_Settings.GetOrCreateMonitorConfig(initialMonitorId);
-                    targetCfg.scheduleLatitude = lat;
-                    targetCfg.scheduleLongitude = lon;
+                    {
+                        std::lock_guard<std::recursive_mutex> cfgLock(AppSettings::GetMutex());
+                        auto& targetCfg = g_Settings.GetOrCreateMonitorConfig(initialMonitorId);
+                        targetCfg.scheduleLatitude = lat;
+                        targetCfg.scheduleLongitude = lon;
+                    }
                     g_Settings.Save();
                     ScheduleManager::Refresh();
                     co_return;

@@ -588,7 +588,7 @@ void TrayIcon::OnLanguageChanged() {
 
 static std::wstring GetMainMonitorDisplayName() {
     if (!g_Settings.mainMonitorId.empty()) {
-        const auto* cfg = g_Settings.FindMonitorConfig(g_Settings.mainMonitorId);
+        const auto cfg = g_Settings.FindMonitorConfig(g_Settings.mainMonitorId);
         if (cfg && !cfg->customName.empty()) {
             return cfg->customName;
         }
@@ -1254,7 +1254,7 @@ void TrayIcon::SyncExtraTrayIcons(bool forceRefresh) {
     if (!g_MonitorManager.IsRemoteSession()) {
         for (const auto& mon : g_MonitorManager.GetMonitors()) {
             if (_wcsicmp(mon.id.c_str(), g_Settings.mainMonitorId.c_str()) == 0) continue;
-            const auto* cfg = g_Settings.FindMonitorConfig(mon.id);
+            const auto cfg = g_Settings.FindMonitorConfig(mon.id);
             if (!cfg || !cfg->enabled) continue;
             if (g_Settings.disableTurnedOffControl && mon.isPoweredOff) continue;
             if (cfg->trayPercentageMode != 3) {

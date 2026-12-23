@@ -140,7 +140,7 @@ inline bool ResolveCliMonitorTarget(MonitorManager& monMgr, const std::wstring& 
         {
             const auto& mon = monitors[idx - 1];
             std::lock_guard<std::recursive_mutex> cfgLock(AppSettings::GetMutex());
-            const auto* cfg = g_Settings.FindMonitorConfig(mon.id);
+            const auto cfg = g_Settings.FindMonitorConfig(mon.id);
             bool isMain = (!g_Settings.mainMonitorId.empty() && _wcsicmp(mon.id.c_str(), g_Settings.mainMonitorId.c_str()) == 0);
             if (isMain || !cfg || cfg->controlMode == 0)
             {
@@ -161,7 +161,7 @@ inline bool ResolveCliMonitorTarget(MonitorManager& monMgr, const std::wstring& 
     {
         if (_wcsicmp(mon.id.c_str(), selector.c_str()) == 0)
         {
-            const auto* cfg = g_Settings.FindMonitorConfig(mon.id);
+            const auto cfg = g_Settings.FindMonitorConfig(mon.id);
             bool isMain = (!g_Settings.mainMonitorId.empty() && _wcsicmp(mon.id.c_str(), g_Settings.mainMonitorId.c_str()) == 0);
             outTargetId = (isMain || !cfg || cfg->controlMode == 0) ? L"" : mon.id;
             return true;
@@ -173,7 +173,7 @@ inline bool ResolveCliMonitorTarget(MonitorManager& monMgr, const std::wstring& 
     std::transform(selLower.begin(), selLower.end(), selLower.begin(), ::towlower);
     for (const auto& mon : monitors)
     {
-        const auto* cfg = g_Settings.FindMonitorConfig(mon.id);
+        const auto cfg = g_Settings.FindMonitorConfig(mon.id);
         std::wstring custom = cfg ? cfg->customName : L"";
         std::wstring friendly = mon.friendlyName;
         std::wstring desc = mon.description;
@@ -207,7 +207,7 @@ inline std::wstring GetMonitorsText(MonitorManager& monMgr)
     std::lock_guard<std::recursive_mutex> cfgLock(AppSettings::GetMutex());
     for (const auto& mon : monitors)
     {
-        const auto* cfg = g_Settings.FindMonitorConfig(mon.id);
+        const auto cfg = g_Settings.FindMonitorConfig(mon.id);
         std::wstring dispName = (cfg && !cfg->customName.empty()) ? cfg->customName
             : (!mon.friendlyName.empty() ? mon.friendlyName : (!mon.description.empty() ? mon.description : mon.deviceName));
         bool isMain = (!g_Settings.mainMonitorId.empty() && _wcsicmp(mon.id.c_str(), g_Settings.mainMonitorId.c_str()) == 0);

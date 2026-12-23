@@ -61,7 +61,7 @@ bool HotkeyManager::RegisterAll(HWND hwnd) {
     // Enabled Separate non-main monitors
     for (const auto& mon : g_MonitorManager.GetMonitors()) {
         if (_wcsicmp(mon.id.c_str(), g_Settings.mainMonitorId.c_str()) == 0) continue;
-        const auto* cfg = g_Settings.FindMonitorConfig(mon.id);
+        const auto cfg = g_Settings.FindMonitorConfig(mon.id);
         if (cfg && cfg->enabled && cfg->controlMode == 1) {
             registerGroup(mon.id, *cfg);
         }

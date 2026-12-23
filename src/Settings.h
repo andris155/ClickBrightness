@@ -6,6 +6,7 @@
 #include <vector>
 #include <map>
 #include <mutex>
+#include <optional>
 
 struct ScheduleSlot {
     int hour = 12;
@@ -354,7 +355,7 @@ struct AppSettings {
     static bool IsSameScrollKey(UINT vk1, UINT mods1, UINT vk2, UINT mods2);
     static void ClearMatchingTrayWheelKey(MonitorControlConfig& cfg, UINT vk, UINT mods);
     MonitorControlConfig& GetOrCreateMonitorConfig(const std::wstring& monitorId, const std::wstring& defaultName = L"");
-    const MonitorControlConfig* FindMonitorConfig(const std::wstring& monitorId) const;
+    std::optional<MonitorControlConfig> FindMonitorConfig(const std::wstring& monitorId) const;
     void SetMonitorCachedBrightness(const std::wstring& monitorId, int brightness);
     MonitorControlConfig GetEffectiveMonitorConfig(const std::wstring& monitorId) const;
     void CopyCustomizationToMonitor(MonitorControlConfig& dst) const;

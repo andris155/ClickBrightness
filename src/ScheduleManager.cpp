@@ -637,7 +637,7 @@ void Tick() {
         if (!g_Settings.mainMonitorId.empty() && _wcsicmp(mon.id.c_str(), g_Settings.mainMonitorId.c_str()) == 0) {
             continue;
         }
-        const auto* cfg = g_Settings.FindMonitorConfig(mon.id);
+        const auto cfg = g_Settings.FindMonitorConfig(mon.id);
         if (!cfg || !cfg->enabled || cfg->controlMode != 1) {
             s_lastEvaluatedStates.erase(mon.id);
             continue;
@@ -968,7 +968,7 @@ void CheckPowerRules(bool triggeredByToggleChange, bool allowOsd) {
         if (!g_Settings.mainMonitorId.empty() && _wcsicmp(mon.id.c_str(), g_Settings.mainMonitorId.c_str()) == 0) {
             continue;
         }
-        const auto* cfg = g_Settings.FindMonitorConfig(mon.id);
+        const auto cfg = g_Settings.FindMonitorConfig(mon.id);
         if (!cfg || !cfg->enabled || cfg->controlMode != 1) {
             s_powerStates.erase(mon.id);
             continue;

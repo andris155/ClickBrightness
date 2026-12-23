@@ -1156,10 +1156,13 @@ MonitorControlConfig& AppSettings::GetOrCreateMonitorConfig(const std::wstring& 
     return monitorConfigs[monitorId];
 }
 
-const MonitorControlConfig* AppSettings::FindMonitorConfig(const std::wstring& monitorId) const {
+std::optional<MonitorControlConfig> AppSettings::FindMonitorConfig(const std::wstring& monitorId) const {
     std::lock_guard<std::recursive_mutex> lock(GetMutex());
     auto it = monitorConfigs.find(monitorId);
-    return (it != monitorConfigs.end()) ? &it->second : nullptr;
+    if (it != monitorConfigs.end()) {
+        return it->second;
+    }
+    return std::nullopt;
 }
 
 void AppSettings::SetMonitorCachedBrightness(const std::wstring& monitorId, int brightness) {
