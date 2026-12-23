@@ -662,6 +662,8 @@ void LocalizationManager::LoadBuiltInDefaults() {
         { L"Schedule_SunUnavailable", L"Unable to calculate solar times for these coordinates." },
         { L"Schedule_PolarDay", L"Polar day (always daytime, no sunset)" },
         { L"Schedule_PolarNight", L"Polar night (always nighttime, no sunrise)" },
+        { L"Schedule_LocationDetectFailed", L"Could not detect location (using saved coordinates)" },
+        { L"Schedule_LocationPermissionDenied", L"Location permission denied (using saved coordinates)" },
         { L"Opt_ScheduleEnergySaver", L"Change brightness on energy saver" },
         { L"Desc_ScheduleEnergySaver", L"Automatically switch to a target brightness when Windows Energy Saver is active" },
         { L"Opt_ScheduleEnergySaverShowOsd", L"Show OSD On Energy Saver Switch" },

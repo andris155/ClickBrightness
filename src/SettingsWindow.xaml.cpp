@@ -2480,6 +2480,8 @@ namespace winrt::ClickBrightness::implementation
             g_Settings.hotkeyAdjustShowOsd = true;
             g_Settings.hotkeyPresetsShowOsd = true;
             g_Settings.hotkeyPresetToggleShowOsd = true;
+            bool prevUpdating = m_isUpdatingUI;
+            m_isUpdatingUI = true;
             HotkeyAdjustShowOsdToggle().IsOn(true);
             HotkeyAdjustShowOsdStatusText().Text(g_Loc.Get(L"Common_On", L"On"));
             HotkeyPresetsShowOsdToggle().IsOn(true);
@@ -2495,6 +2497,7 @@ namespace winrt::ClickBrightness::implementation
             KeyPreset1Button().Content(box_value(HotkeyManager::FormatHotkey(m_curPreset1Mods, m_curPreset1Key)));
             KeyPreset2Button().Content(box_value(HotkeyManager::FormatHotkey(m_curPreset2Mods, m_curPreset2Key)));
             KeyPresetToggleButton().Content(box_value(HotkeyManager::FormatHotkey(m_curPresetToggleMods, m_curPresetToggleKey)));
+            m_isUpdatingUI = prevUpdating;
             ApplyAndSave();
         });
 
@@ -7939,7 +7942,7 @@ namespace winrt::ClickBrightness::implementation
                     lat < -90.0 || lat > 90.0 || lon < -180.0 || lon > 180.0 ||
                     (std::abs(lat) < 0.0001 && std::abs(lon) < 0.0001))
                 {
-                    self->ScheduleLocationText().Text(L"Could not detect location (using saved coordinates)");
+                    self->ScheduleLocationText().Text(g_Loc.Get(L"Schedule_LocationDetectFailed", L"Could not detect location (using saved coordinates)"));
                     co_return;
                 }
                 if (!initialMonitorId.empty() && _wcsicmp(initialMonitorId.c_str(), self->m_selectedConfigMonitorId.c_str()) != 0)
@@ -7971,7 +7974,7 @@ namespace winrt::ClickBrightness::implementation
                 auto self = weak.get();
                 if (self && !self->m_isClosing && !self->m_isAppExiting)
                 {
-                    self->ScheduleLocationText().Text(L"Location permission denied (using saved coordinates)");
+                    self->ScheduleLocationText().Text(g_Loc.Get(L"Schedule_LocationPermissionDenied", L"Location permission denied (using saved coordinates)"));
                 }
             }
         }
@@ -7985,7 +7988,7 @@ namespace winrt::ClickBrightness::implementation
                 auto self = weak.get();
                 if (self && !self->m_isClosing && !self->m_isAppExiting)
                 {
-                    self->ScheduleLocationText().Text(L"Could not detect location (using saved coordinates)");
+                    self->ScheduleLocationText().Text(g_Loc.Get(L"Schedule_LocationDetectFailed", L"Could not detect location (using saved coordinates)"));
                 }
             });
         }
@@ -8082,7 +8085,7 @@ void OnSettingsDisplayChanged()
     if (s_settingsWindow)
     {
         auto impl = winrt::get_self<winrt::ClickBrightness::implementation::SettingsWindow>(s_settingsWindow);
-        if (impl)
+        if (impl && !impl->IsClosing())
         {
             impl->OnDisplayChanged();
         }

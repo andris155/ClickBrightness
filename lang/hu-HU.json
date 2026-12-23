@@ -397,6 +397,8 @@
   "Schedule_SunUnavailable": "Nem számíthatók ki a napadatok ezekhez a koordinátákhoz.",
   "Schedule_PolarDay": "Sarki nappal (mindig nappali, nincs napnyugta)",
   "Schedule_PolarNight": "Sarki éjszaka (mindig éjszakai, nincs napkelte)",
+  "Schedule_LocationDetectFailed": "Nem sikerült észlelni a helyet (a mentett koordináták maradnak)",
+  "Schedule_LocationPermissionDenied": "A helymeghatározási engedély megtagadva (a mentett koordináták maradnak)",
   "Opt_ScheduleEnergySaver": "Fényerő módosítása energiatakarékos módban",
   "Desc_ScheduleEnergySaver": "Automatikus váltás a célfényerőre, amikor a Windows Energiatakarékos mód aktív",
   "Opt_ScheduleEnergySaverShowOsd": "OSD megjelenítése energiatakarékos váltáskor",

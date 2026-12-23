@@ -1566,6 +1566,7 @@ int MonitorManager::GetCurrentBrightness() {
         return m_cachedBrightness;
     }
 
+    std::vector<ReadCandidate> mainSelected;
     std::vector<ReadCandidate> primarySelected;
     std::vector<ReadCandidate> otherSelected;
     std::vector<ReadCandidate> fallbackCandidates;
@@ -1596,6 +1597,9 @@ int MonitorManager::GetCurrentBrightness() {
             fallbackCandidates.push_back(cand);
             if (g_Settings.IsMonitorSelected(mon.id)) {
                 if (!(g_Settings.disableTurnedOffControl && mon.isPoweredOff)) {
+                    if (!g_Settings.mainMonitorId.empty() && _wcsicmp(mon.id.c_str(), g_Settings.mainMonitorId.c_str()) == 0) {
+                        mainSelected.push_back(cand);
+                    }
                     if (mon.isPrimary) {
                         primarySelected.push_back(cand);
                     }
@@ -1663,6 +1667,9 @@ int MonitorManager::GetCurrentBrightness() {
 
     int result = cached;
     std::set<std::wstring> triedIds;
+    for (const auto& cand : mainSelected) {
+        if (triedIds.insert(cand.id).second && tryReadCandidate(cand, result)) return result;
+    }
     for (const auto& cand : primarySelected) {
         if (triedIds.insert(cand.id).second && tryReadCandidate(cand, result)) return result;
     }

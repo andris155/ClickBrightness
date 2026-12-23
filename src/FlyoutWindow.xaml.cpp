@@ -870,7 +870,7 @@ namespace winrt::ClickBrightness::implementation
                     );
                 }
 
-                sl.ValueChanged([this, monIdCopy, isSeparate, isDraggingSep, lastSepDragSent, weakHdr, monName](auto&&, winrt::Microsoft::UI::Xaml::Controls::Primitives::RangeBaseValueChangedEventArgs const& e)
+                sl.ValueChanged([this, monIdCopy, isSeparate, isDraggingSep, lastSepDragSent, weakHdr, weakSl, monName](auto&&, winrt::Microsoft::UI::Xaml::Controls::Primitives::RangeBaseValueChangedEventArgs const& e)
                 {
                     if (m_isUpdatingSlider) return;
                     int minB = 0, maxB = 100;
@@ -879,7 +879,28 @@ namespace winrt::ClickBrightness::implementation
                     if (!isSeparate)
                     {
                         const auto sCfg = g_Settings.FindMonitorConfig(monIdCopy);
-                        int base = sCfg ? (v - sCfg->offset) : v;
+                        int curEff = g_MonitorManager.GetEffectiveSyncedBrightness(monIdCopy, m_syncBaseBrightness);
+                        int off = sCfg ? sCfg->offset : 0;
+                        int monMin = sCfg ? (std::clamp)(sCfg->minBrightnessPct, 0, 100) : 0;
+                        int monMax = sCfg ? (std::clamp)(sCfg->maxBrightnessPct, 0, 100) : 100;
+                        if (monMin > monMax) monMin = monMax;
+                        int base = v - off;
+                        // Avoid pulling/pushing Main when this Sync monitor is already clamped at its limit
+                        if (v == curEff ||
+                            (v >= monMax && curEff >= monMax && base < m_syncBaseBrightness) ||
+                            (v <= monMin && curEff <= monMin && base > m_syncBaseBrightness))
+                        {
+                            if (!*isDraggingSep)
+                            {
+                                if (auto slRef = weakSl.get())
+                                {
+                                    m_isUpdatingSlider = true;
+                                    slRef.Value(curEff);
+                                    m_isUpdatingSlider = false;
+                                }
+                            }
+                            return;
+                        }
                         int targetMinB = 0, targetMaxB = 100;
                         g_MonitorManager.GetTargetBounds(m_targetMonitorId, targetMinB, targetMaxB);
                         int clampedBase = (std::clamp)(base, targetMinB, targetMaxB);

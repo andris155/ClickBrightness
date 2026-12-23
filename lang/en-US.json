@@ -397,6 +397,8 @@
   "Schedule_SunUnavailable": "Unable to calculate solar times for these coordinates.",
   "Schedule_PolarDay": "Polar day (always daytime, no sunset)",
   "Schedule_PolarNight": "Polar night (always nighttime, no sunrise)",
+  "Schedule_LocationDetectFailed": "Could not detect location (using saved coordinates)",
+  "Schedule_LocationPermissionDenied": "Location permission denied (using saved coordinates)",
   "Opt_ScheduleEnergySaver": "Change brightness on energy saver",
   "Desc_ScheduleEnergySaver": "Automatically switch to a target brightness when Windows Energy Saver is active",
   "Opt_ScheduleEnergySaverShowOsd": "Show OSD On Energy Saver Switch",

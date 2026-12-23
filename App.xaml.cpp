@@ -119,8 +119,29 @@ static void DestroySimToast()
 
 static bool s_pendingFullGpuReset = false;
 static bool s_pendingPowerResume = false;
+static std::atomic<bool> s_shuttingDown{ false };
+static std::atomic<bool> s_gpuResetInFlight{ false };
+static std::atomic<bool> s_pendingGpuResetRerun{ false };
+static std::atomic<bool> s_pendingGpuResetFullFlag{ false };
+static std::atomic<bool> s_pendingGpuResetResumeFlag{ false };
+static std::thread s_gpuResetThread;
+static std::atomic<bool> s_powerResyncInFlight{ false };
+static std::thread s_powerResyncThread;
 static int s_wakeResyncCount = 0;
 static int s_powerStatusResyncCount = 0;
+
+static void StopBackgroundResyncThreads()
+{
+    s_shuttingDown.store(true, std::memory_order_release);
+    if (s_gpuResetThread.joinable())
+    {
+        s_gpuResetThread.join();
+    }
+    if (s_powerResyncThread.joinable())
+    {
+        s_powerResyncThread.join();
+    }
+}
 
 static void StopTimer(winrt::Microsoft::UI::Dispatching::DispatcherQueueTimer& timer)
 {
@@ -216,49 +237,94 @@ static void HandleSuspendStatusChange()
 
 static void OnGpuResetCooldownTick()
 {
-    if (!g_hMainWnd) return;
+    if (!g_hMainWnd || s_shuttingDown.load(std::memory_order_acquire)) return;
     bool fullGpuReset = s_pendingFullGpuReset;
     bool pendingPowerResume = s_pendingPowerResume;
     s_pendingFullGpuReset = false;
     s_pendingPowerResume = false;
 
-    // 1. Re-initialize physical monitors on the new display/GPU state
-    g_MonitorManager.Reinitialize();
-    SyncPowerStatePollTimer();
-    g_HotkeyManager.RegisterAll(g_hMainWnd);
-
-    // 2. Recreate tray graphics (DPI/theme), and only tear down XAML backdrops on actual GPU/session resets
-    g_TrayIcon.ResetGraphicsResources();
-    if (fullGpuReset)
+    bool expected = false;
+    if (!s_gpuResetInFlight.compare_exchange_strong(expected, true))
     {
-        g_FlyoutWindow.ResetGraphicsResources();
-        g_OverlayWindow.ResetGraphicsResources();
+        if (fullGpuReset) s_pendingGpuResetFullFlag.store(true, std::memory_order_release);
+        if (pendingPowerResume) s_pendingGpuResetResumeFlag.store(true, std::memory_order_release);
+        s_pendingGpuResetRerun.store(true, std::memory_order_release);
+        return;
     }
 
-    // 3. Gracefully refresh Settings window if open (do not destroy/recreate)
-    OnSettingsDisplayChanged();
-
-    int b = g_MonitorManager.GetCachedBrightness();
-    g_TrayIcon.UpdateBrightness(b);
-    g_TrayIcon.SyncExtraTrayIcons(true);
-    g_FlyoutWindow.RefreshOnDisplayChange();
-    g_OverlayWindow.RefreshOnDisplayChange();
-    if (pendingPowerResume)
+    auto dq = winrt::Microsoft::UI::Dispatching::DispatcherQueue::GetForCurrentThread();
+    if (!dq)
     {
-        ScheduleManager::OnPowerResume();
-    }
-    else
-    {
-        ScheduleManager::CheckPowerRules(false, false);
-        ScheduleManager::Refresh();
+        s_gpuResetInFlight.store(false, std::memory_order_release);
+        return;
     }
 
-    // If driver is still settling or a newly plugged monitor isn't ready yet, start retry loop
-    if (!g_MonitorManager.IsDriverAvailable() || g_MonitorManager.HasUnresponsiveMonitor())
+    if (s_gpuResetThread.joinable())
     {
-        g_monitorRetryCount = 0;
-        StartMonitorRetryTimer();
+        s_gpuResetThread.join();
     }
+
+    // Re-initialize physical monitors off the UI thread so slow DDC/CI or WMI probes never stall the UI
+    s_gpuResetThread = std::thread([dq, fullGpuReset, pendingPowerResume]()
+    {
+        g_MonitorManager.Reinitialize();
+
+        if (!s_shuttingDown.load(std::memory_order_acquire))
+        {
+            dq.TryEnqueue([fullGpuReset, pendingPowerResume]()
+            {
+                if (!g_hMainWnd || s_shuttingDown.load(std::memory_order_acquire)) return;
+
+                SyncPowerStatePollTimer();
+                g_HotkeyManager.RegisterAll(g_hMainWnd);
+
+                // Recreate tray graphics (DPI/theme), and only tear down XAML backdrops on actual GPU/session resets
+                g_TrayIcon.ResetGraphicsResources();
+                if (fullGpuReset)
+                {
+                    g_FlyoutWindow.ResetGraphicsResources();
+                    g_OverlayWindow.ResetGraphicsResources();
+                }
+
+                // Gracefully refresh Settings window if open (do not destroy/recreate)
+                OnSettingsDisplayChanged();
+
+                int b = g_MonitorManager.GetCachedBrightness();
+                g_TrayIcon.UpdateBrightness(b);
+                g_TrayIcon.SyncExtraTrayIcons(true);
+                g_FlyoutWindow.RefreshOnDisplayChange();
+                g_OverlayWindow.RefreshOnDisplayChange();
+                if (pendingPowerResume)
+                {
+                    ScheduleManager::OnPowerResume();
+                }
+                else
+                {
+                    ScheduleManager::CheckPowerRules(false, false);
+                    ScheduleManager::Refresh();
+                }
+
+                // If driver is still settling or a newly plugged monitor isn't ready yet, start retry loop
+                if (!g_MonitorManager.IsDriverAvailable() || g_MonitorManager.HasUnresponsiveMonitor())
+                {
+                    g_monitorRetryCount = 0;
+                    StartMonitorRetryTimer();
+                }
+
+                // If another display/GPU reset arrived while we were reinitializing, schedule a follow-up pass
+                if (s_pendingGpuResetRerun.exchange(false, std::memory_order_acq_rel))
+                {
+                    if (s_pendingGpuResetFullFlag.exchange(false, std::memory_order_acq_rel))
+                        s_pendingFullGpuReset = true;
+                    if (s_pendingGpuResetResumeFlag.exchange(false, std::memory_order_acq_rel))
+                        s_pendingPowerResume = true;
+                    StartGpuResetTimer(150);
+                }
+            });
+        }
+
+        s_gpuResetInFlight.store(false, std::memory_order_release);
+    });
 }
 
 static void OnMonitorRetryTick()
@@ -337,12 +403,12 @@ static void OnPowerStatusResyncTick()
     {
         return;
     }
-    if (!g_MonitorManager.IsDisplayPoweredOn())
+    if (!g_MonitorManager.IsDisplayPoweredOn() || g_MonitorManager.IsRemoteSession() ||
+        s_shuttingDown.load(std::memory_order_acquire))
     {
         return;
     }
 
-    static std::atomic<bool> s_powerResyncInFlight{ false };
     bool expected = false;
     if (!s_powerResyncInFlight.compare_exchange_strong(expected, true))
     {
@@ -356,36 +422,46 @@ static void OnPowerStatusResyncTick()
         return;
     }
 
-    std::thread([dq]()
+    if (s_powerResyncThread.joinable())
+    {
+        s_powerResyncThread.join();
+    }
+
+    s_powerResyncThread = std::thread([dq]()
     {
         g_MonitorManager.Reinitialize();
-        s_powerResyncInFlight.store(false);
 
-        dq.TryEnqueue([]()
+        if (!s_shuttingDown.load(std::memory_order_acquire))
         {
-            if (!g_hMainWnd || !g_MonitorManager.IsDisplayPoweredOn())
+            dq.TryEnqueue([]()
             {
-                return;
-            }
-            if (g_OverlayWindow.HasPendingChange() || g_FlyoutWindow.IsInteracting())
-            {
-                return;
-            }
-            const auto mainCfg = g_Settings.GetEffectiveMonitorConfig(g_Settings.mainMonitorId);
-            if (mainCfg.scheduleBatteryEnabled || mainCfg.scheduleEnergySaverEnabled)
-            {
-                return;
-            }
-            int syncB = g_MonitorManager.GetTargetControlBrightness(L"__SYNC__");
-            if (g_MonitorManager.IsMainDisplayInternal())
-            {
-                g_MonitorManager.SetMonitorBrightnessTarget(L"__SYNC__", syncB, true, false);
-            }
-            g_TrayIcon.UpdateBrightness(syncB);
-            g_TrayIcon.SyncExtraTrayIcons(true);
-            g_FlyoutWindow.SetBrightness(syncB, false);
-        });
-    }).detach();
+                if (!g_hMainWnd || s_shuttingDown.load(std::memory_order_acquire) ||
+                    !g_MonitorManager.IsDisplayPoweredOn() || g_MonitorManager.IsRemoteSession())
+                {
+                    return;
+                }
+                if (g_OverlayWindow.HasPendingChange() || g_FlyoutWindow.IsInteracting())
+                {
+                    return;
+                }
+                const auto mainCfg = g_Settings.GetEffectiveMonitorConfig(g_Settings.mainMonitorId);
+                if (mainCfg.scheduleBatteryEnabled || mainCfg.scheduleEnergySaverEnabled)
+                {
+                    return;
+                }
+                int syncB = g_MonitorManager.GetTargetControlBrightness(L"__SYNC__");
+                if (g_MonitorManager.IsMainDisplayInternal())
+                {
+                    g_MonitorManager.SetMonitorBrightnessTarget(L"__SYNC__", syncB, true, false);
+                }
+                g_TrayIcon.UpdateBrightness(syncB);
+                g_TrayIcon.SyncExtraTrayIcons(true);
+                g_FlyoutWindow.SetBrightness(syncB, false);
+            });
+        }
+
+        s_powerResyncInFlight.store(false, std::memory_order_release);
+    });
 }
 
 static void StartGpuResetTimer(int ms)
@@ -735,7 +811,7 @@ static LRESULT CALLBACK MainWndProc(HWND hwnd, UINT uMsg, WPARAM wParam, LPARAM 
             return 0;
         }
         ScheduleManager::OnMonitorsReady();
-        int curB = g_MonitorManager.GetCachedBrightness();
+        int curB = g_MonitorManager.GetTargetControlBrightness(L"__SYNC__");
         g_TrayIcon.UpdateBrightness(curB);
         g_TrayIcon.SyncExtraTrayIcons();
         g_FlyoutWindow.SetBrightness(curB, false);
@@ -1354,6 +1430,7 @@ static LRESULT CALLBACK MainWndProc(HWND hwnd, UINT uMsg, WPARAM wParam, LPARAM 
         DestroyTimer(s_powerRuleDelayTimer);
         DestroyTimer(s_gpuResetTimer);
         DestroyTimer(s_powerStatePollTimer);
+        StopBackgroundResyncThreads();
         UnsubscribePowerManager();
         DestroyTimer(s_autoUpdateTimer);
         g_Settings.Save();
@@ -1390,6 +1467,7 @@ void ExitApp()
     static bool s_exiting = false;
     if (s_exiting) return;
     s_exiting = true;
+    s_shuttingDown.store(true, std::memory_order_release);
 
     // 0. Unhook mouse wheel hook and remove tray icons immediately so cursor never lags on exit
     g_TrayIcon.Destroy();
