@@ -5,5 +5,4 @@
 - Pass `--clean` only after `.idl` changes or stale `Generated Files/` build errors.
 - Always update all language/localization files whenever new UI strings or texts are added or changed.
 - Prefer WinUI APIs over raw Win32 when practical and worthwhile.
-- Prefer `rg` (text), `fd` (files), `jq` (JSON), and `yq` (YAML/XML) over PowerShell cmdlets or regex edits.
-- When running `rg`, always pass an explicit path (e.g., `rg -n "pattern" .`) and never run bare `rg "pattern"`.
+- Prefer `rg` (always pass a path, e.g. `rg -n "pattern" .`) over PowerShell `Select-String` or `findstr`.
