@@ -37,3 +37,4 @@
 #define WM_APP_SIM_MESSAGE              (WM_APP + 6)
 #define WM_APP_IPC_BRIGHTNESS_UP        (WM_APP + 7)
 #define WM_APP_IPC_BRIGHTNESS_DOWN      (WM_APP + 8)
+#define WM_APP_TRAY_REFRESH_RECTS       (WM_APP + 9)

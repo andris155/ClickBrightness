@@ -3378,6 +3378,30 @@
                                 </Grid>
                             </Border>
 
+                            <!-- HDR Displays Delay Limits -->
+                            <TextBlock x:Name="TimingsHdrSectionTitle" Text="HDR Displays" FontSize="14" FontWeight="SemiBold" Margin="0,16,0,6"/>
+
+                            <Border Background="{ThemeResource CardBackgroundFillColorDefaultBrush}"
+                                    BorderBrush="{ThemeResource CardStrokeColorDefaultBrush}"
+                                    BorderThickness="1" CornerRadius="4" Padding="16,12,16,12" Margin="0,0,0,4">
+                                <Grid>
+                                    <Grid.ColumnDefinitions>
+                                        <ColumnDefinition Width="Auto"/>
+                                        <ColumnDefinition Width="*"/>
+                                        <ColumnDefinition Width="Auto"/>
+                                    </Grid.ColumnDefinitions>
+                                    <FontIcon Glyph="&#xE706;" FontSize="16" Width="20" Height="20" Margin="0,0,16,0" VerticalAlignment="Center" Foreground="{ThemeResource TextFillColorSecondaryBrush}"/>
+                                    <StackPanel Grid.Column="1" VerticalAlignment="Center" Margin="0,0,16,0">
+                                        <TextBlock x:Name="DisableHdrLimitsTitleText" Text="Disable limits for HDR displays" FontSize="14" FontWeight="Normal"/>
+                                        <TextBlock x:Name="DisableHdrLimitsDescText" Text="Skip debounce and hardware command delays when brightness is controlled via Windows DisplayConfig SDR white level" FontSize="12" Foreground="{ThemeResource TextFillColorSecondaryBrush}" TextWrapping="Wrap"/>
+                                    </StackPanel>
+                                    <StackPanel Grid.Column="2" Orientation="Horizontal" Spacing="8" HorizontalAlignment="Right" VerticalAlignment="Center">
+                                        <TextBlock x:Name="DisableHdrLimitsStatusText" Text="Off" FontSize="14" VerticalAlignment="Center" Foreground="{ThemeResource TextFillColorPrimaryBrush}"/>
+                                        <ToggleSwitch x:Name="DisableHdrLimitsToggle" MinWidth="0" OnContent="" OffContent="" Margin="0" VerticalAlignment="Center" HorizontalAlignment="Right"/>
+                                    </StackPanel>
+                                </Grid>
+                            </Border>
+
                             <!-- OSD, Flyout & Right-Click Menu Theme -->
                             <TextBlock x:Name="TimingsAppearanceSectionTitle" Text="Appearance" FontSize="14" FontWeight="SemiBold" Margin="0,16,0,6"/>
 

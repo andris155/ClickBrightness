@@ -3,6 +3,7 @@
 #include <windows.h>
 #include <string>
 #include <algorithm>
+#include <cmath>
 #include <vector>
 #include <cwctype>
 #include "MonitorManager.h"
@@ -218,8 +219,15 @@ inline std::wstring GetMonitorsText(MonitorManager& monMgr)
         if (mon.isPoweredOff) out += L" (Off)";
         out += L" | ID: " + mon.id;
         out += L" | Mode: " + modeStr;
-        out += L" | Brightness: " + std::to_wstring(mon.currentBrightness) + L"%";
-        out += L" (Range: " + std::to_wstring(mon.minBrightness) + L"-" + std::to_wstring(mon.maxBrightness) + L"%)\r\n";
+        int pct = static_cast<int>(mon.currentBrightness);
+        if (mon.maxBrightness > mon.minBrightness)
+        {
+            if (mon.currentBrightness <= mon.minBrightness) pct = 0;
+            else if (mon.currentBrightness >= mon.maxBrightness) pct = 100;
+            else pct = static_cast<int>((std::clamp)(std::lround(static_cast<double>(mon.currentBrightness - mon.minBrightness) * 100.0 / static_cast<double>(mon.maxBrightness - mon.minBrightness)), 0L, 100L));
+        }
+        out += L" | Brightness: " + std::to_wstring(pct) + L"%";
+        out += L" (Range: " + std::to_wstring(mon.minBrightness) + L"-" + std::to_wstring(mon.maxBrightness) + L")\r\n";
     }
     out += L"\r\n";
     return out;
@@ -458,14 +466,14 @@ inline CliCommand ParseCommandLine(const std::wstring& cmdLine)
             cmd.action = CliAction::StepUp;
             if (i + 1 < argc && iswdigit(argv[i + 1][0]))
             {
-                cmd.value = _wtoi(argv[i + 1]);
+                cmd.value = (std::clamp)(_wtoi(argv[i + 1]), 0, 100);
             }
             break;
         }
         if (arg.rfind(L"--up=", 0) == 0)
         {
             cmd.action = CliAction::StepUp;
-            cmd.value = _wtoi(arg.c_str() + 5);
+            cmd.value = (std::clamp)(_wtoi(arg.c_str() + 5), 0, 100);
             break;
         }
 
@@ -475,14 +483,14 @@ inline CliCommand ParseCommandLine(const std::wstring& cmdLine)
             cmd.action = CliAction::StepDown;
             if (i + 1 < argc && iswdigit(argv[i + 1][0]))
             {
-                cmd.value = _wtoi(argv[i + 1]);
+                cmd.value = (std::clamp)(_wtoi(argv[i + 1]), 0, 100);
             }
             break;
         }
         if (arg.rfind(L"--down=", 0) == 0)
         {
             cmd.action = CliAction::StepDown;
-            cmd.value = _wtoi(arg.c_str() + 7);
+            cmd.value = (std::clamp)(_wtoi(arg.c_str() + 7), 0, 100);
             break;
         }
 

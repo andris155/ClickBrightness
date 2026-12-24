@@ -78,6 +78,7 @@ public:
     bool IsMainDisplayInternal() const;
     int OnMainMonitorChanged();
     bool IsTargetWmiOnly(const std::wstring& targetMonitorId) const;
+    bool ShouldBypassDelayLimits(const std::wstring& targetMonitorId) const;
     void UpdateFnSyncListener();
     void HandleWmiBrightnessEvent(const std::wstring& instanceName, int brightness);
 

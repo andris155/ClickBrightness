@@ -26,6 +26,15 @@
 
 namespace winrt::ClickBrightness::implementation
 {
+    static bool AreSameTarget(const std::wstring& a, const std::wstring& b)
+    {
+        auto isSync = [](const std::wstring& id) {
+            return id.empty() || _wcsicmp(id.c_str(), L"__SYNC__") == 0 ||
+                   (!g_Settings.mainMonitorId.empty() && _wcsicmp(id.c_str(), g_Settings.mainMonitorId.c_str()) == 0);
+        };
+        return (isSync(a) && isSync(b)) || _wcsicmp(a.c_str(), b.c_str()) == 0;
+    }
+
     OverlayWindow::OverlayWindow()
     {
         InitializeComponent();
@@ -556,7 +565,7 @@ namespace winrt::ClickBrightness::implementation
     void OverlayWindow::TriggerBrightnessDeltaForTarget(const std::wstring& targetMonitorId, int delta, bool showOsd)
     {
         g_FlyoutWindow.ApplyPendingBrightness();
-        if (m_hasPendingChange && _wcsicmp(m_pendingTargetMonitorId.c_str(), targetMonitorId.c_str()) != 0)
+        if (m_hasPendingChange && !AreSameTarget(m_pendingTargetMonitorId, targetMonitorId))
         {
             ApplyPendingBrightness();
         }
@@ -586,8 +595,8 @@ namespace winrt::ClickBrightness::implementation
         }
 
         // Hardware delay logic
-        bool bypassWmi = g_Settings.disableWmiDelayLimits && g_MonitorManager.IsTargetWmiOnly(targetMonitorId);
-        if (!g_Settings.hotkeyDelayEnabled || bypassWmi)
+        bool bypassDelay = g_MonitorManager.ShouldBypassDelayLimits(targetMonitorId);
+        if (!g_Settings.hotkeyDelayEnabled || bypassDelay)
         {
             ApplyPendingBrightness();
         }
@@ -605,7 +614,7 @@ namespace winrt::ClickBrightness::implementation
     void OverlayWindow::TriggerTrayWheelForTarget(const std::wstring& targetMonitorId, int delta, int showOsdOverride)
     {
         g_FlyoutWindow.ApplyPendingBrightness();
-        if (m_hasPendingChange && _wcsicmp(m_pendingTargetMonitorId.c_str(), targetMonitorId.c_str()) != 0)
+        if (m_hasPendingChange && !AreSameTarget(m_pendingTargetMonitorId, targetMonitorId))
         {
             ApplyPendingBrightness();
         }
@@ -639,8 +648,8 @@ namespace winrt::ClickBrightness::implementation
         }
 
         // Hardware delay logic using Tray Wheel settings
-        bool bypassWmi = g_Settings.disableWmiDelayLimits && g_MonitorManager.IsTargetWmiOnly(targetMonitorId);
-        if (!g_Settings.trayWheelDelayEnabled || bypassWmi)
+        bool bypassDelay = g_MonitorManager.ShouldBypassDelayLimits(targetMonitorId);
+        if (!g_Settings.trayWheelDelayEnabled || bypassDelay)
         {
             ApplyPendingBrightness();
         }
@@ -663,7 +672,7 @@ namespace winrt::ClickBrightness::implementation
     void OverlayWindow::TriggerBrightnessSetForTarget(const std::wstring& targetMonitorId, int target, bool showOsd)
     {
         g_FlyoutWindow.ApplyPendingBrightness();
-        if (m_hasPendingChange && _wcsicmp(m_pendingTargetMonitorId.c_str(), targetMonitorId.c_str()) != 0)
+        if (m_hasPendingChange && !AreSameTarget(m_pendingTargetMonitorId, targetMonitorId))
         {
             ApplyPendingBrightness();
         }
@@ -761,12 +770,6 @@ namespace winrt::ClickBrightness::implementation
             }
             g_MonitorManager.SetMonitorBrightnessTarget(m_pendingTargetMonitorId, m_pendingBrightness);
             g_FlyoutWindow.SetBrightnessForTarget(m_pendingTargetMonitorId, m_pendingBrightness, false);
-            if (m_pendingTargetMonitorId.empty() ||
-                _wcsicmp(m_pendingTargetMonitorId.c_str(), L"__SYNC__") == 0 ||
-                _wcsicmp(m_pendingTargetMonitorId.c_str(), g_Settings.mainMonitorId.c_str()) == 0)
-            {
-                g_Settings.cachedBrightness = (std::clamp)(m_pendingBrightness, 0, 100);
-            }
             ScheduleSettingsSave();
         }
     }
@@ -774,12 +777,7 @@ namespace winrt::ClickBrightness::implementation
     void OverlayWindow::CancelPendingChangeForTarget(const std::wstring& targetMonitorId)
     {
         if (!m_hasPendingChange) return;
-        auto isSync = [](const std::wstring& id) {
-            return id.empty() || _wcsicmp(id.c_str(), L"__SYNC__") == 0 ||
-                   (!g_Settings.mainMonitorId.empty() && _wcsicmp(id.c_str(), g_Settings.mainMonitorId.c_str()) == 0);
-        };
-        if ((isSync(m_pendingTargetMonitorId) && isSync(targetMonitorId)) ||
-            _wcsicmp(m_pendingTargetMonitorId.c_str(), targetMonitorId.c_str()) == 0)
+        if (AreSameTarget(m_pendingTargetMonitorId, targetMonitorId))
         {
             m_hasPendingChange = false;
             if (m_debounceTimer)

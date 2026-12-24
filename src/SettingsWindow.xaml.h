@@ -29,7 +29,7 @@ namespace winrt::ClickBrightness::implementation
         void HandleCapturedKey(UINT vkCode, UINT mods);
         void SetExiting(bool exiting) { m_isAppExiting = exiting; if (m_isAppExitingFlag) m_isAppExitingFlag->store(exiting); }
         bool IsClosing() const { return m_isClosing; }
-        void SetClosing(bool closing) { m_isClosing = closing; }
+        void SetClosing(bool closing) { m_isClosing = closing; if (closing && m_updateCancelFlag) m_updateCancelFlag->store(true, std::memory_order_release); }
 
     private:
         void InitializeControls();
@@ -98,6 +98,7 @@ namespace winrt::ClickBrightness::implementation
         bool m_aboutTabLoaded{ false };
         bool m_updateCheckInProgress{ false };
         bool m_updateDownloadInProgress{ false };
+        std::shared_ptr<std::atomic<bool>> m_updateCancelFlag;
         bool m_hasAvailableUpdate{ false };
         UpdateManager::ReleaseInfo m_availableUpdate;
         std::vector<std::wstring> m_cachedMonitorIds;
@@ -158,5 +159,6 @@ namespace winrt::ClickBrightness::factory_implementation
 
 void ShowSettingsWindow();
 void CloseSettingsWindow();
+void StopSettingsReinitThread();
 void OnSettingsThemeChanged();
 void OnSettingsDisplayChanged();

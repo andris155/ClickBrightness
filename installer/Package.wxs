@@ -27,11 +27,12 @@
     <CustomAction Id="CleanupStartupRun"
                   Directory="SystemFolder"
                   ExeCommand="reg.exe delete HKCU\Software\Microsoft\Windows\CurrentVersion\Run /v ClickBrightness /f"
-                  Execute="immediate"
+                  Execute="deferred"
+                  Impersonate="yes"
                   Return="ignore" />
 
     <InstallExecuteSequence>
-      <Custom Action="CleanupStartupRun" Before="InstallFinalize" Condition="(NOT UPGRADINGPRODUCTCODE) AND (REMOVE=&quot;ALL&quot;)" />
+      <Custom Action="CleanupStartupRun" After="RemoveFiles" Condition="(NOT UPGRADINGPRODUCTCODE) AND (REMOVE=&quot;ALL&quot;)" />
     </InstallExecuteSequence>
 
     <StandardDirectory Id="ProgramFiles64Folder">

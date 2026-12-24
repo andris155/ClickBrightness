@@ -125,6 +125,10 @@ static std::atomic<bool> s_pendingGpuResetRerun{ false };
 static std::atomic<bool> s_pendingGpuResetFullFlag{ false };
 static std::atomic<bool> s_pendingGpuResetResumeFlag{ false };
 static std::thread s_gpuResetThread;
+static std::atomic<bool> s_monitorRetryInFlight{ false };
+static std::thread s_monitorRetryThread;
+static std::atomic<bool> s_wakeResyncInFlight{ false };
+static std::thread s_wakeResyncThread;
 static std::atomic<bool> s_powerResyncInFlight{ false };
 static std::thread s_powerResyncThread;
 static int s_wakeResyncCount = 0;
@@ -137,10 +141,19 @@ static void StopBackgroundResyncThreads()
     {
         s_gpuResetThread.join();
     }
+    if (s_monitorRetryThread.joinable())
+    {
+        s_monitorRetryThread.join();
+    }
+    if (s_wakeResyncThread.joinable())
+    {
+        s_wakeResyncThread.join();
+    }
     if (s_powerResyncThread.joinable())
     {
         s_powerResyncThread.join();
     }
+    StopSettingsReinitThread();
 }
 
 static void StopTimer(winrt::Microsoft::UI::Dispatching::DispatcherQueueTimer& timer)
@@ -212,8 +225,8 @@ static void HandleDisplayStatusChange()
         bool wasOff = !g_MonitorManager.IsDisplayPoweredOn();
         g_MonitorManager.OnDisplayPowerOn();
         SyncPowerStatePollTimer();
-        ScheduleManager::Refresh();
         ScheduleManager::CheckPowerRules();
+        ScheduleManager::Refresh();
         if (wasOff)
         {
             s_wakeResyncCount = 0;
@@ -239,7 +252,7 @@ static void HandleSuspendStatusChange()
         s_pendingPowerResume = true;
         g_MonitorManager.OnPowerResume();
         SyncPowerStatePollTimer();
-        int b = g_MonitorManager.GetCachedBrightness();
+        int b = g_MonitorManager.GetTargetControlBrightness(L"__SYNC__");
         g_TrayIcon.UpdateBrightness(b);
         StartGpuResetTimer(500);
     }
@@ -290,7 +303,10 @@ static void OnGpuResetCooldownTick()
                 }
 
                 SyncPowerStatePollTimer();
-                g_HotkeyManager.RegisterAll(g_hMainWnd);
+                if (!g_MonitorManager.IsRemoteSession())
+                {
+                    g_HotkeyManager.RegisterAll(g_hMainWnd);
+                }
 
                 // Recreate tray graphics (DPI/theme), and only tear down XAML backdrops on actual GPU/session resets
                 g_TrayIcon.ResetGraphicsResources();
@@ -303,7 +319,7 @@ static void OnGpuResetCooldownTick()
                 // Gracefully refresh Settings window if open (do not destroy/recreate)
                 OnSettingsDisplayChanged();
 
-                int b = g_MonitorManager.GetCachedBrightness();
+                int b = g_MonitorManager.GetTargetControlBrightness(L"__SYNC__");
                 g_TrayIcon.UpdateBrightness(b);
                 g_TrayIcon.SyncExtraTrayIcons(true);
                 g_FlyoutWindow.RefreshOnDisplayChange();
@@ -352,42 +368,91 @@ static void OnGpuResetCooldownTick()
 
 static void OnMonitorRetryTick()
 {
-    if (!g_hMainWnd) return;
+    if (!g_hMainWnd || s_shuttingDown.load(std::memory_order_acquire)) return;
+
+    bool expected = false;
+    if (!s_monitorRetryInFlight.compare_exchange_strong(expected, true))
+    {
+        return;
+    }
+
+    auto dq = winrt::Microsoft::UI::Dispatching::DispatcherQueue::GetForCurrentThread();
+    if (!dq)
+    {
+        s_monitorRetryInFlight.store(false, std::memory_order_release);
+        return;
+    }
+
     g_monitorRetryCount++;
+    int retryCount = g_monitorRetryCount;
     bool wasDriverDown = !g_MonitorManager.IsDriverAvailable();
-    bool reinitOk = g_MonitorManager.Reinitialize();
-    bool allReady = (reinitOk && !g_MonitorManager.HasUnresponsiveMonitor());
-    if (allReady || g_monitorRetryCount >= 8)
+
+    if (s_monitorRetryThread.joinable())
     {
-        StopTimer(s_monitorRetryTimer);
-        g_monitorRetryCount = 0;
-        g_HotkeyManager.RegisterAll(g_hMainWnd);
-        if (reinitOk && wasDriverDown)
+        s_monitorRetryThread.join();
+    }
+
+    s_monitorRetryThread = std::thread([dq, retryCount, wasDriverDown]()
+    {
+        bool reinitOk = g_MonitorManager.Reinitialize();
+        bool allReady = (reinitOk && !g_MonitorManager.HasUnresponsiveMonitor());
+
+        if (!s_shuttingDown.load(std::memory_order_acquire))
         {
-            // GPU driver just finished coming back online: recreate WinUI 3 / DComp surfaces
-            g_TrayIcon.ResetGraphicsResources();
-            g_FlyoutWindow.ResetGraphicsResources();
-            g_OverlayWindow.ResetGraphicsResources();
+            bool enqueued = dq.TryEnqueue([reinitOk, allReady, retryCount, wasDriverDown]()
+            {
+                auto resetInFlight = []() { s_monitorRetryInFlight.store(false, std::memory_order_release); };
+                if (!g_hMainWnd || s_shuttingDown.load(std::memory_order_acquire))
+                {
+                    resetInFlight();
+                    return;
+                }
+                if (allReady || retryCount >= 8)
+                {
+                    StopTimer(s_monitorRetryTimer);
+                    g_monitorRetryCount = 0;
+                    if (!g_MonitorManager.IsRemoteSession())
+                    {
+                        g_HotkeyManager.RegisterAll(g_hMainWnd);
+                    }
+                    if (reinitOk && wasDriverDown)
+                    {
+                        // GPU driver just finished coming back online: recreate WinUI 3 / DComp surfaces
+                        g_TrayIcon.ResetGraphicsResources();
+                        g_FlyoutWindow.ResetGraphicsResources();
+                        g_OverlayWindow.ResetGraphicsResources();
+                    }
+                    g_TrayIcon.SyncExtraTrayIcons(true);
+                    g_FlyoutWindow.RefreshOnDisplayChange();
+                    g_OverlayWindow.RefreshOnDisplayChange();
+                    int b = g_MonitorManager.GetTargetControlBrightness(L"__SYNC__");
+                    g_TrayIcon.UpdateBrightness(b);
+                    OnSettingsDisplayChanged();
+                }
+                else if (reinitOk)
+                {
+                    // Partial recovery: update UI while continuing to poll for slow secondary monitors
+                    g_TrayIcon.SyncExtraTrayIcons(true);
+                    g_FlyoutWindow.RefreshOnDisplayChange();
+                    OnSettingsDisplayChanged();
+                }
+                resetInFlight();
+            });
+            if (!enqueued)
+            {
+                s_monitorRetryInFlight.store(false, std::memory_order_release);
+            }
         }
-        g_TrayIcon.SyncExtraTrayIcons(true);
-        g_FlyoutWindow.RefreshOnDisplayChange();
-        g_OverlayWindow.RefreshOnDisplayChange();
-        int b = g_MonitorManager.GetCachedBrightness();
-        g_TrayIcon.UpdateBrightness(b);
-        OnSettingsDisplayChanged();
-    }
-    else if (reinitOk)
-    {
-        // Partial recovery: update UI while continuing to poll for slow secondary monitors
-        g_TrayIcon.SyncExtraTrayIcons(true);
-        g_FlyoutWindow.RefreshOnDisplayChange();
-        OnSettingsDisplayChanged();
-    }
+        else
+        {
+            s_monitorRetryInFlight.store(false, std::memory_order_release);
+        }
+    });
 }
 
 static void OnWakeResyncTick()
 {
-    if (!g_hMainWnd) return;
+    if (!g_hMainWnd || s_shuttingDown.load(std::memory_order_acquire)) return;
     s_wakeResyncCount++;
     if (s_wakeResyncCount >= 2 || !g_MonitorManager.IsDisplayPoweredOn())
     {
@@ -397,17 +462,68 @@ static void OnWakeResyncTick()
     {
         return;
     }
-    if (g_MonitorManager.IsDisplayPoweredOn())
+    if (!g_MonitorManager.IsDisplayPoweredOn())
+    {
+        return;
+    }
+
+    bool expected = false;
+    if (!s_wakeResyncInFlight.compare_exchange_strong(expected, true))
+    {
+        return;
+    }
+
+    auto dq = winrt::Microsoft::UI::Dispatching::DispatcherQueue::GetForCurrentThread();
+    if (!dq)
+    {
+        s_wakeResyncInFlight.store(false, std::memory_order_release);
+        return;
+    }
+
+    if (s_wakeResyncThread.joinable())
+    {
+        s_wakeResyncThread.join();
+    }
+
+    s_wakeResyncThread = std::thread([dq]()
     {
         g_MonitorManager.Reinitialize();
-        g_MonitorManager.RefreshExternalPowerStatesAsync();
-        int b = g_MonitorManager.GetCachedBrightness();
-        g_TrayIcon.UpdateBrightness(b);
-        g_TrayIcon.SyncExtraTrayIcons(true);
-        g_FlyoutWindow.RefreshOnDisplayChange();
-        ScheduleManager::CheckPowerRules(false, false);
-        ScheduleManager::Refresh();
-    }
+
+        if (!s_shuttingDown.load(std::memory_order_acquire))
+        {
+            bool enqueued = dq.TryEnqueue([]()
+            {
+                auto resetInFlight = []() { s_wakeResyncInFlight.store(false, std::memory_order_release); };
+                if (!g_hMainWnd || s_shuttingDown.load(std::memory_order_acquire) ||
+                    !g_MonitorManager.IsDisplayPoweredOn())
+                {
+                    resetInFlight();
+                    return;
+                }
+                if (g_OverlayWindow.HasPendingChange() || g_FlyoutWindow.IsInteracting())
+                {
+                    resetInFlight();
+                    return;
+                }
+                g_MonitorManager.RefreshExternalPowerStatesAsync();
+                int b = g_MonitorManager.GetTargetControlBrightness(L"__SYNC__");
+                g_TrayIcon.UpdateBrightness(b);
+                g_TrayIcon.SyncExtraTrayIcons(true);
+                g_FlyoutWindow.RefreshOnDisplayChange();
+                ScheduleManager::CheckPowerRules(false, false);
+                ScheduleManager::Refresh();
+                resetInFlight();
+            });
+            if (!enqueued)
+            {
+                s_wakeResyncInFlight.store(false, std::memory_order_release);
+            }
+        }
+        else
+        {
+            s_wakeResyncInFlight.store(false, std::memory_order_release);
+        }
+    });
 }
 
 static void OnPowerStatusResyncTick()
@@ -432,6 +548,15 @@ static void OnPowerStatusResyncTick()
         return;
     }
 
+    const auto preMainCfg = g_Settings.GetEffectiveMonitorConfig(g_Settings.mainMonitorId);
+    if (preMainCfg.scheduleBatteryEnabled || preMainCfg.scheduleEnergySaverEnabled)
+    {
+        StopTimer(s_powerStatusResyncTimer);
+        return;
+    }
+
+    int prevSyncB = g_MonitorManager.GetTargetControlBrightness(L"__SYNC__");
+
     bool expected = false;
     if (!s_powerResyncInFlight.compare_exchange_strong(expected, true))
     {
@@ -450,40 +575,51 @@ static void OnPowerStatusResyncTick()
         s_powerResyncThread.join();
     }
 
-    s_powerResyncThread = std::thread([dq]()
+    s_powerResyncThread = std::thread([dq, prevSyncB]()
     {
         g_MonitorManager.Reinitialize();
 
         if (!s_shuttingDown.load(std::memory_order_acquire))
         {
-            dq.TryEnqueue([]()
+            bool enqueued = dq.TryEnqueue([prevSyncB]()
             {
+                auto resetInFlight = []() { s_powerResyncInFlight.store(false, std::memory_order_release); };
                 if (!g_hMainWnd || s_shuttingDown.load(std::memory_order_acquire) ||
                     !g_MonitorManager.IsDisplayPoweredOn() || g_MonitorManager.IsRemoteSession())
                 {
+                    resetInFlight();
                     return;
                 }
                 if (g_OverlayWindow.HasPendingChange() || g_FlyoutWindow.IsInteracting())
                 {
+                    resetInFlight();
                     return;
                 }
                 const auto mainCfg = g_Settings.GetEffectiveMonitorConfig(g_Settings.mainMonitorId);
                 if (mainCfg.scheduleBatteryEnabled || mainCfg.scheduleEnergySaverEnabled)
                 {
+                    resetInFlight();
                     return;
                 }
                 int syncB = g_MonitorManager.GetTargetControlBrightness(L"__SYNC__");
-                if (g_MonitorManager.IsMainDisplayInternal())
+                if (syncB != prevSyncB && g_MonitorManager.IsMainDisplayInternal())
                 {
                     g_MonitorManager.SetMonitorBrightnessTarget(L"__SYNC__", syncB, true, false);
                 }
                 g_TrayIcon.UpdateBrightness(syncB);
                 g_TrayIcon.SyncExtraTrayIcons(true);
                 g_FlyoutWindow.SetBrightness(syncB, false);
+                resetInFlight();
             });
+            if (!enqueued)
+            {
+                s_powerResyncInFlight.store(false, std::memory_order_release);
+            }
         }
-
-        s_powerResyncInFlight.store(false, std::memory_order_release);
+        else
+        {
+            s_powerResyncInFlight.store(false, std::memory_order_release);
+        }
     });
 }
 
@@ -634,13 +770,100 @@ static void StartPresetToggleReleaseTimer()
     s_presetToggleReleaseTimer.Start();
 }
 
+static void ApplyCliBrightnessTargets(const CliCommand& cmd, const std::vector<std::wstring>& targets)
+{
+    if (targets.empty()) return;
+    const bool batchOsd = (targets.size() > 1 && cmd.showOsd);
+    const bool itemShowOsd = batchOsd ? false : cmd.showOsd;
+    std::vector<std::pair<std::wstring, int>> osdTargets;
+    if (batchOsd) osdTargets.reserve(targets.size());
+
+    if (cmd.action == CliAction::Toggle)
+    {
+        g_OverlayWindow.ApplyPendingBrightness();
+        g_FlyoutWindow.ApplyPendingBrightness();
+    }
+
+    for (const auto& tgt : targets)
+    {
+        const auto& effCfg = g_Settings.GetEffectiveMonitorConfig(tgt.empty() ? g_Settings.mainMonitorId : tgt);
+        switch (cmd.action)
+        {
+        case CliAction::SetBrightness:
+            if (cmd.value >= 0 && cmd.value <= 100)
+            {
+                g_OverlayWindow.TriggerBrightnessSetForTarget(tgt, cmd.value, itemShowOsd);
+                if (batchOsd)
+                {
+                    int minB = 0, maxB = 100;
+                    g_MonitorManager.GetTargetBounds(tgt, minB, maxB);
+                    osdTargets.emplace_back(tgt, (std::clamp)(cmd.value, minB, maxB));
+                }
+            }
+            break;
+        case CliAction::StepUp:
+        case CliAction::StepDown:
+        {
+            int step = (cmd.value >= 0) ? cmd.value : effCfg.hotkeyStep;
+            int delta = (cmd.action == CliAction::StepUp) ? +step : -step;
+            int predicted = 0;
+            if (batchOsd)
+            {
+                g_FlyoutWindow.ApplyPendingBrightness();
+                g_OverlayWindow.ApplyPendingBrightness();
+                int minB = 0, maxB = 100;
+                g_MonitorManager.GetTargetBounds(tgt, minB, maxB);
+                int cur = g_MonitorManager.GetTargetControlBrightness(tgt);
+                predicted = (std::clamp)(cur + delta, minB, maxB);
+            }
+            g_OverlayWindow.TriggerBrightnessDeltaForTarget(tgt, delta, itemShowOsd);
+            if (batchOsd)
+            {
+                osdTargets.emplace_back(tgt, predicted);
+            }
+            break;
+        }
+        case CliAction::Preset1:
+        case CliAction::Preset2:
+        {
+            int target = (cmd.action == CliAction::Preset1) ? effCfg.hotkeyPreset1Brightness : effCfg.hotkeyPreset2Brightness;
+            g_OverlayWindow.TriggerBrightnessSetForTarget(tgt, target, itemShowOsd);
+            if (batchOsd)
+            {
+                int minB = 0, maxB = 100;
+                g_MonitorManager.GetTargetBounds(tgt, minB, maxB);
+                osdTargets.emplace_back(tgt, (std::clamp)(target, minB, maxB));
+            }
+            break;
+        }
+        case CliAction::Toggle:
+        {
+            int target = ResolvePresetToggleTarget(tgt, effCfg);
+            g_OverlayWindow.TriggerBrightnessSetForTarget(tgt, target, itemShowOsd);
+            if (batchOsd)
+            {
+                osdTargets.emplace_back(tgt, target);
+            }
+            break;
+        }
+        default:
+            break;
+        }
+    }
+
+    if (batchOsd && !osdTargets.empty())
+    {
+        g_OverlayWindow.ShowBatchOsd(osdTargets);
+    }
+}
+
 static LRESULT CALLBACK MainWndProc(HWND hwnd, UINT uMsg, WPARAM wParam, LPARAM lParam)
 {
     try
     {
         if (uMsg == g_uTaskbarRestartMsg && g_uTaskbarRestartMsg != 0)
         {
-            int b = g_MonitorManager.GetCachedBrightness();
+            int b = g_MonitorManager.GetTargetControlBrightness(L"__SYNC__");
             g_TrayIcon.Destroy();
             g_TrayIcon.Create(hwnd, WM_APP_TRAYMSG, 1);
             g_TrayIcon.UpdateBrightness(b);
@@ -696,77 +919,35 @@ static LRESULT CALLBACK MainWndProc(HWND hwnd, UINT uMsg, WPARAM wParam, LPARAM 
             {
             case CliAction::GetBrightness:
             {
-                std::wstring resolvedId;
-                int b = (!cmd.monitorSelector.empty() && ResolveCliMonitorTarget(g_MonitorManager, cmd.monitorSelector, resolvedId))
-                    ? g_MonitorManager.GetTargetControlBrightness(resolvedId)
-                    : g_MonitorManager.GetCachedBrightness();
+                int b = 0;
+                if (!cmd.monitorSelector.empty())
+                {
+                    std::wstring resolvedId;
+                    if (!ResolveCliMonitorTarget(g_MonitorManager, cmd.monitorSelector, resolvedId))
+                    {
+                        return 0;
+                    }
+                    b = g_MonitorManager.GetTargetControlBrightness(resolvedId);
+                }
+                else if (g_OverlayWindow.HasPendingChange() || g_FlyoutWindow.IsInteracting())
+                {
+                    b = g_MonitorManager.GetCachedBrightness();
+                }
+                else
+                {
+                    b = g_MonitorManager.GetCurrentBrightness();
+                }
                 return (LRESULT)(b + 1); // +1 offset so 0% brightness returns non-zero
             }
             case CliAction::SetBrightness:
-            {
-                if (g_MonitorManager.IsRemoteSession()) return 0;
-                if (cmd.value >= 0 && cmd.value <= 100)
-                {
-                    for (const auto& tgt : getCliTargets())
-                    {
-                        g_OverlayWindow.TriggerBrightnessSetForTarget(tgt, cmd.value, cmd.showOsd);
-                    }
-                }
-                return 1;
-            }
             case CliAction::StepUp:
-            {
-                if (g_MonitorManager.IsRemoteSession()) return 0;
-                for (const auto& tgt : getCliTargets())
-                {
-                    const auto& effCfg = g_Settings.GetEffectiveMonitorConfig(tgt.empty() ? g_Settings.mainMonitorId : tgt);
-                    int delta = (cmd.value >= 0) ? cmd.value : effCfg.hotkeyStep;
-                    g_OverlayWindow.TriggerBrightnessDeltaForTarget(tgt, +delta, cmd.showOsd);
-                }
-                return 1;
-            }
             case CliAction::StepDown:
-            {
-                if (g_MonitorManager.IsRemoteSession()) return 0;
-                for (const auto& tgt : getCliTargets())
-                {
-                    const auto& effCfg = g_Settings.GetEffectiveMonitorConfig(tgt.empty() ? g_Settings.mainMonitorId : tgt);
-                    int delta = (cmd.value >= 0) ? cmd.value : effCfg.hotkeyStep;
-                    g_OverlayWindow.TriggerBrightnessDeltaForTarget(tgt, -delta, cmd.showOsd);
-                }
-                return 1;
-            }
             case CliAction::Preset1:
-            {
-                if (g_MonitorManager.IsRemoteSession()) return 0;
-                for (const auto& tgt : getCliTargets())
-                {
-                    const auto& effCfg = g_Settings.GetEffectiveMonitorConfig(tgt.empty() ? g_Settings.mainMonitorId : tgt);
-                    g_OverlayWindow.TriggerBrightnessSetForTarget(tgt, effCfg.hotkeyPreset1Brightness, cmd.showOsd);
-                }
-                return 1;
-            }
             case CliAction::Preset2:
-            {
-                if (g_MonitorManager.IsRemoteSession()) return 0;
-                for (const auto& tgt : getCliTargets())
-                {
-                    const auto& effCfg = g_Settings.GetEffectiveMonitorConfig(tgt.empty() ? g_Settings.mainMonitorId : tgt);
-                    g_OverlayWindow.TriggerBrightnessSetForTarget(tgt, effCfg.hotkeyPreset2Brightness, cmd.showOsd);
-                }
-                return 1;
-            }
             case CliAction::Toggle:
             {
                 if (g_MonitorManager.IsRemoteSession()) return 0;
-                g_OverlayWindow.ApplyPendingBrightness();
-                g_FlyoutWindow.ApplyPendingBrightness();
-                for (const auto& tgt : getCliTargets())
-                {
-                    const auto& effCfg = g_Settings.GetEffectiveMonitorConfig(tgt.empty() ? g_Settings.mainMonitorId : tgt);
-                    int target = ResolvePresetToggleTarget(tgt, effCfg);
-                    g_OverlayWindow.TriggerBrightnessSetForTarget(tgt, target, cmd.showOsd);
-                }
+                ApplyCliBrightnessTargets(cmd, getCliTargets());
                 return 1;
             }
             case CliAction::ShowFlyout:
@@ -836,6 +1017,11 @@ static LRESULT CALLBACK MainWndProc(HWND hwnd, UINT uMsg, WPARAM wParam, LPARAM 
         {
             return 0;
         }
+        if (lParam == 1)
+        {
+            int extB = (std::clamp)(static_cast<int>(wParam), 0, 100);
+            g_MonitorManager.SetMonitorBrightnessTarget(L"__SYNC__", extB, true);
+        }
         ScheduleManager::OnMonitorsReady();
         int curB = g_MonitorManager.GetTargetControlBrightness(L"__SYNC__");
         g_TrayIcon.UpdateBrightness(curB);
@@ -851,7 +1037,7 @@ static LRESULT CALLBACK MainWndProc(HWND hwnd, UINT uMsg, WPARAM wParam, LPARAM 
         {
             return 0;
         }
-        g_TrayIcon.UpdateBrightness(g_MonitorManager.GetCachedBrightness());
+        g_TrayIcon.UpdateBrightness(g_MonitorManager.GetTargetControlBrightness(L"__SYNC__"));
         g_TrayIcon.SyncExtraTrayIcons(true);
         if (wParam != 0 || g_FlyoutWindow.IsVisible())
         {
@@ -1043,6 +1229,12 @@ static LRESULT CALLBACK MainWndProc(HWND hwnd, UINT uMsg, WPARAM wParam, LPARAM 
                 s_simTimer.Start();
             }
         }
+        return 0;
+    }
+
+    case WM_APP_TRAY_REFRESH_RECTS:
+    {
+        g_TrayIcon.RefreshWheelHookRects();
         return 0;
     }
 
@@ -1338,12 +1530,8 @@ static LRESULT CALLBACK MainWndProc(HWND hwnd, UINT uMsg, WPARAM wParam, LPARAM 
     case WM_DEVICECHANGE:
     {
         // DBT_DEVNODES_CHANGED (0x0007) fires for any device node change (USB, audio, Bluetooth, etc.),
-        // so only schedule a lightweight background monitor re-check instead of blocking the UI thread
-        // or tearing down tray/hotkey resources (real GPU/DWM resets fire WM_DISPLAYCHANGE / WM_DWMCOMPOSITIONCHANGED).
-        if (wParam == DBT_DEVNODES_CHANGED)
-        {
-            g_MonitorManager.OnDisplayChanged();
-        }
+        // so do not trigger DDC/CI re-enumeration here. Real display/GPU topology changes fire
+        // WM_DISPLAYCHANGE / WM_DWMCOMPOSITIONCHANGED.
         return 0;
     }
 
@@ -1385,7 +1573,7 @@ static LRESULT CALLBACK MainWndProc(HWND hwnd, UINT uMsg, WPARAM wParam, LPARAM 
                 s_pendingPowerResume = true;
                 g_MonitorManager.OnPowerResume();
                 SyncPowerStatePollTimer();
-                int b = g_MonitorManager.GetCachedBrightness();
+                int b = g_MonitorManager.GetTargetControlBrightness(L"__SYNC__");
                 g_TrayIcon.UpdateBrightness(b);
                 StartGpuResetTimer(500);
             }
@@ -1425,7 +1613,7 @@ static LRESULT CALLBACK MainWndProc(HWND hwnd, UINT uMsg, WPARAM wParam, LPARAM 
             {
                 g_HotkeyManager.UnregisterAll(hwnd);
                 g_FlyoutWindow.Hide();
-                g_TrayIcon.UpdateBrightness(g_MonitorManager.GetCachedBrightness());
+                g_TrayIcon.UpdateBrightness(g_MonitorManager.GetTargetControlBrightness(L"__SYNC__"));
                 g_TrayIcon.SyncExtraTrayIcons(true);
                 g_TrayIcon.UpdateWheelHook();
                 OnSettingsDisplayChanged();
@@ -1779,61 +1967,28 @@ namespace winrt::ClickBrightness::implementation
                 break;
             case CliAction::ShowFlyout:
             {
-                POINT pt;
-                GetCursorPos(&pt);
-                std::wstring resolvedId;
-                if (!cmd.monitorSelector.empty())
+                if (!g_MonitorManager.IsRemoteSession())
                 {
-                    ResolveCliMonitorTarget(g_MonitorManager, cmd.monitorSelector, resolvedId);
+                    POINT pt;
+                    GetCursorPos(&pt);
+                    std::wstring resolvedId;
+                    if (!cmd.monitorSelector.empty())
+                    {
+                        ResolveCliMonitorTarget(g_MonitorManager, cmd.monitorSelector, resolvedId);
+                    }
+                    g_FlyoutWindow.Show(&pt, resolvedId);
                 }
-                g_FlyoutWindow.Show(&pt, resolvedId);
                 break;
             }
             case CliAction::SetBrightness:
-                if (cmd.value >= 0 && cmd.value <= 100)
-                {
-                    for (const auto& tgt : getColdCliTargets())
-                    {
-                        g_OverlayWindow.TriggerBrightnessSetForTarget(tgt, cmd.value, cmd.showOsd);
-                    }
-                }
-                break;
             case CliAction::StepUp:
-                for (const auto& tgt : getColdCliTargets())
-                {
-                    const auto& effCfg = g_Settings.GetEffectiveMonitorConfig(tgt.empty() ? g_Settings.mainMonitorId : tgt);
-                    int delta = (cmd.value >= 0) ? cmd.value : effCfg.hotkeyStep;
-                    g_OverlayWindow.TriggerBrightnessDeltaForTarget(tgt, +delta, cmd.showOsd);
-                }
-                break;
             case CliAction::StepDown:
-                for (const auto& tgt : getColdCliTargets())
-                {
-                    const auto& effCfg = g_Settings.GetEffectiveMonitorConfig(tgt.empty() ? g_Settings.mainMonitorId : tgt);
-                    int delta = (cmd.value >= 0) ? cmd.value : effCfg.hotkeyStep;
-                    g_OverlayWindow.TriggerBrightnessDeltaForTarget(tgt, -delta, cmd.showOsd);
-                }
-                break;
             case CliAction::Preset1:
-                for (const auto& tgt : getColdCliTargets())
-                {
-                    const auto& effCfg = g_Settings.GetEffectiveMonitorConfig(tgt.empty() ? g_Settings.mainMonitorId : tgt);
-                    g_OverlayWindow.TriggerBrightnessSetForTarget(tgt, effCfg.hotkeyPreset1Brightness, cmd.showOsd);
-                }
-                break;
             case CliAction::Preset2:
-                for (const auto& tgt : getColdCliTargets())
-                {
-                    const auto& effCfg = g_Settings.GetEffectiveMonitorConfig(tgt.empty() ? g_Settings.mainMonitorId : tgt);
-                    g_OverlayWindow.TriggerBrightnessSetForTarget(tgt, effCfg.hotkeyPreset2Brightness, cmd.showOsd);
-                }
-                break;
             case CliAction::Toggle:
-                for (const auto& tgt : getColdCliTargets())
+                if (!g_MonitorManager.IsRemoteSession())
                 {
-                    const auto& effCfg = g_Settings.GetEffectiveMonitorConfig(tgt.empty() ? g_Settings.mainMonitorId : tgt);
-                    int target = ResolvePresetToggleTarget(tgt, effCfg);
-                    g_OverlayWindow.TriggerBrightnessSetForTarget(tgt, target, cmd.showOsd);
+                    ApplyCliBrightnessTargets(cmd, getColdCliTargets());
                 }
                 break;
             default:

@@ -15,6 +15,18 @@ std::recursive_mutex& AppSettings::GetMutex() {
 }
 
 namespace {
+template <typename MapT>
+auto FindMonitorConfigInsensitive(MapT& configs, const std::wstring& monitorId) {
+    auto it = configs.find(monitorId);
+    if (it != configs.end()) return it;
+    for (auto cand = configs.begin(); cand != configs.end(); ++cand) {
+        if (_wcsicmp(cand->first.c_str(), monitorId.c_str()) == 0) {
+            return cand;
+        }
+    }
+    return configs.end();
+}
+
 struct IniFile {
     std::unordered_map<std::wstring, std::unordered_map<std::wstring, std::wstring>> sections;
 
@@ -304,6 +316,7 @@ bool AppSettings::ImportFromFile(const std::wstring& path) {
         hotkeyDelayMs = f.GetInt(L"Delay", L"WaitTimeMs", 1000);
         if (hotkeyDelayMs < 100 || hotkeyDelayMs > 3000) hotkeyDelayMs = 1000;
         disableWmiDelayLimits = (f.GetInt(L"Delay", L"DisableWmiLimits", 0) != 0);
+        disableHdrDelayLimits = (f.GetInt(L"Delay", L"DisableHdrLimits", 0) != 0);
 
         int pctMode = f.GetInt(L"Tray", L"PercentageMode", 0);
         trayPercentageMode = (pctMode >= 0 && pctMode <= 4) ? pctMode : 0;
@@ -434,12 +447,21 @@ bool AppSettings::ImportFromFile(const std::wstring& path) {
     }
 
     // Multi-Monitor Sync & Separate Configs
-    mainMonitorId = iniFile.GetString(L"Monitors", L"MainId", L"");
-    showSeparateInMultiFlyout = (iniFile.GetInt(L"Monitors", L"ShowSeparateInMultiFlyout", 1) != 0);
-    disableTurnedOffControl = (iniFile.GetInt(L"Monitors", L"DisableTurnedOffControl", 0) != 0);
+    if (isImport && !iniFile.HasSection(L"Monitors")) {
+        return true;
+    }
+    std::wstring iniMainId = iniFile.GetString(L"Monitors", L"MainId", L"");
+    if (!isImport || !iniMainId.empty()) {
+        mainMonitorId = iniMainId;
+    }
+    showSeparateInMultiFlyout = (iniFile.GetInt(L"Monitors", L"ShowSeparateInMultiFlyout", showSeparateInMultiFlyout ? 1 : 0) != 0);
+    disableTurnedOffControl = (iniFile.GetInt(L"Monitors", L"DisableTurnedOffControl", disableTurnedOffControl ? 1 : 0) != 0);
 
-    monitorConfigs.clear();
     std::wstring cfgIdsStr = iniFile.GetString(L"Monitors", L"ConfiguredIds", L"");
+    if (isImport && cfgIdsStr.empty()) {
+        return true;
+    }
+    monitorConfigs.clear();
     size_t pos = 0;
     while (pos < cfgIdsStr.length()) {
         size_t end = cfgIdsStr.find(L';', pos);
@@ -689,6 +711,7 @@ bool AppSettings::ExportToFile(const std::wstring& path) const {
     addLine(L"Enabled", hotkeyDelayEnabled ? L"1" : L"0");
     addLine(L"WaitTimeMs", std::to_wstring(hotkeyDelayMs));
     addLine(L"DisableWmiLimits", disableWmiDelayLimits ? L"1" : L"0");
+    addLine(L"DisableHdrLimits", disableHdrDelayLimits ? L"1" : L"0");
 
     addSec(L"Overlay");
     addLine(L"Theme", std::to_wstring(overlayTheme));
@@ -1099,7 +1122,7 @@ std::wstring AppSettings::FormatColor(COLORREF c) {
 
 bool AppSettings::IsMonitorSelected(const std::wstring& monitorId) const {
     std::lock_guard<std::recursive_mutex> lock(GetMutex());
-    auto it = monitorConfigs.find(monitorId);
+    auto it = FindMonitorConfigInsensitive(monitorConfigs, monitorId);
     if (it != monitorConfigs.end()) {
         return it->second.enabled;
     }
@@ -1141,7 +1164,7 @@ std::wstring AppSettings::SanitizeMonitorName(const std::wstring& name, size_t m
 
 MonitorControlConfig& AppSettings::GetOrCreateMonitorConfig(const std::wstring& monitorId, const std::wstring& defaultName) {
     std::lock_guard<std::recursive_mutex> lock(GetMutex());
-    auto it = monitorConfigs.find(monitorId);
+    auto it = FindMonitorConfigInsensitive(monitorConfigs, monitorId);
     if (it != monitorConfigs.end()) {
         if (it->second.customName.empty() && !defaultName.empty()) {
             it->second.customName = SanitizeMonitorName(defaultName);
@@ -1164,7 +1187,7 @@ MonitorControlConfig& AppSettings::GetOrCreateMonitorConfig(const std::wstring& 
 
 std::optional<MonitorControlConfig> AppSettings::FindMonitorConfig(const std::wstring& monitorId) const {
     std::lock_guard<std::recursive_mutex> lock(GetMutex());
-    auto it = monitorConfigs.find(monitorId);
+    auto it = FindMonitorConfigInsensitive(monitorConfigs, monitorId);
     if (it != monitorConfigs.end()) {
         return it->second;
     }
@@ -1173,7 +1196,7 @@ std::optional<MonitorControlConfig> AppSettings::FindMonitorConfig(const std::ws
 
 void AppSettings::SetMonitorCachedBrightness(const std::wstring& monitorId, int brightness) {
     std::lock_guard<std::recursive_mutex> lock(GetMutex());
-    auto it = monitorConfigs.find(monitorId);
+    auto it = FindMonitorConfigInsensitive(monitorConfigs, monitorId);
     if (it != monitorConfigs.end()) {
         it->second.cachedBrightness = (std::clamp)(brightness, 0, 100);
     }
@@ -1243,21 +1266,13 @@ void AppSettings::ClearMatchingTrayWheelKey(MonitorControlConfig& cfg, UINT vk, 
 
 MonitorControlConfig AppSettings::GetEffectiveMonitorConfig(const std::wstring& monitorId) const {
     std::lock_guard<std::recursive_mutex> lock(GetMutex());
-    auto it = monitorConfigs.find(monitorId);
+    auto it = FindMonitorConfigInsensitive(monitorConfigs, monitorId);
     if (it != monitorConfigs.end() && it->second.controlMode == 1) {
         return it->second;
     }
     MonitorControlConfig result;
     if (!mainMonitorId.empty()) {
-        auto mainIt = monitorConfigs.find(mainMonitorId);
-        if (mainIt == monitorConfigs.end()) {
-            for (auto cand = monitorConfigs.begin(); cand != monitorConfigs.end(); ++cand) {
-                if (_wcsicmp(cand->first.c_str(), mainMonitorId.c_str()) == 0) {
-                    mainIt = cand;
-                    break;
-                }
-            }
-        }
+        auto mainIt = FindMonitorConfigInsensitive(monitorConfigs, mainMonitorId);
         if (mainIt != monitorConfigs.end()) {
             result = mainIt->second;
         }

@@ -53,6 +53,7 @@ struct PowerRuleState {
     bool activeByEnergySaver = false;
     int preBatteryBrightness = -1;
     int preEnergySaverBrightness = -1;
+    int lastAppliedTargetBrightness = -1;
     int lastSolarState = -1;
 };
 
@@ -193,8 +194,8 @@ void Init(HWND hWnd) {
             s_epmHandle = nullptr;
         }
     }
-    Refresh();
     CheckPowerRules(false, true);
+    Refresh();
 }
 
 void Uninit() {
@@ -242,8 +243,8 @@ void OnMonitorsReady() {
         return;
     }
     s_initialMonitorsEvaluated = true;
-    Refresh();
     CheckPowerRules(false, true);
+    Refresh();
 }
 
 TodaySunInfo GetTodaySunInfo(double lat, double lon, int sunriseOffset, int sunsetOffset) {
@@ -615,6 +616,7 @@ void Tick() {
                         int minB = 0, maxB = 100;
                         g_MonitorManager.GetTargetBounds(L"", minB, maxB);
                         targetB = (std::clamp)(targetB, minB, maxB);
+                        pit->second.lastAppliedTargetBrightness = targetB;
                         int currentB = g_MonitorManager.GetTargetControlBrightness(L"");
                         if (mainCfg.scheduleGradualEnabled && currentB != targetB) {
                             GradualTransition tr;
@@ -701,6 +703,7 @@ void Tick() {
                         int minB = 0, maxB = 100;
                         g_MonitorManager.GetTargetBounds(mon.id, minB, maxB);
                         targetB = (std::clamp)(targetB, minB, maxB);
+                        pit->second.lastAppliedTargetBrightness = targetB;
                         int currentB = g_MonitorManager.GetTargetControlBrightness(mon.id);
                         if (cfg->scheduleGradualEnabled && currentB != targetB) {
                             GradualTransition tr;
@@ -861,6 +864,10 @@ static void CheckPowerRulesForTarget(const std::wstring& targetId, const std::ws
 
     int energyTargetB = ResolveTargetBrightness(cfg, cfg.scheduleEnergySaverRestoreMode, cfg.scheduleEnergySaverBrightness);
     int batteryTargetB = ResolveTargetBrightness(cfg, cfg.scheduleBatteryRestoreMode, cfg.scheduleBatteryBrightness);
+    int minB = 0, maxB = 100;
+    g_MonitorManager.GetTargetBounds(targetId, minB, maxB);
+    energyTargetB = (std::clamp)(energyTargetB, minB, maxB);
+    batteryTargetB = (std::clamp)(batteryTargetB, minB, maxB);
     if (cfg.scheduleUseEnergyLevelsOnPowerRules &&
         (cfg.scheduleBatteryRestoreMode == 2 || cfg.scheduleEnergySaverRestoreMode == 2)) {
         if (energyJustActivated || batteryJustActivated || triggeredByToggleChange || st.lastSolarState == -1) {
@@ -886,17 +893,21 @@ static void CheckPowerRulesForTarget(const std::wstring& targetId, const std::ws
     }
 
     if (energyJustActivated) {
+        st.lastAppliedTargetBrightness = energyTargetB;
         ApplyTargetBrightness(targetId, energyTargetB, showEnergyOsd, isMainTarget, &osdTargets);
         return;
     }
     if (batteryJustActivated) {
         if (!energyActive) {
+            st.lastAppliedTargetBrightness = batteryTargetB;
             ApplyTargetBrightness(targetId, batteryTargetB, showBatteryOsd, isMainTarget, &osdTargets);
         }
         return;
     }
 
-    // If user adjusted brightness slider/mode while already in battery/energy saver state
+    // If user adjusted the active rule's brightness/mode while already in battery/energy saver state,
+    // apply the new target; skip re-applying when only the other (inactive) rule was toggled so manual
+    // brightness adjustments are preserved.
     if (triggeredByToggleChange && (energyActive || batteryActive)) {
         if (energyReleased && st.activeByEnergySaver) {
             st.activeByEnergySaver = false;
@@ -907,8 +918,11 @@ static void CheckPowerRulesForTarget(const std::wstring& targetId, const std::ws
             st.preBatteryBrightness = -1;
         }
         int targetB = energyActive ? energyTargetB : batteryTargetB;
-        bool useOsd = energyActive ? showEnergyOsd : showBatteryOsd;
-        ApplyTargetBrightness(targetId, targetB, useOsd, isMainTarget, &osdTargets);
+        if (st.lastAppliedTargetBrightness != targetB) {
+            bool useOsd = energyActive ? showEnergyOsd : showBatteryOsd;
+            st.lastAppliedTargetBrightness = targetB;
+            ApplyTargetBrightness(targetId, targetB, useOsd, isMainTarget, &osdTargets);
+        }
         return;
     }
 
@@ -926,15 +940,16 @@ static void CheckPowerRulesForTarget(const std::wstring& targetId, const std::ws
             // Battery rule is still active: keep battery brightness (unless battery was also released
             // or the user manually adjusted brightness away from the Energy Saver target)
             if (!batteryReleased) {
-                int minB = 0, maxB = 100;
-                g_MonitorManager.GetTargetBounds(targetId, minB, maxB);
-                int clampedEnergyTargetB = (std::clamp)(energyTargetB, minB, maxB);
-                if (curB == clampedEnergyTargetB) {
+                if (curB == energyTargetB) {
+                    st.lastAppliedTargetBrightness = batteryTargetB;
                     ApplyTargetBrightness(targetId, batteryTargetB, showEnergyOsd, isMainTarget, &osdTargets);
+                } else {
+                    st.lastAppliedTargetBrightness = -1;
                 }
                 return;
             }
         } else if (!(batteryReleased && st.activeByBattery)) {
+            st.lastAppliedTargetBrightness = -1;
             ApplyTargetBrightness(targetId, restoredB, showEnergyOsd, isMainTarget, &osdTargets);
         }
     }
@@ -950,6 +965,7 @@ static void CheckPowerRulesForTarget(const std::wstring& targetId, const std::ws
         st.preBatteryBrightness = -1;
 
         if (!energyActive) {
+            st.lastAppliedTargetBrightness = -1;
             ApplyTargetBrightness(targetId, restoredB, showBatteryOsd, isMainTarget, &osdTargets);
         }
     }

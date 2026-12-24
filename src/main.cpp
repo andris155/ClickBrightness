@@ -95,7 +95,7 @@ int WINAPI wWinMain(_In_ HINSTANCE hInstance, _In_opt_ HINSTANCE hPrevInstance, 
     bool usedAppInstance = false;
     try
     {
-        auto mainInstance = winrt::Microsoft::Windows::AppLifecycle::AppInstance::FindOrRegisterForKey(L"ClickBrightness_" APP_VERSION_V_WSTR L"_SingleInstance");
+        auto mainInstance = winrt::Microsoft::Windows::AppLifecycle::AppInstance::FindOrRegisterForKey(L"ClickBrightness_SingleInstance");
         usedAppInstance = true;
         if (!mainInstance.IsCurrent())
         {
@@ -104,7 +104,7 @@ int WINAPI wWinMain(_In_ HINSTANCE hInstance, _In_opt_ HINSTANCE hPrevInstance, 
     }
     catch (...)
     {
-        hMutex = CreateMutexW(NULL, TRUE, L"ClickBrightness_" APP_VERSION_V_WSTR L"_SingleInstance_Mutex");
+        hMutex = CreateMutexW(NULL, TRUE, L"ClickBrightness_SingleInstance_Mutex");
         alreadyRunning = (GetLastError() == ERROR_ALREADY_EXISTS);
     }
 
@@ -154,6 +154,12 @@ int WINAPI wWinMain(_In_ HINSTANCE hInstance, _In_opt_ HINSTANCE hPrevInstance, 
                     if (hMutex) CloseHandle(hMutex);
                     return b;
                 }
+                if (!cmd.monitorSelector.empty())
+                {
+                    PrintToConsole(L"Error: Monitor not found: " + cmd.monitorSelector + L"\r\n");
+                    if (hMutex) CloseHandle(hMutex);
+                    return 1;
+                }
             }
         }
         else
@@ -192,10 +198,23 @@ int WINAPI wWinMain(_In_ HINSTANCE hInstance, _In_opt_ HINSTANCE hPrevInstance, 
         g_Settings.Load();
         MonitorManager monMgr;
         monMgr.Reinitialize();
-        std::wstring targetId;
-        int b = (!cmd.monitorSelector.empty() && ResolveCliMonitorTarget(monMgr, cmd.monitorSelector, targetId))
-            ? monMgr.GetTargetControlBrightness(targetId)
-            : monMgr.GetCurrentBrightness();
+        int b = 0;
+        if (!cmd.monitorSelector.empty())
+        {
+            std::wstring targetId;
+            if (!ResolveCliMonitorTarget(monMgr, cmd.monitorSelector, targetId))
+            {
+                PrintToConsole(L"Error: Monitor not found: " + cmd.monitorSelector + L"\r\n");
+                monMgr.Cleanup();
+                if (hMutex) { ReleaseMutex(hMutex); CloseHandle(hMutex); }
+                return 1;
+            }
+            b = monMgr.GetTargetControlBrightness(targetId);
+        }
+        else
+        {
+            b = monMgr.GetCurrentBrightness();
+        }
         PrintToConsole(L"Current Brightness: " + std::to_wstring(b) + L"%\r\n");
         monMgr.Cleanup();
         if (hMutex) { ReleaseMutex(hMutex); CloseHandle(hMutex); }

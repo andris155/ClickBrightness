@@ -64,6 +64,8 @@ static HWND s_hookOwnerWnd = NULL;
 static int s_wheelRemainder = 0;
 static UINT s_wheelLastUid = 0;
 static ULONGLONG s_wheelLastTick = 0;
+static std::atomic<ULONGLONG> s_lastRectRefreshTick{ 0 };
+static std::atomic<ULONGLONG> s_lastHookRectRefreshRequestTick{ 0 };
 
 static constexpr UINT kWheelBindingTokenFlag = 0x80000000u;
 
@@ -136,6 +138,15 @@ static LRESULT CALLBACK TrayWheelHookProc(int nCode, WPARAM wParam, LPARAM lPara
                 }
                 if (hOwner && !slots.empty())
                 {
+                    ULONGLONG refreshNow = GetTickCount64();
+                    ULONGLONG lastRefresh = s_lastRectRefreshTick.load(std::memory_order_relaxed);
+                    ULONGLONG lastReq = s_lastHookRectRefreshRequestTick.load(std::memory_order_relaxed);
+                    if ((refreshNow - lastRefresh) >= 150 && (refreshNow - lastReq) >= 150)
+                    {
+                        s_lastHookRectRefreshRequestTick.store(refreshNow, std::memory_order_relaxed);
+                        PostMessageW(hOwner, WM_APP_TRAY_REFRESH_RECTS, 0, 0);
+                    }
+
                     short delta = static_cast<short>(HIWORD(p->mouseData));
                     if (delta != 0)
                     {
@@ -764,17 +775,29 @@ void TrayIcon::UpdateWheelHook() {
             newBindings.push_back(std::move(b));
         }
 
-        // Collect separate-mode monitor bindings targeting the main tray icon
+        // Collect separate-mode monitor bindings targeting the main tray icon (only connected/active monitors)
         {
+            const auto connectedMonitors = g_MonitorManager.GetMonitors();
             std::lock_guard<std::recursive_mutex> cfgLock(AppSettings::GetMutex());
-            for (const auto& kv : g_Settings.monitorConfigs) {
-                if (_wcsicmp(kv.first.c_str(), g_Settings.mainMonitorId.c_str()) == 0) continue;
-                const auto& cfg = kv.second;
+            for (const auto& mon : connectedMonitors) {
+                if (_wcsicmp(mon.id.c_str(), g_Settings.mainMonitorId.c_str()) == 0) continue;
+                if (g_Settings.disableTurnedOffControl && mon.isPoweredOff) continue;
+                auto it = g_Settings.monitorConfigs.find(mon.id);
+                if (it == g_Settings.monitorConfigs.end()) {
+                    for (auto cand = g_Settings.monitorConfigs.begin(); cand != g_Settings.monitorConfigs.end(); ++cand) {
+                        if (_wcsicmp(cand->first.c_str(), mon.id.c_str()) == 0) {
+                            it = cand;
+                            break;
+                        }
+                    }
+                }
+                if (it == g_Settings.monitorConfigs.end()) continue;
+                const auto& cfg = it->second;
                 if (!cfg.enabled || cfg.controlMode != 1) continue;
                 if (cfg.trayMainWheelEnabled && cfg.trayMainWheelKey != 0) {
                     MainTrayKeyBinding b;
-                    b.token = getStableToken(kv.first);
-                    b.targetMonitorId = kv.first;
+                    b.token = getStableToken(mon.id);
+                    b.targetMonitorId = mon.id;
                     b.key = cfg.trayMainWheelKey;
                     b.mods = cfg.trayMainWheelMods;
                     b.step = (std::clamp)(cfg.trayMainWheelStep, 1, 50);
@@ -824,6 +847,7 @@ void TrayIcon::UpdateWheelHook() {
         s_hookOwnerWnd = m_created ? m_hOwnerWnd : NULL;
         s_hookSlots.swap(newSlots);
         s_wheelBindings.swap(newBindings);
+        s_lastRectRefreshTick.store(GetTickCount64(), std::memory_order_relaxed);
     }
 
     if (anyWheel) {
@@ -866,6 +890,7 @@ void TrayIcon::RefreshWheelHookRects() {
                 }
             }
         }
+        s_lastRectRefreshTick.store(GetTickCount64(), std::memory_order_relaxed);
     }
 }
 

@@ -183,6 +183,7 @@ struct AppSettings {
     bool hotkeyDelayEnabled = true;    // Default: ON
     int hotkeyDelayMs = 1000;          // Default: 1000 ms (1 second)
     bool disableWmiDelayLimits = false; // Default: OFF (bypass debounce delays for WMI-only targets)
+    bool disableHdrDelayLimits = false; // Default: OFF (bypass debounce delays for HDR SDR white level targets)
 
     // Hotkey Continuous Repeat / Hold Interval (throttle)
     int hotkeyRepeatIntervalMs = 90;   // Default: 90 ms (~11 steps/sec, ~1.8s for 0-100% with step=5)
