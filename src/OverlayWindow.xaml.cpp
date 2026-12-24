@@ -28,9 +28,10 @@ namespace winrt::ClickBrightness::implementation
 {
     static bool AreSameTarget(const std::wstring& a, const std::wstring& b)
     {
-        auto isSync = [](const std::wstring& id) {
+        const std::wstring effMainId = g_MonitorManager.GetEffectiveMainMonitorId();
+        auto isSync = [&effMainId](const std::wstring& id) {
             return id.empty() || _wcsicmp(id.c_str(), L"__SYNC__") == 0 ||
-                   (!g_Settings.mainMonitorId.empty() && _wcsicmp(id.c_str(), g_Settings.mainMonitorId.c_str()) == 0);
+                   (!effMainId.empty() && _wcsicmp(id.c_str(), effMainId.c_str()) == 0);
         };
         return (isSync(a) && isSync(b)) || _wcsicmp(a.c_str(), b.c_str()) == 0;
     }
@@ -185,7 +186,7 @@ namespace winrt::ClickBrightness::implementation
     {
         bool isDark = ThemeHelper::IsOverlayInDarkMode(g_Settings.overlayTheme);
         int curTrans = g_Settings.transparencyEnabled ? 1 : 0;
-        const auto mainCfg = g_Settings.GetEffectiveMonitorConfig(g_Settings.mainMonitorId);
+        const auto mainCfg = g_Settings.GetEffectiveMonitorConfig(g_MonitorManager.GetEffectiveMainMonitorId());
         COLORREF accCol = mainCfg.overlayUseWindowsAccent
             ? ThemeHelper::GetAccentColors().GetForTheme(!isDark)
             : ((mainCfg.overlayUseDualColors && isDark) ? mainCfg.overlayAccentColorDark : mainCfg.overlayAccentColor);
@@ -629,7 +630,7 @@ namespace winrt::ClickBrightness::implementation
         ScheduleManager::CancelGradualTransition(targetMonitorId);
 
         const auto& effCfg = targetMonitorId.empty()
-            ? g_Settings.GetEffectiveMonitorConfig(g_Settings.mainMonitorId)
+            ? g_Settings.GetEffectiveMonitorConfig(g_MonitorManager.GetEffectiveMainMonitorId())
             : g_Settings.GetEffectiveMonitorConfig(targetMonitorId);
 
         bool dndSuppressed = (g_Settings.osdSuppressOnDnd && ThemeHelper::IsDoNotDisturbActive());
@@ -1063,7 +1064,6 @@ namespace winrt::ClickBrightness::implementation
     {
         if (m_hideTimer) m_hideTimer.Stop();
         if (m_uncloakTimer) m_uncloakTimer.Stop();
-        ApplyPendingBrightness();
 
         if (m_isVisible)
         {

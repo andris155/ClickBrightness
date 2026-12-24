@@ -113,6 +113,36 @@ static bool IsEnergySaverEnabled() {
     return false;
 }
 
+static std::wstring ResolveConfigMonitorId(const std::wstring& targetId) {
+    if (targetId.empty() || _wcsicmp(targetId.c_str(), L"__SYNC__") == 0) {
+        return g_MonitorManager.GetEffectiveMainMonitorId();
+    }
+    return targetId;
+}
+
+static void PersistPrePowerBrightness(const std::wstring& targetId, int preBattery, int preEnergySaver) {
+    std::wstring monId = ResolveConfigMonitorId(targetId);
+    if (monId.empty()) return;
+    bool changed = false;
+    {
+        std::lock_guard<std::recursive_mutex> cfgLock(AppSettings::GetMutex());
+        auto& cfg = g_Settings.GetOrCreateMonitorConfig(monId);
+        int nb = (preBattery >= 0) ? (std::clamp)(preBattery, 0, 100) : -1;
+        int ne = (preEnergySaver >= 0) ? (std::clamp)(preEnergySaver, 0, 100) : -1;
+        if (cfg.preBatteryBrightness != nb) {
+            cfg.preBatteryBrightness = nb;
+            changed = true;
+        }
+        if (cfg.preEnergySaverBrightness != ne) {
+            cfg.preEnergySaverBrightness = ne;
+            changed = true;
+        }
+    }
+    if (changed) {
+        g_Settings.Save();
+    }
+}
+
 static void ApplyTargetBrightness(const std::wstring& targetId, int targetB, bool showOsdFlag, bool isMainTarget,
                                   std::vector<std::pair<std::wstring, int>>* outOsdTargets = nullptr) {
     int minB = 0, maxB = 100;
@@ -552,6 +582,9 @@ void Tick() {
         g_MonitorManager.IsSessionLocked() || g_MonitorManager.IsRemoteSession()) {
         return;
     }
+    if (g_OverlayWindow.HasPendingChange() || g_FlyoutWindow.IsInteracting()) {
+        return;
+    }
     s_initialMonitorsEvaluated = true;
 
     ProcessGradualTransitions();
@@ -561,8 +594,9 @@ void Tick() {
     std::vector<std::pair<std::wstring, int>> osdTargets;
 
     // 1. Main Display / Sync Group
-    if (!g_Settings.mainMonitorId.empty()) {
-        const auto mainCfg = g_Settings.GetEffectiveMonitorConfig(g_Settings.mainMonitorId);
+    const std::wstring effMainId = g_MonitorManager.GetEffectiveMainMonitorId();
+    if (!effMainId.empty()) {
+        const auto mainCfg = g_Settings.GetEffectiveMonitorConfig(effMainId);
         int desired = -1;
         int rawTargetB = 0;
         if (!GetDesiredStateAndBrightnessForConfig(mainCfg, desired, rawTargetB)) {
@@ -580,6 +614,7 @@ void Tick() {
                     { std::lock_guard<std::mutex> lock(s_gradualMutex); s_gradualTransitions.erase(L"__SYNC__"); }
                     if (pit->second.activeByBattery) pit->second.preBatteryBrightness = targetB;
                     if (pit->second.activeByEnergySaver) pit->second.preEnergySaverBrightness = targetB;
+                    PersistPrePowerBrightness(L"", pit->second.preBatteryBrightness, pit->second.preEnergySaverBrightness);
                 } else {
                     int currentB = g_MonitorManager.GetTargetControlBrightness(L"");
                     bool isLiveTransition = (it != s_lastEvaluatedStates.end());
@@ -642,7 +677,7 @@ void Tick() {
 
     // 2. Separate-mode non-main monitors
     for (const auto& mon : g_MonitorManager.GetMonitors()) {
-        if (!g_Settings.mainMonitorId.empty() && _wcsicmp(mon.id.c_str(), g_Settings.mainMonitorId.c_str()) == 0) {
+        if (!effMainId.empty() && _wcsicmp(mon.id.c_str(), effMainId.c_str()) == 0) {
             continue;
         }
         const auto cfg = g_Settings.FindMonitorConfig(mon.id);
@@ -667,6 +702,7 @@ void Tick() {
                     { std::lock_guard<std::mutex> lock(s_gradualMutex); s_gradualTransitions.erase(mon.id); }
                     if (pit->second.activeByBattery) pit->second.preBatteryBrightness = targetB;
                     if (pit->second.activeByEnergySaver) pit->second.preEnergySaverBrightness = targetB;
+                    PersistPrePowerBrightness(mon.id, pit->second.preBatteryBrightness, pit->second.preEnergySaverBrightness);
                 } else {
                     int currentB = g_MonitorManager.GetTargetControlBrightness(mon.id);
                     bool isLiveTransition = (it != s_lastEvaluatedStates.end());
@@ -742,10 +778,14 @@ void Refresh() {
 }
 
 void CancelGradualTransition(const std::wstring& targetId) {
+    bool isSyncTarget = targetId.empty() || _wcsicmp(targetId.c_str(), L"__SYNC__") == 0;
+    if (!isSyncTarget) {
+        const std::wstring effMainId = g_MonitorManager.GetEffectiveMainMonitorId();
+        isSyncTarget = (!effMainId.empty() && _wcsicmp(targetId.c_str(), effMainId.c_str()) == 0);
+    }
     std::lock_guard<std::mutex> lock(s_gradualMutex);
     if (s_gradualTransitions.empty()) return;
-    if (targetId.empty() || _wcsicmp(targetId.c_str(), L"__SYNC__") == 0 ||
-        (!g_Settings.mainMonitorId.empty() && _wcsicmp(targetId.c_str(), g_Settings.mainMonitorId.c_str()) == 0)) {
+    if (isSyncTarget) {
         s_gradualTransitions.erase(L"__SYNC__");
         return;
     }
@@ -837,6 +877,24 @@ static void CheckPowerRulesForTarget(const std::wstring& targetId, const std::ws
     bool batteryActive = cfg.scheduleBatteryEnabled && onBattery;
     bool energyActive = cfg.scheduleEnergySaverEnabled && energySaver;
 
+    if (!st.initialized) {
+        if (batteryActive && cfg.preBatteryBrightness >= 0) {
+            st.preBatteryBrightness = cfg.preBatteryBrightness;
+            st.activeByBattery = true;
+        }
+        if (energyActive && cfg.preEnergySaverBrightness >= 0) {
+            st.preEnergySaverBrightness = cfg.preEnergySaverBrightness;
+            st.activeByEnergySaver = true;
+        }
+        if ((!batteryActive && cfg.preBatteryBrightness >= 0) ||
+            (!energyActive && cfg.preEnergySaverBrightness >= 0)) {
+            PersistPrePowerBrightness(
+                targetId,
+                batteryActive ? st.preBatteryBrightness : -1,
+                energyActive ? st.preEnergySaverBrightness : -1);
+        }
+    }
+
     bool batteryJustActivated = batteryActive && (!st.initialized || !st.lastOnBattery || (triggeredByToggleChange && !st.activeByBattery));
     bool energyJustActivated = energyActive && (!st.initialized || !st.lastEnergySaver || (triggeredByToggleChange && !st.activeByEnergySaver));
 
@@ -894,14 +952,18 @@ static void CheckPowerRulesForTarget(const std::wstring& targetId, const std::ws
 
     if (energyJustActivated) {
         st.lastAppliedTargetBrightness = energyTargetB;
+        PersistPrePowerBrightness(targetId, st.preBatteryBrightness, st.preEnergySaverBrightness);
         ApplyTargetBrightness(targetId, energyTargetB, showEnergyOsd, isMainTarget, &osdTargets);
         return;
     }
     if (batteryJustActivated) {
         if (!energyActive) {
             st.lastAppliedTargetBrightness = batteryTargetB;
+            PersistPrePowerBrightness(targetId, st.preBatteryBrightness, st.preEnergySaverBrightness);
             ApplyTargetBrightness(targetId, batteryTargetB, showBatteryOsd, isMainTarget, &osdTargets);
+            return;
         }
+        PersistPrePowerBrightness(targetId, st.preBatteryBrightness, st.preEnergySaverBrightness);
         return;
     }
 
@@ -917,6 +979,7 @@ static void CheckPowerRulesForTarget(const std::wstring& targetId, const std::ws
             st.activeByBattery = false;
             st.preBatteryBrightness = -1;
         }
+        PersistPrePowerBrightness(targetId, st.preBatteryBrightness, st.preEnergySaverBrightness);
         int targetB = energyActive ? energyTargetB : batteryTargetB;
         if (st.lastAppliedTargetBrightness != targetB) {
             bool useOsd = energyActive ? showEnergyOsd : showBatteryOsd;
@@ -935,6 +998,7 @@ static void CheckPowerRulesForTarget(const std::wstring& targetId, const std::ws
             st.preEnergySaverBrightness,
             curB);
         st.preEnergySaverBrightness = -1;
+        PersistPrePowerBrightness(targetId, st.preBatteryBrightness, st.preEnergySaverBrightness);
 
         if (batteryActive) {
             // Battery rule is still active: keep battery brightness (unless battery was also released
@@ -942,7 +1006,7 @@ static void CheckPowerRulesForTarget(const std::wstring& targetId, const std::ws
             if (!batteryReleased) {
                 if (curB == energyTargetB) {
                     st.lastAppliedTargetBrightness = batteryTargetB;
-                    ApplyTargetBrightness(targetId, batteryTargetB, showEnergyOsd, isMainTarget, &osdTargets);
+                    ApplyTargetBrightness(targetId, batteryTargetB, showBatteryOsd, isMainTarget, &osdTargets);
                 } else {
                     st.lastAppliedTargetBrightness = -1;
                 }
@@ -963,6 +1027,7 @@ static void CheckPowerRulesForTarget(const std::wstring& targetId, const std::ws
             st.preBatteryBrightness,
             curB);
         st.preBatteryBrightness = -1;
+        PersistPrePowerBrightness(targetId, st.preBatteryBrightness, st.preEnergySaverBrightness);
 
         if (!energyActive) {
             st.lastAppliedTargetBrightness = -1;
@@ -981,13 +1046,14 @@ void CheckPowerRules(bool triggeredByToggleChange, bool allowOsd) {
     bool energySaver = IsEnergySaverEnabled();
     std::vector<std::pair<std::wstring, int>> osdTargets;
 
-    if (!g_Settings.mainMonitorId.empty()) {
-        const auto mainCfg = g_Settings.GetEffectiveMonitorConfig(g_Settings.mainMonitorId);
+    const std::wstring effMainId = g_MonitorManager.GetEffectiveMainMonitorId();
+    if (!effMainId.empty()) {
+        const auto mainCfg = g_Settings.GetEffectiveMonitorConfig(effMainId);
         CheckPowerRulesForTarget(L"", L"__SYNC__", mainCfg, onBattery, energySaver, triggeredByToggleChange, allowOsd, true, osdTargets);
     }
 
     for (const auto& mon : g_MonitorManager.GetMonitors()) {
-        if (!g_Settings.mainMonitorId.empty() && _wcsicmp(mon.id.c_str(), g_Settings.mainMonitorId.c_str()) == 0) {
+        if (!effMainId.empty() && _wcsicmp(mon.id.c_str(), effMainId.c_str()) == 0) {
             continue;
         }
         const auto cfg = g_Settings.FindMonitorConfig(mon.id);

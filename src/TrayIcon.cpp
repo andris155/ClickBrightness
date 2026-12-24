@@ -549,6 +549,22 @@ HICON TrayIcon::GetOrLoadCustomIcon(const std::wstring& spec, int iconSize) {
 
 void TrayIcon::ResetGraphicsResources() {
     InvalidateIconCache();
+    if (m_hBaseSunIcon) {
+        DestroyIcon(m_hBaseSunIcon);
+        m_hBaseSunIcon = NULL;
+    }
+    HWND hTaskbar = FindWindowW(L"Shell_TrayWnd", NULL);
+    UINT dpi = hTaskbar ? GetDpiForWindow(hTaskbar) : GetDpiForSystem();
+    int iconSize = GetSystemMetricsForDpi(SM_CXSMICON, dpi);
+    if (iconSize <= 0) iconSize = 16;
+    m_hBaseSunIcon = (HICON)LoadImageW(
+        GetModuleHandleW(NULL),
+        MAKEINTRESOURCEW(IDI_APP_ICON),
+        IMAGE_ICON,
+        iconSize,
+        iconSize,
+        LR_DEFAULTCOLOR
+    );
     CleanupD2D();
     CloseTrayMenu();
 }
@@ -598,13 +614,14 @@ void TrayIcon::OnLanguageChanged() {
 }
 
 static std::wstring GetMainMonitorDisplayName() {
-    if (!g_Settings.mainMonitorId.empty()) {
-        const auto cfg = g_Settings.FindMonitorConfig(g_Settings.mainMonitorId);
+    const std::wstring effMainId = g_MonitorManager.GetEffectiveMainMonitorId();
+    if (!effMainId.empty()) {
+        const auto cfg = g_Settings.FindMonitorConfig(effMainId);
         if (cfg && !cfg->customName.empty()) {
             return cfg->customName;
         }
         for (const auto& mon : g_MonitorManager.GetMonitors()) {
-            if (_wcsicmp(mon.id.c_str(), g_Settings.mainMonitorId.c_str()) == 0) {
+            if (_wcsicmp(mon.id.c_str(), effMainId.c_str()) == 0) {
                 std::wstring n = AppSettings::SanitizeMonitorName(mon.friendlyName, 20);
                 if (!n.empty()) return n;
                 break;
@@ -613,6 +630,20 @@ static std::wstring GetMainMonitorDisplayName() {
     }
     std::wstring fallback = g_Loc.Get(L"MainDisplay", L"Main");
     return fallback.empty() ? L"Main" : fallback;
+}
+
+static std::wstring GetMonitorDisplayName(const std::wstring& monitorId, const MonitorControlConfig& cfg) {
+    if (!cfg.customName.empty()) {
+        return cfg.customName;
+    }
+    for (const auto& mon : g_MonitorManager.GetMonitors()) {
+        if (_wcsicmp(mon.id.c_str(), monitorId.c_str()) == 0) {
+            std::wstring n = AppSettings::SanitizeMonitorName(mon.friendlyName, 20);
+            if (!n.empty()) return n;
+            break;
+        }
+    }
+    return monitorId;
 }
 
 static std::wstring FormatTrayTip(const std::wstring& name, int brightness, const std::wstring& monitorId) {
@@ -690,7 +721,7 @@ bool TrayIcon::Create(HWND hOwnerWnd, UINT uCallbackMsg, UINT uId) {
     nid.hIcon = m_hBaseSunIcon ? m_hBaseSunIcon : LoadIconW(NULL, (LPCWSTR)IDI_APPLICATION);
     std::wstring mainName = GetMainMonitorDisplayName();
     int initB = m_lastBrightness >= 0 ? m_lastBrightness : g_Settings.cachedBrightness;
-    std::wstring tip = FormatTrayTip(mainName, initB, g_Settings.mainMonitorId);
+    std::wstring tip = FormatTrayTip(mainName, initB, g_MonitorManager.GetEffectiveMainMonitorId());
     StringCchCopyW(nid.szTip, ARRAYSIZE(nid.szTip), tip.c_str());
 
     m_created = (Shell_NotifyIconW(NIM_ADD, &nid) == TRUE);
@@ -763,7 +794,7 @@ void TrayIcon::UpdateWheelHook() {
     };
     if (m_created && m_hOwnerWnd && !g_MonitorManager.IsRemoteSession()) {
         // Collect main monitor's own key-scrolling binding (if enabled)
-        const auto& mainCfg = g_Settings.GetEffectiveMonitorConfig(g_Settings.mainMonitorId);
+        const auto& mainCfg = g_Settings.GetEffectiveMonitorConfig(g_MonitorManager.GetEffectiveMainMonitorId());
         if (mainCfg.trayMainWheelEnabled && mainCfg.trayMainWheelKey != 0) {
             MainTrayKeyBinding b;
             b.token = getStableToken(L"");
@@ -778,9 +809,10 @@ void TrayIcon::UpdateWheelHook() {
         // Collect separate-mode monitor bindings targeting the main tray icon (only connected/active monitors)
         {
             const auto connectedMonitors = g_MonitorManager.GetMonitors();
+            const std::wstring effMainId = g_MonitorManager.GetEffectiveMainMonitorId();
             std::lock_guard<std::recursive_mutex> cfgLock(AppSettings::GetMutex());
             for (const auto& mon : connectedMonitors) {
-                if (_wcsicmp(mon.id.c_str(), g_Settings.mainMonitorId.c_str()) == 0) continue;
+                if (!effMainId.empty() && _wcsicmp(mon.id.c_str(), effMainId.c_str()) == 0) continue;
                 if (g_Settings.disableTurnedOffControl && mon.isPoweredOff) continue;
                 auto it = g_Settings.monitorConfigs.find(mon.id);
                 if (it == g_Settings.monitorConfigs.end()) {
@@ -868,24 +900,30 @@ void TrayIcon::RefreshWheelHookRects() {
             slotIds.push_back(s.uId);
         }
     }
-    std::vector<std::pair<UINT, RECT>> updated;
+    struct RectResult {
+        UINT uId;
+        bool valid;
+        RECT rect;
+    };
+    std::vector<RectResult> updated;
     updated.reserve(slotIds.size());
     for (UINT uId : slotIds) {
         NOTIFYICONIDENTIFIER nid = { sizeof(NOTIFYICONIDENTIFIER) };
         nid.hWnd = m_hOwnerWnd;
         nid.uID = uId;
         RECT rcIcon = {};
-        if (SUCCEEDED(Shell_NotifyIconGetRect(&nid, &rcIcon))) {
-            updated.emplace_back(uId, rcIcon);
-        }
+        bool ok = SUCCEEDED(Shell_NotifyIconGetRect(&nid, &rcIcon)) &&
+                  (rcIcon.right > rcIcon.left) &&
+                  (rcIcon.bottom > rcIcon.top);
+        updated.push_back({ uId, ok, ok ? rcIcon : RECT{} });
     }
-    if (!updated.empty()) {
+    {
         std::lock_guard<std::mutex> lock(s_hookSlotsMutex);
         for (auto& s : s_hookSlots) {
             for (const auto& u : updated) {
-                if (s.uId == u.first) {
-                    s.cachedRect = u.second;
-                    s.hasCachedRect = true;
+                if (s.uId == u.uId) {
+                    s.hasCachedRect = u.valid;
+                    s.cachedRect = u.valid ? u.rect : RECT{};
                     break;
                 }
             }
@@ -1113,12 +1151,13 @@ bool TrayIcon::UpdateBrightnessForTarget(const std::wstring& targetMonitorId, in
     int rawBrightness = brightness;
     brightness = (std::clamp)(brightness, 0, 100);
 
+    const std::wstring effMainId = g_MonitorManager.GetEffectiveMainMonitorId();
     bool isMainOrSync = targetMonitorId.empty() ||
                         _wcsicmp(targetMonitorId.c_str(), L"__SYNC__") == 0 ||
-                        _wcsicmp(targetMonitorId.c_str(), g_Settings.mainMonitorId.c_str()) == 0;
+                        _wcsicmp(targetMonitorId.c_str(), effMainId.c_str()) == 0;
 
     if (isMainOrSync) {
-        if (_wcsicmp(m_cachedMainMonitorId.c_str(), g_Settings.mainMonitorId.c_str()) != 0) {
+        if (_wcsicmp(m_cachedMainMonitorId.c_str(), effMainId.c_str()) != 0) {
             for (int i = 0; i <= 100; ++i) {
                 if (m_iconCache[i]) {
                     DestroyIcon(m_iconCache[i]);
@@ -1128,19 +1167,19 @@ bool TrayIcon::UpdateBrightnessForTarget(const std::wstring& targetMonitorId, in
             m_lastSentIcon = NULL;
             m_lastSentTip.clear();
             m_hasLastSyncBase = false;
-            m_cachedMainMonitorId = g_Settings.mainMonitorId;
+            m_cachedMainMonitorId = effMainId;
         }
-        brightness = (std::clamp)(g_MonitorManager.GetEffectiveSyncedBrightness(g_Settings.mainMonitorId, rawBrightness), 0, 100);
+        brightness = (std::clamp)(g_MonitorManager.GetEffectiveSyncedBrightness(effMainId, rawBrightness), 0, 100);
         bool driverUnavailable = !g_MonitorManager.IsDriverAvailable() || g_MonitorManager.IsRemoteSession();
         if (!driverUnavailable) {
             m_lastBrightness = brightness;
             m_lastSyncBaseBrightness = rawBrightness;
             m_hasLastSyncBase = true;
         }
-        const auto& cfg = g_Settings.GetEffectiveMonitorConfig(g_Settings.mainMonitorId);
+        const auto& cfg = g_Settings.GetEffectiveMonitorConfig(effMainId);
 
         HICON hNewIcon = NULL;
-        bool isOffBlocked = driverUnavailable || (g_Settings.disableTurnedOffControl && g_MonitorManager.IsMonitorPoweredOff(g_Settings.mainMonitorId));
+        bool isOffBlocked = driverUnavailable || (g_Settings.disableTurnedOffControl && g_MonitorManager.IsMonitorPoweredOff(effMainId));
         bool isCustomMode = (cfg.trayPercentageMode == 4 && !isOffBlocked);
         bool hidePctIcon = (cfg.trayPercentageMode == 2) || isCustomMode || isOffBlocked;
         if (!hidePctIcon) {
@@ -1178,7 +1217,7 @@ bool TrayIcon::UpdateBrightnessForTarget(const std::wstring& targetMonitorId, in
         if (!hNewIcon) return false;
 
         std::wstring mainName = GetMainMonitorDisplayName();
-        std::wstring tip = FormatTrayTip(mainName, brightness, g_Settings.mainMonitorId);
+        std::wstring tip = FormatTrayTip(mainName, brightness, effMainId);
         bool ok = true;
         if (m_lastSentIcon != hNewIcon || m_lastSentTip != tip) {
             NOTIFYICONDATAW nid = { sizeof(NOTIFYICONDATAW) };
@@ -1198,7 +1237,7 @@ bool TrayIcon::UpdateBrightnessForTarget(const std::wstring& targetMonitorId, in
         // Also update any Sync-mode separate tray icons with their offsetted brightness
         for (auto& slot : m_extraSlots) {
             if (slot.created && slot.isSyncSlot &&
-                _wcsicmp(slot.monitorId.c_str(), g_Settings.mainMonitorId.c_str()) != 0) {
+                _wcsicmp(slot.monitorId.c_str(), effMainId.c_str()) != 0) {
                 int syncB = g_MonitorManager.GetEffectiveSyncedBrightness(slot.monitorId, rawBrightness);
                 UpdateExtraSlotIcon(slot, syncB);
             }
@@ -1259,7 +1298,7 @@ bool TrayIcon::UpdateExtraSlotIcon(ExtraTraySlot& slot, int brightness) {
     }
     if (!hNewIcon) return false;
 
-    std::wstring name = !cfg.customName.empty() ? cfg.customName : slot.monitorId;
+    std::wstring name = GetMonitorDisplayName(slot.monitorId, cfg);
     std::wstring tip = FormatTrayTip(name, brightness, slot.monitorId);
     if (slot.lastSentIcon == hNewIcon && slot.lastSentTip == tip) {
         return true;
@@ -1288,8 +1327,9 @@ void TrayIcon::SyncExtraTrayIcons(bool forceRefresh) {
     };
     std::vector<DesiredSlot> desired;
     if (!g_MonitorManager.IsRemoteSession()) {
+        const std::wstring effMainId = g_MonitorManager.GetEffectiveMainMonitorId();
         for (const auto& mon : g_MonitorManager.GetMonitors()) {
-            if (_wcsicmp(mon.id.c_str(), g_Settings.mainMonitorId.c_str()) == 0) continue;
+            if (_wcsicmp(mon.id.c_str(), effMainId.c_str()) == 0) continue;
             const auto cfg = g_Settings.FindMonitorConfig(mon.id);
             if (!cfg || !cfg->enabled) continue;
             if (g_Settings.disableTurnedOffControl && mon.isPoweredOff) continue;
@@ -1386,7 +1426,7 @@ void TrayIcon::SyncExtraTrayIcons(bool forceRefresh) {
             nid.uFlags = NIF_MESSAGE | NIF_ICON | NIF_TIP | NIF_SHOWTIP;
             nid.uCallbackMessage = m_uCallbackMsg;
             nid.hIcon = hIcon ? hIcon : LoadIconW(NULL, (LPCWSTR)IDI_APPLICATION);
-            std::wstring name = !cfg.customName.empty() ? cfg.customName : id;
+            std::wstring name = GetMonitorDisplayName(id, cfg);
             std::wstring tip = FormatTrayTip(name, b, id);
             StringCchCopyW(nid.szTip, ARRAYSIZE(nid.szTip), tip.c_str());
 

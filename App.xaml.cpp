@@ -226,7 +226,7 @@ static void HandleDisplayStatusChange()
         g_MonitorManager.OnDisplayPowerOn();
         SyncPowerStatePollTimer();
         ScheduleManager::CheckPowerRules();
-        ScheduleManager::Refresh();
+        ScheduleManager::Tick();
         if (wasOff)
         {
             s_wakeResyncCount = 0;
@@ -291,6 +291,10 @@ static void OnGpuResetCooldownTick()
     s_gpuResetThread = std::thread([dq, fullGpuReset, pendingPowerResume]()
     {
         g_MonitorManager.Reinitialize();
+        if (!s_shuttingDown.load(std::memory_order_acquire))
+        {
+            g_MonitorManager.UpdateFnSyncListener();
+        }
 
         if (!s_shuttingDown.load(std::memory_order_acquire))
         {
@@ -331,7 +335,7 @@ static void OnGpuResetCooldownTick()
                 else
                 {
                     ScheduleManager::CheckPowerRules(false, false);
-                    ScheduleManager::Refresh();
+                    ScheduleManager::Tick();
                 }
 
                 // If driver is still settling or a newly plugged monitor isn't ready yet, start retry loop
@@ -395,6 +399,10 @@ static void OnMonitorRetryTick()
     s_monitorRetryThread = std::thread([dq, retryCount, wasDriverDown]()
     {
         bool reinitOk = g_MonitorManager.Reinitialize();
+        if (!s_shuttingDown.load(std::memory_order_acquire))
+        {
+            g_MonitorManager.UpdateFnSyncListener();
+        }
         bool allReady = (reinitOk && !g_MonitorManager.HasUnresponsiveMonitor());
 
         if (!s_shuttingDown.load(std::memory_order_acquire))
@@ -488,6 +496,10 @@ static void OnWakeResyncTick()
     s_wakeResyncThread = std::thread([dq]()
     {
         g_MonitorManager.Reinitialize();
+        if (!s_shuttingDown.load(std::memory_order_acquire))
+        {
+            g_MonitorManager.UpdateFnSyncListener();
+        }
 
         if (!s_shuttingDown.load(std::memory_order_acquire))
         {
@@ -511,7 +523,7 @@ static void OnWakeResyncTick()
                 g_TrayIcon.SyncExtraTrayIcons(true);
                 g_FlyoutWindow.RefreshOnDisplayChange();
                 ScheduleManager::CheckPowerRules(false, false);
-                ScheduleManager::Refresh();
+                ScheduleManager::Tick();
                 resetInFlight();
             });
             if (!enqueued)
@@ -548,7 +560,7 @@ static void OnPowerStatusResyncTick()
         return;
     }
 
-    const auto preMainCfg = g_Settings.GetEffectiveMonitorConfig(g_Settings.mainMonitorId);
+    const auto preMainCfg = g_Settings.GetEffectiveMonitorConfig(g_MonitorManager.GetEffectiveMainMonitorId());
     if (preMainCfg.scheduleBatteryEnabled || preMainCfg.scheduleEnergySaverEnabled)
     {
         StopTimer(s_powerStatusResyncTimer);
@@ -578,6 +590,10 @@ static void OnPowerStatusResyncTick()
     s_powerResyncThread = std::thread([dq, prevSyncB]()
     {
         g_MonitorManager.Reinitialize();
+        if (!s_shuttingDown.load(std::memory_order_acquire))
+        {
+            g_MonitorManager.UpdateFnSyncListener();
+        }
 
         if (!s_shuttingDown.load(std::memory_order_acquire))
         {
@@ -595,7 +611,7 @@ static void OnPowerStatusResyncTick()
                     resetInFlight();
                     return;
                 }
-                const auto mainCfg = g_Settings.GetEffectiveMonitorConfig(g_Settings.mainMonitorId);
+                const auto mainCfg = g_Settings.GetEffectiveMonitorConfig(g_MonitorManager.GetEffectiveMainMonitorId());
                 if (mainCfg.scheduleBatteryEnabled || mainCfg.scheduleEnergySaverEnabled)
                 {
                     resetInFlight();
@@ -784,9 +800,10 @@ static void ApplyCliBrightnessTargets(const CliCommand& cmd, const std::vector<s
         g_FlyoutWindow.ApplyPendingBrightness();
     }
 
+    const std::wstring effMainId = g_MonitorManager.GetEffectiveMainMonitorId();
     for (const auto& tgt : targets)
     {
-        const auto& effCfg = g_Settings.GetEffectiveMonitorConfig(tgt.empty() ? g_Settings.mainMonitorId : tgt);
+        const auto& effCfg = g_Settings.GetEffectiveMonitorConfig(tgt.empty() ? effMainId : tgt);
         switch (cmd.action)
         {
         case CliAction::SetBrightness:
@@ -888,10 +905,11 @@ static LRESULT CALLBACK MainWndProc(HWND hwnd, UINT uMsg, WPARAM wParam, LPARAM 
                 std::vector<std::wstring> targets;
                 if (cmd.allMonitors)
                 {
+                    const std::wstring effMainId = g_MonitorManager.GetEffectiveMainMonitorId();
                     targets.push_back(L""); // Main/Sync group
                     for (const auto& mon : g_MonitorManager.GetMonitors())
                     {
-                        if (!g_Settings.mainMonitorId.empty() && _wcsicmp(mon.id.c_str(), g_Settings.mainMonitorId.c_str()) == 0)
+                        if (!effMainId.empty() && _wcsicmp(mon.id.c_str(), effMainId.c_str()) == 0)
                             continue;
                         const auto cfg = g_Settings.FindMonitorConfig(mon.id);
                         if (cfg && cfg->enabled && cfg->controlMode == 1)
@@ -928,14 +946,22 @@ static LRESULT CALLBACK MainWndProc(HWND hwnd, UINT uMsg, WPARAM wParam, LPARAM 
                         return 0;
                     }
                     b = g_MonitorManager.GetTargetControlBrightness(resolvedId);
+                    if (resolvedId.empty())
+                    {
+                        b = (std::clamp)(g_MonitorManager.GetEffectiveSyncedBrightness(g_MonitorManager.GetEffectiveMainMonitorId(), b), 0, 100);
+                    }
+                    else
+                    {
+                        b = (std::clamp)(b, 0, 100);
+                    }
                 }
                 else if (g_OverlayWindow.HasPendingChange() || g_FlyoutWindow.IsInteracting())
                 {
-                    b = g_MonitorManager.GetCachedBrightness();
+                    b = (std::clamp)(g_MonitorManager.GetCachedBrightness(), 0, 100);
                 }
                 else
                 {
-                    b = g_MonitorManager.GetCurrentBrightness();
+                    b = (std::clamp)(g_MonitorManager.GetCurrentBrightness(), 0, 100);
                 }
                 return (LRESULT)(b + 1); // +1 offset so 0% brightness returns non-zero
             }
@@ -1260,7 +1286,7 @@ static LRESULT CALLBACK MainWndProc(HWND hwnd, UINT uMsg, WPARAM wParam, LPARAM 
         UINT trayId = (UINT)HIWORD(lParam);
         if (trayId == 0) trayId = 1;
         std::wstring targetMonId = g_TrayIcon.GetTargetMonitorByTrayId(trayId);
-        std::wstring effMonId = targetMonId.empty() ? g_Settings.mainMonitorId : targetMonId;
+        std::wstring effMonId = targetMonId.empty() ? g_MonitorManager.GetEffectiveMainMonitorId() : targetMonId;
         const auto& effCfg = g_Settings.GetEffectiveMonitorConfig(effMonId);
 
         UINT event = (UINT)LOWORD(lParam);
@@ -1378,6 +1404,7 @@ static LRESULT CALLBACK MainWndProc(HWND hwnd, UINT uMsg, WPARAM wParam, LPARAM 
     {
         if (wParam != FALSE)
         {
+            FlushSettingsPendingSave();
             g_OverlayWindow.ApplyPendingBrightness();
             g_FlyoutWindow.ApplyPendingBrightness();
             g_Settings.Save();
@@ -1392,7 +1419,7 @@ static LRESULT CALLBACK MainWndProc(HWND hwnd, UINT uMsg, WPARAM wParam, LPARAM 
         {
             return 0;
         }
-        const auto& effCfg = g_Settings.GetEffectiveMonitorConfig(g_Settings.mainMonitorId);
+        const auto& effCfg = g_Settings.GetEffectiveMonitorConfig(g_MonitorManager.GetEffectiveMainMonitorId());
         if (effCfg.hotkeyAdjustEnabled)
         {
             int step = effCfg.hotkeyStep;
@@ -1457,7 +1484,7 @@ static LRESULT CALLBACK MainWndProc(HWND hwnd, UINT uMsg, WPARAM wParam, LPARAM 
             s_lastHotkeyId = wParam;
         }
 
-        std::wstring effMonId = targetMonId.empty() ? g_Settings.mainMonitorId : targetMonId;
+        std::wstring effMonId = targetMonId.empty() ? g_MonitorManager.GetEffectiveMainMonitorId() : targetMonId;
         const auto& effCfg = g_Settings.GetEffectiveMonitorConfig(effMonId);
 
         int step = effCfg.hotkeyStep;
@@ -1601,7 +1628,7 @@ static LRESULT CALLBACK MainWndProc(HWND hwnd, UINT uMsg, WPARAM wParam, LPARAM 
             {
                 g_MonitorManager.RefreshExternalPowerStatesAsync();
                 ScheduleManager::CheckPowerRules(false, false);
-                ScheduleManager::Refresh();
+                ScheduleManager::Tick();
             }
             break;
         case WTS_CONSOLE_CONNECT:
@@ -1911,7 +1938,7 @@ namespace winrt::ClickBrightness::implementation
 
             // Check command line for initial actions
             LPWSTR cmdLine = GetCommandLineW();
-            CliCommand cmd = ParseCommandLine(cmdLine ? cmdLine : L"");
+            CliCommand cmd = ParseCommandLine(cmdLine ? cmdLine : L"", true);
 
             // Ensure monitors are enumerated synchronously before running cold-start CLI commands
             bool needsImmediateMonitors =
@@ -1933,10 +1960,11 @@ namespace winrt::ClickBrightness::implementation
                 std::vector<std::wstring> targets;
                 if (cmd.allMonitors)
                 {
+                    const std::wstring effMainId = g_MonitorManager.GetEffectiveMainMonitorId();
                     targets.push_back(L"");
                     for (const auto& mon : g_MonitorManager.GetMonitors())
                     {
-                        if (!g_Settings.mainMonitorId.empty() && _wcsicmp(mon.id.c_str(), g_Settings.mainMonitorId.c_str()) == 0)
+                        if (!effMainId.empty() && _wcsicmp(mon.id.c_str(), effMainId.c_str()) == 0)
                             continue;
                         const auto cfg = g_Settings.FindMonitorConfig(mon.id);
                         if (cfg && cfg->enabled && cfg->controlMode == 1)

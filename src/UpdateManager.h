@@ -82,8 +82,12 @@ namespace UpdateManager
         const std::function<bool(uint64_t, uint64_t)>& progressCallback = nullptr);
 
     // Prepares and launches the update (MSI installer or portable ZIP replacement helper).
+    // If shouldCancel returns true before the helper is launched, aborts cleanly without launching it.
     // When shouldExitApp is true, the caller must invoke ExitApp() immediately.
-    InstallResult ApplyUpdateSync(const ReleaseInfo& release, const std::wstring& downloadedPath);
+    InstallResult ApplyUpdateSync(
+        const ReleaseInfo& release,
+        const std::wstring& downloadedPath,
+        const std::function<bool()>& shouldCancel = nullptr);
 
     // Returns current UTC Unix timestamp in seconds.
     long long GetCurrentUnixTime();

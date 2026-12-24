@@ -18,7 +18,7 @@ namespace winrt::ClickBrightness::implementation
         void HideWindow();
         void LoadSettingsToUI();
         void ApplyAndSave();
-        void ScheduleSave(bool reRegisterHotkeys = false, bool syncTray = false);
+        void ScheduleSave(bool reRegisterHotkeys = false, bool syncTray = false, bool checkPowerRules = false, bool refreshTrayTheme = false, bool refreshSchedule = false);
         void FlushPendingSave();
         void ApplyTheme();
         void OnDisplayChanged();
@@ -91,6 +91,9 @@ namespace winrt::ClickBrightness::implementation
         bool m_pendingSave{ false };
         bool m_pendingSaveHotkeys{ false };
         bool m_pendingSaveTray{ false };
+        bool m_pendingSavePowerRules{ false };
+        bool m_pendingSaveTrayTheme{ false };
+        bool m_pendingSaveRefreshSchedule{ false };
         bool m_isAppExiting{ false };
         std::shared_ptr<std::atomic<bool>> m_isAppExitingFlag{ std::make_shared<std::atomic<bool>>(false) };
         bool m_isClosing{ false };
@@ -159,6 +162,7 @@ namespace winrt::ClickBrightness::factory_implementation
 
 void ShowSettingsWindow();
 void CloseSettingsWindow();
+void FlushSettingsPendingSave();
 void StopSettingsReinitThread();
 void OnSettingsThemeChanged();
 void OnSettingsDisplayChanged();

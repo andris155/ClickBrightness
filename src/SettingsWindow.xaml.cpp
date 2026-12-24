@@ -106,6 +106,11 @@ namespace
                 }
 
                 g_MonitorManager.Reinitialize();
+                if (!s_settingsReinitStopping.load(std::memory_order_acquire) &&
+                    !(exitingFlag && exitingFlag->load(std::memory_order_acquire)))
+                {
+                    g_MonitorManager.UpdateFnSyncListener();
+                }
 
                 std::vector<std::function<void()>> doneCbs = std::move(currentCbs);
                 bool rerun = false;
@@ -540,13 +545,6 @@ namespace winrt::ClickBrightness::implementation
                     int y = (std::clamp)(g_Settings.settingsWindowY, savedWork.Y, (std::max)(savedWork.Y, savedWork.Y + savedWork.Height - height));
 
                     m_appWindow.MoveAndResize({ x, y, width, height });
-                    if (g_Settings.settingsWindowMaximized)
-                    {
-                        if (auto presenter = m_appWindow.Presenter().try_as<Microsoft::UI::Windowing::OverlappedPresenter>())
-                        {
-                            presenter.Maximize();
-                        }
-                    }
                 }
                 else
                 {
@@ -565,6 +563,14 @@ namespace winrt::ClickBrightness::implementation
                     int y = workArea.Y + (screenH - height) / 2;
 
                     m_appWindow.MoveAndResize({ x, y, width, height });
+                }
+
+                if (g_Settings.settingsWindowMaximized)
+                {
+                    if (auto presenter = m_appWindow.Presenter().try_as<Microsoft::UI::Windowing::OverlappedPresenter>())
+                    {
+                        presenter.Maximize();
+                    }
                 }
 
                 // Workaround for WinUI issue #9934:
@@ -615,7 +621,7 @@ namespace winrt::ClickBrightness::implementation
                     StopCapture(false);
                     if (m_saveDebounceTimer) m_saveDebounceTimer.Stop();
                     FlushPendingSave();
-                    if (g_Settings.settingsWindowHasPlacement)
+                    if (g_Settings.settingsWindowHasPlacement || g_Settings.settingsWindowMaximized)
                     {
                         g_Settings.Save();
                     }
@@ -983,9 +989,16 @@ namespace winrt::ClickBrightness::implementation
         {
             m_saveDebounceTimer.Stop();
         }
+        bool doTray = m_pendingSaveTray;
+        bool doPowerRules = m_pendingSavePowerRules;
+        bool doTrayTheme = m_pendingSaveTrayTheme;
+        bool doRefreshSchedule = m_pendingSaveRefreshSchedule;
         m_pendingSave = false;
         m_pendingSaveHotkeys = false;
         m_pendingSaveTray = false;
+        m_pendingSavePowerRules = false;
+        m_pendingSaveTrayTheme = false;
+        m_pendingSaveRefreshSchedule = false;
 
         SaveCurrentMonitorConfigFromUI();
         g_Settings.Save();
@@ -994,15 +1007,34 @@ namespace winrt::ClickBrightness::implementation
         {
             g_HotkeyManager.RegisterAll(hMain);
         }
-        g_TrayIcon.SyncExtraTrayIcons();
+        if (doTrayTheme)
+        {
+            g_TrayIcon.OnThemeChanged();
+        }
+        g_TrayIcon.SyncExtraTrayIcons(doTray);
+        if (doTray)
+        {
+            g_FlyoutWindow.RefreshOnDisplayChange();
+        }
+        if (doPowerRules)
+        {
+            ScheduleManager::CheckPowerRules(true);
+        }
+        if (doRefreshSchedule)
+        {
+            ScheduleManager::Refresh();
+        }
     }
 
-    void SettingsWindow::ScheduleSave(bool reRegisterHotkeys, bool syncTray)
+    void SettingsWindow::ScheduleSave(bool reRegisterHotkeys, bool syncTray, bool checkPowerRules, bool refreshTrayTheme, bool refreshSchedule)
     {
         if (m_isUpdatingUI) return;
         m_pendingSave = true;
         m_pendingSaveHotkeys |= reRegisterHotkeys;
         m_pendingSaveTray |= syncTray;
+        m_pendingSavePowerRules |= checkPowerRules;
+        m_pendingSaveTrayTheme |= refreshTrayTheme;
+        m_pendingSaveRefreshSchedule |= refreshSchedule;
         EnsureTimersInitialized();
         if (m_saveDebounceTimer)
         {
@@ -1025,9 +1057,15 @@ namespace winrt::ClickBrightness::implementation
         if (!m_pendingSave) return;
         bool doHotkeys = m_pendingSaveHotkeys;
         bool doTray = m_pendingSaveTray;
+        bool doPowerRules = m_pendingSavePowerRules;
+        bool doTrayTheme = m_pendingSaveTrayTheme;
+        bool doRefreshSchedule = m_pendingSaveRefreshSchedule;
         m_pendingSave = false;
         m_pendingSaveHotkeys = false;
         m_pendingSaveTray = false;
+        m_pendingSavePowerRules = false;
+        m_pendingSaveTrayTheme = false;
+        m_pendingSaveRefreshSchedule = false;
 
         SaveCurrentMonitorConfigFromUI();
         g_Settings.Save();
@@ -1039,10 +1077,22 @@ namespace winrt::ClickBrightness::implementation
                 g_HotkeyManager.RegisterAll(hMain);
             }
         }
+        if (doTrayTheme)
+        {
+            g_TrayIcon.OnThemeChanged();
+        }
         if (doTray)
         {
             g_TrayIcon.SyncExtraTrayIcons(true);
             g_FlyoutWindow.RefreshOnDisplayChange();
+        }
+        if (doPowerRules)
+        {
+            ScheduleManager::CheckPowerRules(true);
+        }
+        if (doRefreshSchedule)
+        {
+            ScheduleManager::Refresh();
         }
     }
 
@@ -1811,7 +1861,8 @@ namespace winrt::ClickBrightness::implementation
             if (idx >= 0 && idx < static_cast<int>(m_cachedMonitorIds.size()))
             {
                 const std::wstring& selectedId = m_cachedMonitorIds[idx];
-                if (_wcsicmp(selectedId.c_str(), g_Settings.mainMonitorId.c_str()) == 0)
+                const std::wstring effMainId = g_MonitorManager.GetEffectiveMainMonitorId();
+                if (!effMainId.empty() && _wcsicmp(selectedId.c_str(), effMainId.c_str()) == 0)
                 {
                     return;
                 }
@@ -1821,7 +1872,7 @@ namespace winrt::ClickBrightness::implementation
                 int currentIdx = 0;
                 for (int i = 0; i < static_cast<int>(m_cachedMonitorIds.size()); ++i)
                 {
-                    if (_wcsicmp(m_cachedMonitorIds[i].c_str(), g_Settings.mainMonitorId.c_str()) == 0)
+                    if (!effMainId.empty() && _wcsicmp(m_cachedMonitorIds[i].c_str(), effMainId.c_str()) == 0)
                     {
                         currentIdx = i;
                         break;
@@ -1942,6 +1993,7 @@ namespace winrt::ClickBrightness::implementation
         {
             if (m_isUpdatingUI || m_selectedConfigMonitorId.empty()) return;
             int idx = MonitorControlModeComboBox().SelectedIndex();
+            const std::wstring effMainId = g_MonitorManager.GetEffectiveMainMonitorId();
             {
                 std::lock_guard<std::recursive_mutex> cfgLock(AppSettings::GetMutex());
                 auto& cfg = g_Settings.GetOrCreateMonitorConfig(m_selectedConfigMonitorId);
@@ -1956,16 +2008,23 @@ namespace winrt::ClickBrightness::implementation
                     for (const auto& kv : g_Settings.monitorConfigs)
                     {
                         if (_wcsicmp(kv.first.c_str(), m_selectedConfigMonitorId.c_str()) == 0) continue;
-                        AppSettings::ClearMatchingHotkey(cfg, kv.second.hotkeyUpKey, kv.second.hotkeyUpMods);
-                        AppSettings::ClearMatchingHotkey(cfg, kv.second.hotkeyDownKey, kv.second.hotkeyDownMods);
-                        AppSettings::ClearMatchingHotkey(cfg, kv.second.hotkeyPreset1Key, kv.second.hotkeyPreset1Mods);
-                        AppSettings::ClearMatchingHotkey(cfg, kv.second.hotkeyPreset2Key, kv.second.hotkeyPreset2Mods);
-                        AppSettings::ClearMatchingHotkey(cfg, kv.second.hotkeyPresetToggleKey, kv.second.hotkeyPresetToggleMods);
-                        bool otherIsMain = (_wcsicmp(kv.first.c_str(), g_Settings.mainMonitorId.c_str()) == 0);
-                        if (otherIsMain || (kv.second.enabled && kv.second.controlMode == 1))
+                        bool otherIsMain = (!effMainId.empty() && _wcsicmp(kv.first.c_str(), effMainId.c_str()) == 0);
+                        if (!otherIsMain && !(kv.second.enabled && kv.second.controlMode == 1)) continue;
+                        if (kv.second.hotkeyAdjustEnabled)
                         {
-                            AppSettings::ClearMatchingTrayWheelKey(cfg, kv.second.trayMainWheelKey, kv.second.trayMainWheelMods);
+                            AppSettings::ClearMatchingHotkey(cfg, kv.second.hotkeyUpKey, kv.second.hotkeyUpMods);
+                            AppSettings::ClearMatchingHotkey(cfg, kv.second.hotkeyDownKey, kv.second.hotkeyDownMods);
                         }
+                        if (kv.second.hotkeyPresetsEnabled)
+                        {
+                            AppSettings::ClearMatchingHotkey(cfg, kv.second.hotkeyPreset1Key, kv.second.hotkeyPreset1Mods);
+                            AppSettings::ClearMatchingHotkey(cfg, kv.second.hotkeyPreset2Key, kv.second.hotkeyPreset2Mods);
+                        }
+                        if (kv.second.hotkeyPresetToggleEnabled)
+                        {
+                            AppSettings::ClearMatchingHotkey(cfg, kv.second.hotkeyPresetToggleKey, kv.second.hotkeyPresetToggleMods);
+                        }
+                        AppSettings::ClearMatchingTrayWheelKey(cfg, kv.second.trayMainWheelKey, kv.second.trayMainWheelMods);
                     }
                 }
             }
@@ -2039,16 +2098,15 @@ namespace winrt::ClickBrightness::implementation
             auto syncBoundedPair = [minB, maxB](
                 winrt::Microsoft::UI::Xaml::Controls::Slider const& slider,
                 winrt::Microsoft::UI::Xaml::Controls::NumberBox const& numberBox,
-                int& settingField)
+                int savedValue)
             {
                 slider.Minimum(minB);
                 slider.Maximum(maxB);
                 numberBox.Minimum(minB);
                 numberBox.Maximum(maxB);
-                int cur = (std::clamp)(static_cast<int>(std::round(slider.Value())), minB, maxB);
+                int cur = (std::clamp)(savedValue, minB, maxB);
                 slider.Value(cur);
                 numberBox.Value(cur);
-                settingField = (std::clamp)(settingField, minB, maxB);
             };
             syncBoundedPair(ScheduleBatteryBrightnessSlider(), ScheduleBatteryBrightnessNumberBox(), g_Settings.scheduleBatteryBrightness);
             syncBoundedPair(ScheduleBatteryRestoreBrightnessSlider(), ScheduleBatteryRestoreBrightnessNumberBox(), g_Settings.scheduleBatteryRestoreBrightness);
@@ -2166,7 +2224,8 @@ namespace winrt::ClickBrightness::implementation
             syncScheduleBounds();
             ApplyAndSave();
 
-            bool isMain = (_wcsicmp(m_selectedConfigMonitorId.c_str(), g_Settings.mainMonitorId.c_str()) == 0);
+            const std::wstring effMainId = g_MonitorManager.GetEffectiveMainMonitorId();
+            bool isMain = (_wcsicmp(m_selectedConfigMonitorId.c_str(), effMainId.c_str()) == 0);
             if (!isMain && controlMode == 0)
             {
                 int syncBase = g_MonitorManager.GetTargetControlBrightness(L"");
@@ -2179,6 +2238,18 @@ namespace winrt::ClickBrightness::implementation
                     g_FlyoutWindow.SetBrightness(syncBase, false);
                 }
             }
+            else if (isMain)
+            {
+                int syncBase = g_MonitorManager.GetTargetControlBrightness(L"");
+                int newEff = g_MonitorManager.GetEffectiveSyncedBrightness(m_selectedConfigMonitorId, syncBase);
+                int curB = g_MonitorManager.GetCachedMonitorBrightnessById(m_selectedConfigMonitorId);
+                if (curB != newEff)
+                {
+                    g_MonitorManager.SetMonitorBrightnessTarget(L"", syncBase, true);
+                    g_TrayIcon.UpdateBrightness(syncBase);
+                    g_FlyoutWindow.SetBrightness(syncBase, false);
+                }
+            }
             else
             {
                 int curB = g_MonitorManager.GetCachedMonitorBrightnessById(m_selectedConfigMonitorId);
@@ -2186,16 +2257,8 @@ namespace winrt::ClickBrightness::implementation
                 {
                     int clampedB = (std::clamp)(curB, minVal, maxVal);
                     g_MonitorManager.SetMonitorBrightnessTarget(m_selectedConfigMonitorId, clampedB, true);
-                    if (isMain)
-                    {
-                        g_TrayIcon.UpdateBrightness(clampedB);
-                        g_FlyoutWindow.SetBrightness(clampedB, false);
-                    }
-                    else
-                    {
-                        g_TrayIcon.UpdateBrightnessForTarget(m_selectedConfigMonitorId, clampedB);
-                        g_FlyoutWindow.SetBrightnessForTarget(m_selectedConfigMonitorId, clampedB, false);
-                    }
+                    g_TrayIcon.UpdateBrightnessForTarget(m_selectedConfigMonitorId, clampedB);
+                    g_FlyoutWindow.SetBrightnessForTarget(m_selectedConfigMonitorId, clampedB, false);
                 }
             }
             g_FlyoutWindow.RefreshOnDisplayChange();
@@ -2298,13 +2361,22 @@ namespace winrt::ClickBrightness::implementation
 
         auto syncSelectedMonitorIfNeeded = [this]()
         {
+            const std::wstring effMainId = g_MonitorManager.GetEffectiveMainMonitorId();
+            bool isMain = (!effMainId.empty() && _wcsicmp(m_selectedConfigMonitorId.c_str(), effMainId.c_str()) == 0);
             int syncBase = g_MonitorManager.GetTargetControlBrightness(L"");
             int newEff = g_MonitorManager.GetEffectiveSyncedBrightness(m_selectedConfigMonitorId, syncBase);
             int curB = g_MonitorManager.GetCachedMonitorBrightnessById(m_selectedConfigMonitorId);
             if (curB != newEff)
             {
                 g_MonitorManager.SetMonitorBrightnessTarget(L"", syncBase, true);
-                g_TrayIcon.UpdateBrightnessForTarget(m_selectedConfigMonitorId, newEff);
+                if (isMain)
+                {
+                    g_TrayIcon.UpdateBrightness(syncBase);
+                }
+                else
+                {
+                    g_TrayIcon.UpdateBrightnessForTarget(m_selectedConfigMonitorId, newEff);
+                }
                 g_FlyoutWindow.SetBrightness(syncBase, false);
             }
         };
@@ -2627,9 +2699,10 @@ namespace winrt::ClickBrightness::implementation
         ResetHotkeysButton().Click([this](auto&&, auto&&)
         {
             StopCapture(false);
+            const std::wstring effMainId = g_MonitorManager.GetEffectiveMainMonitorId();
             bool isSeparateNonMain = !m_selectedConfigMonitorId.empty() &&
-                                     !g_Settings.mainMonitorId.empty() &&
-                                     _wcsicmp(m_selectedConfigMonitorId.c_str(), g_Settings.mainMonitorId.c_str()) != 0;
+                                     !effMainId.empty() &&
+                                     _wcsicmp(m_selectedConfigMonitorId.c_str(), effMainId.c_str()) != 0;
             if (isSeparateNonMain)
             {
                 m_curUpKey = 0; m_curUpMods = 0;
@@ -2645,14 +2718,32 @@ namespace winrt::ClickBrightness::implementation
                 m_curPreset1Key = 0x7E; m_curPreset1Mods = 0; // VK_F15
                 m_curPreset2Key = 0x7F; m_curPreset2Mods = 0; // VK_F16
                 m_curPresetToggleKey = 0x80; m_curPresetToggleMods = 0; // VK_F17
-                const UINT defaultKeys[] = { m_curUpKey, m_curDownKey, m_curPreset1Key, m_curPreset2Key, m_curPresetToggleKey };
-                std::lock_guard<std::recursive_mutex> cfgLock(AppSettings::GetMutex());
-                for (auto& kv : g_Settings.monitorConfigs)
+                std::vector<UINT> keysToClear;
+                if (g_Settings.hotkeyAdjustEnabled)
                 {
-                    if (_wcsicmp(kv.first.c_str(), m_selectedConfigMonitorId.c_str()) == 0) continue;
-                    for (UINT dk : defaultKeys)
+                    keysToClear.push_back(m_curUpKey);
+                    keysToClear.push_back(m_curDownKey);
+                }
+                if (g_Settings.hotkeyPresetsEnabled)
+                {
+                    keysToClear.push_back(m_curPreset1Key);
+                    keysToClear.push_back(m_curPreset2Key);
+                }
+                if (g_Settings.hotkeyPresetToggleEnabled)
+                {
+                    keysToClear.push_back(m_curPresetToggleKey);
+                }
+                if (!keysToClear.empty())
+                {
+                    std::lock_guard<std::recursive_mutex> cfgLock(AppSettings::GetMutex());
+                    for (auto& kv : g_Settings.monitorConfigs)
                     {
-                        AppSettings::ClearMatchingHotkey(kv.second, dk, 0);
+                        if (_wcsicmp(kv.first.c_str(), m_selectedConfigMonitorId.c_str()) == 0) continue;
+                        if (!(kv.second.enabled && kv.second.controlMode == 1)) continue;
+                        for (UINT dk : keysToClear)
+                        {
+                            AppSettings::ClearMatchingHotkey(kv.second, dk, 0);
+                        }
                     }
                 }
             }
@@ -2736,7 +2827,7 @@ namespace winrt::ClickBrightness::implementation
             DelayNumberBox().Value(val);
             m_isUpdatingUI = false;
             g_Settings.hotkeyDelayMs = val;
-            ApplyAndSave();
+            ScheduleSave();
         });
 
         DelayNumberBox().ValueChanged([this](auto&&, auto&&)
@@ -2749,9 +2840,10 @@ namespace winrt::ClickBrightness::implementation
             int val = (std::clamp)(static_cast<int>(std::round(raw)), minV, maxV);
             m_isUpdatingUI = true;
             DelaySlider().Value(val);
+            if (std::abs(raw - static_cast<double>(val)) >= 0.001) DelayNumberBox().Value(val);
             m_isUpdatingUI = false;
             g_Settings.hotkeyDelayMs = val;
-            ApplyAndSave();
+            ScheduleSave();
         });
 
         // Repeat Slider <-> NumberBox synchronization
@@ -2763,7 +2855,7 @@ namespace winrt::ClickBrightness::implementation
             RepeatNumberBox().Value(val);
             m_isUpdatingUI = false;
             g_Settings.hotkeyRepeatIntervalMs = val;
-            ApplyAndSave();
+            ScheduleSave();
         });
 
         RepeatNumberBox().ValueChanged([this](auto&&, auto&&)
@@ -2776,9 +2868,10 @@ namespace winrt::ClickBrightness::implementation
             int val = (std::clamp)(static_cast<int>(std::round(raw)), minV, maxV);
             m_isUpdatingUI = true;
             RepeatSlider().Value(val);
+            if (std::abs(raw - static_cast<double>(val)) >= 0.001) RepeatNumberBox().Value(val);
             m_isUpdatingUI = false;
             g_Settings.hotkeyRepeatIntervalMs = val;
-            ApplyAndSave();
+            ScheduleSave();
         });
 
         // Overlay Theme ComboBox
@@ -2882,7 +2975,8 @@ namespace winrt::ClickBrightness::implementation
         {
             if (m_isUpdatingUI) return;
             int idx = TrayPercentageModeComboBox().SelectedIndex();
-            bool isMain = (_wcsicmp(m_selectedConfigMonitorId.c_str(), g_Settings.mainMonitorId.c_str()) == 0);
+            const std::wstring effMainId = g_MonitorManager.GetEffectiveMainMonitorId();
+            bool isMain = (_wcsicmp(m_selectedConfigMonitorId.c_str(), effMainId.c_str()) == 0);
             if (isMain && idx == 3)
             {
                 idx = 0;
@@ -3090,8 +3184,7 @@ namespace winrt::ClickBrightness::implementation
             TrayFontWeightNumberBox().Value(val);
             m_isUpdatingUI = false;
             g_Settings.trayFontWeight = val;
-            ApplyAndSave();
-            g_TrayIcon.OnThemeChanged();
+            ScheduleSave(false, false, false, true, false);
         });
 
         TrayFontWeightNumberBox().ValueChanged([this](auto&&, winrt::Microsoft::UI::Xaml::Controls::NumberBoxValueChangedEventArgs const& e)
@@ -3102,10 +3195,10 @@ namespace winrt::ClickBrightness::implementation
             int val = (std::clamp)(static_cast<int>(std::round(v)), 100, 900);
             m_isUpdatingUI = true;
             TrayFontWeightSlider().Value(val);
+            if (std::abs(v - static_cast<double>(val)) >= 0.001) TrayFontWeightNumberBox().Value(val);
             m_isUpdatingUI = false;
             g_Settings.trayFontWeight = val;
-            ApplyAndSave();
-            g_TrayIcon.OnThemeChanged();
+            ScheduleSave(false, false, false, true, false);
         });
 
         // Tray Font Size Slider <-> NumberBox synchronization
@@ -3117,8 +3210,7 @@ namespace winrt::ClickBrightness::implementation
             TrayFontSizeNumberBox().Value(val);
             m_isUpdatingUI = false;
             g_Settings.trayFontSize = val;
-            ApplyAndSave();
-            g_TrayIcon.OnThemeChanged();
+            ScheduleSave(false, false, false, true, false);
         });
 
         TrayFontSizeNumberBox().ValueChanged([this](auto&&, auto&&)
@@ -3131,10 +3223,10 @@ namespace winrt::ClickBrightness::implementation
             int val = (std::clamp)(static_cast<int>(std::round(raw)), minV, maxV);
             m_isUpdatingUI = true;
             TrayFontSizeSlider().Value(val);
+            if (std::abs(raw - static_cast<double>(val)) >= 0.001) TrayFontSizeNumberBox().Value(val);
             m_isUpdatingUI = false;
             g_Settings.trayFontSize = val;
-            ApplyAndSave();
-            g_TrayIcon.OnThemeChanged();
+            ScheduleSave(false, false, false, true, false);
         });
 
         // Tray Font Size 100 Slider <-> NumberBox synchronization
@@ -3146,8 +3238,7 @@ namespace winrt::ClickBrightness::implementation
             TrayFontSize100NumberBox().Value(val);
             m_isUpdatingUI = false;
             g_Settings.trayFontSize100 = val;
-            ApplyAndSave();
-            g_TrayIcon.OnThemeChanged();
+            ScheduleSave(false, false, false, true, false);
         });
 
         TrayFontSize100NumberBox().ValueChanged([this](auto&&, auto&&)
@@ -3160,10 +3251,10 @@ namespace winrt::ClickBrightness::implementation
             int val = (std::clamp)(static_cast<int>(std::round(raw)), minV, maxV);
             m_isUpdatingUI = true;
             TrayFontSize100Slider().Value(val);
+            if (std::abs(raw - static_cast<double>(val)) >= 0.001) TrayFontSize100NumberBox().Value(val);
             m_isUpdatingUI = false;
             g_Settings.trayFontSize100 = val;
-            ApplyAndSave();
-            g_TrayIcon.OnThemeChanged();
+            ScheduleSave(false, false, false, true, false);
         });
 
         // Tray Y Offset Slider & TextBox sync
@@ -3176,8 +3267,7 @@ namespace winrt::ClickBrightness::implementation
             m_isUpdatingUI = true;
             TrayYOffsetTextBox().Text(AppSettings::FormatYOffset(val, g_Settings.trayYOffsetUseComma));
             m_isUpdatingUI = false;
-            ApplyAndSave();
-            g_TrayIcon.OnThemeChanged();
+            ScheduleSave(false, false, false, true, false);
         });
 
         TrayYOffsetTextBox().TextChanged([this](auto&&, auto&&)
@@ -3204,22 +3294,28 @@ namespace winrt::ClickBrightness::implementation
                 useComma = false;
             }
             wchar_t* endPtr = nullptr;
-            float val = wcstof(normalized.c_str(), &endPtr);
-            if (endPtr == normalized.c_str() || *endPtr != L'\0' || !std::isfinite(val))
+            float rawVal = wcstof(normalized.c_str(), &endPtr);
+            if (endPtr == normalized.c_str() || *endPtr != L'\0' || !std::isfinite(rawVal))
             {
                 return;
             }
-            val = (std::clamp)(val, -10.0f, 10.0f);
+            float val = (std::clamp)(rawVal, -10.0f, 10.0f);
+            bool wasClamped = (rawVal < -10.0f || rawVal > 10.0f);
             bool changed = (std::abs(g_Settings.trayYOffset - val) >= 0.001f) || (g_Settings.trayYOffsetUseComma != useComma);
             g_Settings.trayYOffset = val;
             g_Settings.trayYOffsetUseComma = useComma;
             m_isUpdatingUI = true;
             TrayYOffsetSlider().Value(val);
+            if (wasClamped)
+            {
+                std::wstring clampedText = AppSettings::FormatYOffset(val, useComma);
+                TrayYOffsetTextBox().Text(clampedText);
+                TrayYOffsetTextBox().SelectionStart(static_cast<int32_t>(clampedText.size()));
+            }
             m_isUpdatingUI = false;
             if (changed)
             {
-                ApplyAndSave();
-                g_TrayIcon.OnThemeChanged();
+                ScheduleSave(false, false, false, true, false);
             }
         });
 
@@ -3297,6 +3393,7 @@ namespace winrt::ClickBrightness::implementation
             {
                 g_Settings.trayWheelStep = steps[stepIdx];
                 ApplyAndSave();
+                g_TrayIcon.UpdateWheelHook();
             }
         });
 
@@ -4230,8 +4327,7 @@ namespace winrt::ClickBrightness::implementation
                 m_isUpdatingUI = true;
                 numberBox.Value(val);
                 m_isUpdatingUI = false;
-                ApplyAndSave();
-                ScheduleManager::CheckPowerRules(true);
+                ScheduleSave(false, false, true);
             });
             numberBox.ValueChanged([this, getScheduleBounds, slider, numberBox, targetField](auto&&, auto&&)
             {
@@ -4245,8 +4341,7 @@ namespace winrt::ClickBrightness::implementation
                 m_isUpdatingUI = true;
                 slider.Value(val);
                 m_isUpdatingUI = false;
-                ApplyAndSave();
-                ScheduleManager::CheckPowerRules(true);
+                ScheduleSave(false, false, true);
             });
         };
 
@@ -4373,20 +4468,32 @@ namespace winrt::ClickBrightness::implementation
             if (m_isUpdatingUI) return;
             double raw = ScheduleLatNumberBox().Value();
             if (std::isnan(raw)) return;
-            g_Settings.scheduleLatitude = (std::clamp)(raw, -90.0, 90.0);
+            double clamped = (std::clamp)(raw, -90.0, 90.0);
+            if (clamped != raw)
+            {
+                m_isUpdatingUI = true;
+                ScheduleLatNumberBox().Value(clamped);
+                m_isUpdatingUI = false;
+            }
+            g_Settings.scheduleLatitude = clamped;
             UpdateScheduleSunPreview();
-            ApplyAndSave();
-            ScheduleManager::Refresh();
+            ScheduleSave(false, false, false, false, true);
         });
         ScheduleLonNumberBox().ValueChanged([this](auto&&, auto&&)
         {
             if (m_isUpdatingUI) return;
             double raw = ScheduleLonNumberBox().Value();
             if (std::isnan(raw)) return;
-            g_Settings.scheduleLongitude = (std::clamp)(raw, -180.0, 180.0);
+            double clamped = (std::clamp)(raw, -180.0, 180.0);
+            if (clamped != raw)
+            {
+                m_isUpdatingUI = true;
+                ScheduleLonNumberBox().Value(clamped);
+                m_isUpdatingUI = false;
+            }
+            g_Settings.scheduleLongitude = clamped;
             UpdateScheduleSunPreview();
-            ApplyAndSave();
-            ScheduleManager::Refresh();
+            ScheduleSave(false, false, false, false, true);
         });
 
         ScheduleSunriseOffsetNumberBox().ValueChanged([this](auto&&, auto&&)
@@ -4394,20 +4501,32 @@ namespace winrt::ClickBrightness::implementation
             if (m_isUpdatingUI) return;
             double raw = ScheduleSunriseOffsetNumberBox().Value();
             if (std::isnan(raw)) return;
-            g_Settings.scheduleSunriseOffset = (std::clamp)(static_cast<int>(std::round(raw)), -180, 180);
+            int clamped = (std::clamp)(static_cast<int>(std::round(raw)), -180, 180);
+            if (std::abs(raw - static_cast<double>(clamped)) >= 0.001)
+            {
+                m_isUpdatingUI = true;
+                ScheduleSunriseOffsetNumberBox().Value(clamped);
+                m_isUpdatingUI = false;
+            }
+            g_Settings.scheduleSunriseOffset = clamped;
             UpdateScheduleSunPreview();
-            ApplyAndSave();
-            ScheduleManager::Refresh();
+            ScheduleSave(false, false, false, false, true);
         });
         ScheduleSunsetOffsetNumberBox().ValueChanged([this](auto&&, auto&&)
         {
             if (m_isUpdatingUI) return;
             double raw = ScheduleSunsetOffsetNumberBox().Value();
             if (std::isnan(raw)) return;
-            g_Settings.scheduleSunsetOffset = (std::clamp)(static_cast<int>(std::round(raw)), -180, 180);
+            int clamped = (std::clamp)(static_cast<int>(std::round(raw)), -180, 180);
+            if (std::abs(raw - static_cast<double>(clamped)) >= 0.001)
+            {
+                m_isUpdatingUI = true;
+                ScheduleSunsetOffsetNumberBox().Value(clamped);
+                m_isUpdatingUI = false;
+            }
+            g_Settings.scheduleSunsetOffset = clamped;
             UpdateScheduleSunPreview();
-            ApplyAndSave();
-            ScheduleManager::Refresh();
+            ScheduleSave(false, false, false, false, true);
         });
 
         // Flyout Scroll Delay Toggle
@@ -4526,7 +4645,8 @@ namespace winrt::ClickBrightness::implementation
                 textBox.Text(AppSettings::FormatColor(col));
                 preview.Background(winrt::Microsoft::UI::Xaml::Media::SolidColorBrush(c));
                 m_isUpdatingUI = false;
-                ApplyAndSave();
+                SaveCurrentMonitorConfigFromUI();
+                ScheduleSave(false, false, false, false, false);
                 if (onColorChange) onColorChange();
                 else g_FlyoutWindow.OnThemeChanged();
             });
@@ -4544,7 +4664,8 @@ namespace winrt::ClickBrightness::implementation
                     picker.Color(c);
                     preview.Background(winrt::Microsoft::UI::Xaml::Media::SolidColorBrush(c));
                     m_isUpdatingUI = false;
-                    ApplyAndSave();
+                    SaveCurrentMonitorConfigFromUI();
+                    ScheduleSave(false, false, false, false, false);
                     if (onColorChange) onColorChange();
                     else g_FlyoutWindow.OnThemeChanged();
                 }
@@ -4635,6 +4756,7 @@ namespace winrt::ClickBrightness::implementation
                 std::wstring path = file.Path().c_str();
                 if (path.empty()) co_return;
 
+                strong->FlushPendingSave();
                 if (g_Settings.ExportToFile(path))
                 {
                     strong->ImportExportInfoBar().Severity(InfoBarSeverity::Success);
@@ -4691,6 +4813,68 @@ namespace winrt::ClickBrightness::implementation
                 if (g_Settings.ImportFromFile(path))
                 {
                     strong->StopCapture(false);
+                    {
+                        auto connected = g_MonitorManager.GetMonitors();
+                        if (!connected.empty())
+                        {
+                            bool changedMain = false;
+                            {
+                                std::lock_guard<std::recursive_mutex> cfgLock(AppSettings::GetMutex());
+                                bool mainFound = false;
+                                for (const auto& mon : connected)
+                                {
+                                    if (!g_Settings.mainMonitorId.empty() && _wcsicmp(mon.id.c_str(), g_Settings.mainMonitorId.c_str()) == 0)
+                                    {
+                                        mainFound = true;
+                                        break;
+                                    }
+                                }
+                                if (!mainFound)
+                                {
+                                    std::wstring fallbackId;
+                                    for (const auto& mon : connected)
+                                    {
+                                        if (mon.isPrimary && !mon.ddcBlocked)
+                                        {
+                                            fallbackId = mon.id;
+                                            break;
+                                        }
+                                    }
+                                    if (fallbackId.empty())
+                                    {
+                                        for (const auto& mon : connected)
+                                        {
+                                            if (!mon.ddcBlocked)
+                                            {
+                                                fallbackId = mon.id;
+                                                break;
+                                            }
+                                        }
+                                    }
+                                    if (fallbackId.empty())
+                                    {
+                                        fallbackId = connected[0].id;
+                                    }
+                                    g_Settings.mainMonitorId = fallbackId;
+                                    if (g_Settings.FindMonitorConfig(fallbackId))
+                                    {
+                                        auto& mainCfg = g_Settings.GetOrCreateMonitorConfig(fallbackId);
+                                        mainCfg.enabled = true;
+                                        mainCfg.controlMode = 0;
+                                        if (mainCfg.trayPercentageMode == 3)
+                                        {
+                                            mainCfg.trayPercentageMode = 0; // Follow Windows
+                                        }
+                                    }
+                                    changedMain = true;
+                                }
+                            }
+                            if (changedMain)
+                            {
+                                g_MonitorManager.OnMainMonitorChanged();
+                            }
+                        }
+                    }
                     g_Settings.Save();
                     g_TrayIcon.UpdateWheelHook();
                     g_Loc.SetLanguage(g_Settings.language);
@@ -5725,16 +5909,16 @@ namespace winrt::ClickBrightness::implementation
                     strong->DownloadInstallUpdateButtonText().Text(g_Loc.Get(L"Update_StatusApplying", L"Preparing update and restarting ClickBrightness..."));
                 });
 
-                auto installRes = UpdateManager::ApplyUpdateSync(releaseCopy, dl.filePath);
-                dispatcher.TryEnqueue([weakThis, exitingFlag, cancelFlag, installRes = std::move(installRes)]()
+                auto installRes = UpdateManager::ApplyUpdateSync(releaseCopy, dl.filePath, isCancelled);
+                dispatcher.TryEnqueue([weakThis, exitingFlag, installRes = std::move(installRes)]()
                 {
                     auto strong = weakThis.get();
                     if (installRes.success && installRes.shouldExitApp)
                     {
                         if (strong) strong->m_updateDownloadInProgress = false;
-                        bool cancelled = (exitingFlag && exitingFlag->load(std::memory_order_acquire)) ||
-                                         (cancelFlag && cancelFlag->load(std::memory_order_acquire));
-                        if (!cancelled)
+                        // The updater helper script is already running; exit even if the Settings window closed
+                        // so the script does not wait forever on this PID.
+                        if (!(exitingFlag && exitingFlag->load(std::memory_order_acquire)))
                         {
                             ExitApp();
                         }
@@ -5899,60 +6083,19 @@ namespace winrt::ClickBrightness::implementation
             return;
         }
 
-        bool hasUnresponsive = g_MonitorManager.HasUnresponsiveMonitor();
-        std::wstring mainMonitorId;
+        const std::wstring effMainId = g_MonitorManager.GetEffectiveMainMonitorId();
         {
             std::lock_guard<std::recursive_mutex> cfgLock(AppSettings::GetMutex());
             if (g_Settings.mainMonitorId.empty())
             {
-                g_Settings.mainMonitorId = monitors[0].id;
+                g_Settings.mainMonitorId = effMainId.empty() ? monitors[0].id : effMainId;
             }
-            bool mainFound = false;
-            for (const auto& mon : monitors)
-            {
-                if (_wcsicmp(mon.id.c_str(), g_Settings.mainMonitorId.c_str()) == 0)
-                {
-                    mainFound = true;
-                    break;
-                }
-            }
-            if (!mainFound && !hasUnresponsive)
-            {
-                bool picked = false;
-                for (const auto& mon : monitors)
-                {
-                    if (mon.isPrimary && !mon.ddcBlocked)
-                    {
-                        g_Settings.mainMonitorId = mon.id;
-                        picked = true;
-                        break;
-                    }
-                }
-                if (!picked)
-                {
-                    for (const auto& mon : monitors)
-                    {
-                        if (!mon.ddcBlocked)
-                        {
-                            g_Settings.mainMonitorId = mon.id;
-                            picked = true;
-                            break;
-                        }
-                    }
-                }
-                if (!picked)
-                {
-                    g_Settings.mainMonitorId = monitors[0].id;
-                }
-            }
-            mainMonitorId = g_Settings.mainMonitorId;
         }
 
         if (m_selectedConfigMonitorId.empty())
         {
-            m_selectedConfigMonitorId = mainMonitorId;
+            m_selectedConfigMonitorId = effMainId;
         }
-
         int displayIndex = 1;
         int mainIdx = 0;
         int configIdx = 0;
@@ -5990,7 +6133,7 @@ namespace winrt::ClickBrightness::implementation
             MainMonitorComboBox().Items().Append(box_value(label));
             ConfigMonitorComboBox().Items().Append(box_value(label));
 
-            if (_wcsicmp(mon.id.c_str(), g_Settings.mainMonitorId.c_str()) == 0)
+            if (_wcsicmp(mon.id.c_str(), effMainId.c_str()) == 0)
             {
                 mainIdx = displayIndex - 1;
             }
@@ -6005,7 +6148,7 @@ namespace winrt::ClickBrightness::implementation
 
         if (!configFound)
         {
-            m_selectedConfigMonitorId = g_Settings.mainMonitorId;
+            m_selectedConfigMonitorId = effMainId;
             configIdx = mainIdx;
         }
 
@@ -6036,12 +6179,15 @@ namespace winrt::ClickBrightness::implementation
     void SettingsWindow::SaveCurrentMonitorConfigFromUI()
     {
         if (m_selectedConfigMonitorId.empty()) return;
+        const std::wstring effMainId = g_MonitorManager.GetEffectiveMainMonitorId();
         std::lock_guard<std::recursive_mutex> cfgLock(AppSettings::GetMutex());
         if (!g_Settings.FindMonitorConfig(m_selectedConfigMonitorId)) return;
         auto& cfg = g_Settings.GetOrCreateMonitorConfig(m_selectedConfigMonitorId);
         int savedCachedBrightness = cfg.cachedBrightness;
-        bool isMain = (g_Settings.mainMonitorId.empty() ||
-                       _wcsicmp(m_selectedConfigMonitorId.c_str(), g_Settings.mainMonitorId.c_str()) == 0);
+        int savedPreBatteryBrightness = cfg.preBatteryBrightness;
+        int savedPreEnergySaverBrightness = cfg.preEnergySaverBrightness;
+        bool isMain = (effMainId.empty() ||
+                       _wcsicmp(m_selectedConfigMonitorId.c_str(), effMainId.c_str()) == 0);
         if (!isMain && cfg.controlMode == 0)
         {
             // Non-main Sync monitors borrow hotkeys, tray wheel, middle-click, and flyout scroll from Main;
@@ -6088,6 +6234,8 @@ namespace winrt::ClickBrightness::implementation
             g_Settings.CopyCustomizationToMonitor(cfg);
         }
         cfg.cachedBrightness = savedCachedBrightness;
+        cfg.preBatteryBrightness = savedPreBatteryBrightness;
+        cfg.preEnergySaverBrightness = savedPreEnergySaverBrightness;
     }
 
     void SettingsWindow::OpenMonitorsSubpage(const std::wstring& subpageTag)
@@ -6109,7 +6257,8 @@ namespace winrt::ClickBrightness::implementation
         }
 
         std::optional<MonitorControlConfig> cfg = g_Settings.FindMonitorConfig(m_selectedConfigMonitorId);
-        bool isMain = (_wcsicmp(m_selectedConfigMonitorId.c_str(), g_Settings.mainMonitorId.c_str()) == 0);
+        const std::wstring effMainId = g_MonitorManager.GetEffectiveMainMonitorId();
+        bool isMain = (_wcsicmp(m_selectedConfigMonitorId.c_str(), effMainId.c_str()) == 0);
         bool isSyncNonMain = (!isMain && (!cfg || cfg->controlMode == 0));
 
         bool isScheduleSub = (m_currentMonitorsSubpage.rfind(L"Schedule_", 0) == 0);
@@ -6314,10 +6463,11 @@ namespace winrt::ClickBrightness::implementation
         bool prevUpdating = m_isUpdatingUI;
         m_isUpdatingUI = true;
 
+        const std::wstring effMainId = g_MonitorManager.GetEffectiveMainMonitorId();
         std::optional<MonitorControlConfig> cfg = g_Settings.FindMonitorConfig(m_selectedConfigMonitorId);
-        if (!cfg && !g_Settings.mainMonitorId.empty())
+        if (!cfg && !effMainId.empty())
         {
-            m_selectedConfigMonitorId = g_Settings.mainMonitorId;
+            m_selectedConfigMonitorId = effMainId;
             cfg = g_Settings.FindMonitorConfig(m_selectedConfigMonitorId);
         }
 
@@ -6330,7 +6480,7 @@ namespace winrt::ClickBrightness::implementation
         bool isMain = false;
         {
             std::lock_guard<std::recursive_mutex> cfgLock(AppSettings::GetMutex());
-            isMain = (_wcsicmp(m_selectedConfigMonitorId.c_str(), g_Settings.mainMonitorId.c_str()) == 0);
+            isMain = (_wcsicmp(m_selectedConfigMonitorId.c_str(), effMainId.c_str()) == 0);
             if (isMain)
             {
                 if (!cfg->enabled)
@@ -7069,11 +7219,11 @@ namespace winrt::ClickBrightness::implementation
         if (mods != 0)
         {
             hint += HotkeyManager::GetModifiersDisplayName(mods);
-            hint += L"Press key... ]";
+            hint += g_Loc.Get(L"PressKey", L"Press key...") + L" ]";
         }
         else
         {
-            hint += L"Press any key... ]";
+            hint += g_Loc.Get(L"PressAnyKey", L"Press any key...") + L" ]";
         }
 
         if (m_captureTarget == 1) KeyUpButton().Content(box_value(hint));
@@ -7503,7 +7653,8 @@ namespace winrt::ClickBrightness::implementation
             : g_Loc.Get(L"Opt_OverlayCustomAccent", L"Custom Accent Color"));
 
         // Tray Percentage Icon Mode
-        bool isMain = (_wcsicmp(m_selectedConfigMonitorId.c_str(), g_Settings.mainMonitorId.c_str()) == 0);
+        const std::wstring effMainId = g_MonitorManager.GetEffectiveMainMonitorId();
+        bool isMain = (_wcsicmp(m_selectedConfigMonitorId.c_str(), effMainId.c_str()) == 0);
         int pctMode = (g_Settings.trayPercentageMode >= 0 && g_Settings.trayPercentageMode <= 4) ? g_Settings.trayPercentageMode : 0;
         if (isMain && pctMode == 3) pctMode = 0;
         TrayPctHideItem().Visibility(isMain ? winrt::Microsoft::UI::Xaml::Visibility::Collapsed : winrt::Microsoft::UI::Xaml::Visibility::Visible);
@@ -8085,8 +8236,7 @@ namespace winrt::ClickBrightness::implementation
             }
         }
 
-        auto appRes = winrt::Microsoft::UI::Xaml::Application::Current().Resources();
-        auto textPrimaryBrush = appRes.Lookup(winrt::box_value(L"TextFillColorPrimaryBrush")).try_as<winrt::Microsoft::UI::Xaml::Media::Brush>();
+        auto textPrimaryBrush = TryGetThemeBrush(L"TextFillColorPrimaryBrush");
         auto accentCol = ThemeHelper::GetAccentColors().GetForTheme(!ThemeHelper::IsAppInDarkMode(g_Settings.appTheme));
         auto fillBrush = winrt::Microsoft::UI::Xaml::Media::SolidColorBrush(
             winrt::Microsoft::UI::ColorHelper::FromArgb(56, GetRValue(accentCol), GetGValue(accentCol), GetBValue(accentCol)));
@@ -8497,6 +8647,18 @@ void CloseSettingsWindow()
             s_settingsWindow = nullptr;
         }
         catch (...) {}
+    }
+}
+
+void FlushSettingsPendingSave()
+{
+    if (s_settingsWindow)
+    {
+        auto impl = winrt::get_self<winrt::ClickBrightness::implementation::SettingsWindow>(s_settingsWindow);
+        if (impl && !impl->IsClosing())
+        {
+            impl->FlushPendingSave();
+        }
     }
 }
 

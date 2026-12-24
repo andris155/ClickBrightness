@@ -83,7 +83,7 @@ namespace winrt::ClickBrightness::implementation
         // Mouse wheel brightness adjustment anywhere over the flyout
         auto onWheel = [this](auto&&, winrt::Microsoft::UI::Xaml::Input::PointerRoutedEventArgs const& e)
         {
-            const auto& effCfg = g_Settings.GetEffectiveMonitorConfig(m_targetMonitorId.empty() ? g_Settings.mainMonitorId : m_targetMonitorId);
+            const auto& effCfg = g_Settings.GetEffectiveMonitorConfig(m_targetMonitorId.empty() ? g_MonitorManager.GetEffectiveMainMonitorId() : m_targetMonitorId);
             if (!effCfg.flyoutScrollEnabled)
             {
                 e.Handled(true);
@@ -146,7 +146,7 @@ namespace winrt::ClickBrightness::implementation
             }
 
             const auto& effCfg = g_Settings.GetEffectiveMonitorConfig(
-                (m_targetMonitorId.empty() || _wcsicmp(m_targetMonitorId.c_str(), L"__SYNC__") == 0) ? g_Settings.mainMonitorId : m_targetMonitorId);
+                (m_targetMonitorId.empty() || _wcsicmp(m_targetMonitorId.c_str(), L"__SYNC__") == 0) ? g_MonitorManager.GetEffectiveMainMonitorId() : m_targetMonitorId);
             int step = effCfg.flyoutScrollStep > 0 ? effCfg.flyoutScrollStep : 5;
             if (key == winrt::Windows::System::VirtualKey::Up || key == winrt::Windows::System::VirtualKey::Right)
             {
@@ -201,7 +201,7 @@ namespace winrt::ClickBrightness::implementation
             }
 
             const auto& effCfg = g_Settings.GetEffectiveMonitorConfig(
-                (m_targetMonitorId.empty() || _wcsicmp(m_targetMonitorId.c_str(), L"__SYNC__") == 0) ? g_Settings.mainMonitorId : m_targetMonitorId);
+                (m_targetMonitorId.empty() || _wcsicmp(m_targetMonitorId.c_str(), L"__SYNC__") == 0) ? g_MonitorManager.GetEffectiveMainMonitorId() : m_targetMonitorId);
             int step = effCfg.flyoutScrollStep > 0 ? effCfg.flyoutScrollStep : 5;
             if (key == winrt::Windows::System::VirtualKey::Up || key == winrt::Windows::System::VirtualKey::Right)
             {
@@ -503,7 +503,7 @@ namespace winrt::ClickBrightness::implementation
 
     void FlyoutWindow::UpdateTheme()
     {
-        std::wstring effId = m_targetMonitorId.empty() ? g_Settings.mainMonitorId : m_targetMonitorId;
+        std::wstring effId = m_targetMonitorId.empty() ? g_MonitorManager.GetEffectiveMainMonitorId() : m_targetMonitorId;
         const auto& effCfg = g_Settings.GetEffectiveMonitorConfig(effId);
         bool isDark = ThemeHelper::IsOverlayInDarkMode(g_Settings.overlayTheme);
         int curTrans = g_Settings.transparencyEnabled ? 1 : 0;
@@ -592,7 +592,7 @@ namespace winrt::ClickBrightness::implementation
     void FlyoutWindow::ApplySliderBrushesForControl(winrt::Microsoft::UI::Xaml::Controls::Slider const& slider, const std::wstring& monitorId)
     {
         if (!slider) return;
-        std::wstring effId = monitorId.empty() ? g_Settings.mainMonitorId : monitorId;
+        std::wstring effId = monitorId.empty() ? g_MonitorManager.GetEffectiveMainMonitorId() : monitorId;
         const auto& effCfg = g_Settings.GetEffectiveMonitorConfig(effId);
         bool isDark = ThemeHelper::IsOverlayInDarkMode(g_Settings.overlayTheme);
         COLORREF accCol = effCfg.flyoutUseWindowsAccent
@@ -662,12 +662,13 @@ namespace winrt::ClickBrightness::implementation
         std::wstring sig = isSyncGroup ? L"SYNC|" : L"SEP";
         if (isSyncGroup)
         {
-            sig += g_Settings.mainMonitorId + L"|";
+            const std::wstring effMainId = g_MonitorManager.GetEffectiveMainMonitorId();
+            sig += effMainId + L"|";
             sig += g_Settings.showSeparateInMultiFlyout ? L"1|" : L"0|";
             sig += g_Settings.disableTurnedOffControl ? L"1|" : L"0|";
             for (const auto& mon : g_MonitorManager.GetMonitors())
             {
-                if (_wcsicmp(mon.id.c_str(), g_Settings.mainMonitorId.c_str()) == 0) continue;
+                if (_wcsicmp(mon.id.c_str(), effMainId.c_str()) == 0) continue;
                 const auto cfg = g_Settings.FindMonitorConfig(mon.id);
                 if (!cfg || !cfg->enabled) continue;
                 if (cfg->controlMode == 1 && !g_Settings.showSeparateInMultiFlyout) continue;
@@ -697,13 +698,14 @@ namespace winrt::ClickBrightness::implementation
         }
 
         // Two passes: sync-mode monitors first, then separate-mode monitors (if enabled)
+        const std::wstring effMainId = g_MonitorManager.GetEffectiveMainMonitorId();
         for (int pass = 0; pass < 2; ++pass)
         {
             bool wantSeparate = (pass == 1);
             if (wantSeparate && !g_Settings.showSeparateInMultiFlyout) continue;
             for (const auto& mon : g_MonitorManager.GetMonitors())
             {
-                if (_wcsicmp(mon.id.c_str(), g_Settings.mainMonitorId.c_str()) == 0) continue;
+                if (_wcsicmp(mon.id.c_str(), effMainId.c_str()) == 0) continue;
                 const auto cfg = g_Settings.FindMonitorConfig(mon.id);
                 if (!cfg || !cfg->enabled) continue;
                 bool isSeparate = (cfg->controlMode == 1);
@@ -817,22 +819,42 @@ namespace winrt::ClickBrightness::implementation
                 }
                 else
                 {
+                    auto syncDragClamped = std::make_shared<bool>(false);
+                    auto syncDragAnchorV = std::make_shared<int>(effB);
+                    auto syncDragAnchorBase = std::make_shared<int>(m_syncBaseBrightness);
                     sl.AddHandler(
                         winrt::Microsoft::UI::Xaml::UIElement::PointerPressedEvent(),
-                        winrt::box_value(winrt::Microsoft::UI::Xaml::Input::PointerEventHandler([this, isDraggingSep, lastSepDragSent](auto&&, auto&&)
+                        winrt::box_value(winrt::Microsoft::UI::Xaml::Input::PointerEventHandler([this, monIdCopy, weakSl, isDraggingSep, lastSepDragSent, syncDragClamped, syncDragAnchorV, syncDragAnchorBase](auto&&, auto&&)
                         {
                             *isDraggingSep = true;
                             m_isDraggingSlider = true;
                             *lastSepDragSent = -1;
+                            const auto sCfg = g_Settings.FindMonitorConfig(monIdCopy);
+                            int off = sCfg ? sCfg->offset : 0;
+                            int monMin = sCfg ? (std::clamp)(sCfg->minBrightnessPct, 0, 100) : 0;
+                            int monMax = sCfg ? (std::clamp)(sCfg->maxBrightnessPct, 0, 100) : 100;
+                            if (monMin > monMax) monMin = monMax;
+                            int rawEff = m_syncBaseBrightness + off;
+                            *syncDragClamped = (rawEff > monMax) || (rawEff < monMin);
+                            *syncDragAnchorBase = m_syncBaseBrightness;
+                            if (auto slRef = weakSl.get())
+                            {
+                                *syncDragAnchorV = static_cast<int>(std::round(slRef.Value()));
+                            }
+                            else
+                            {
+                                *syncDragAnchorV = g_MonitorManager.GetEffectiveSyncedBrightness(monIdCopy, m_syncBaseBrightness);
+                            }
                             if (m_debounceTimer) m_debounceTimer.Stop();
                             m_hasPendingBrightness = false;
                         })),
                         true
                     );
-                    auto finishSyncDrag = [this, monIdCopy, weakSl, isDraggingSep, lastSepDragSent](auto&&, auto&&)
+                    auto finishSyncDrag = [this, monIdCopy, weakSl, isDraggingSep, lastSepDragSent, syncDragClamped](auto&&, auto&&)
                     {
                         if (!*isDraggingSep) return;
                         *isDraggingSep = false;
+                        *syncDragClamped = false;
                         if (!m_isDraggingSlider) return;
                         m_isDraggingSlider = false;
                         int finalVal = m_syncBaseBrightness;
@@ -867,23 +889,19 @@ namespace winrt::ClickBrightness::implementation
                         winrt::box_value(winrt::Microsoft::UI::Xaml::Input::PointerEventHandler(finishSyncDrag)),
                         true
                     );
-                }
-
-                sl.ValueChanged([this, monIdCopy, isSeparate, isDraggingSep, lastSepDragSent, weakHdr, weakSl, monName](auto&&, winrt::Microsoft::UI::Xaml::Controls::Primitives::RangeBaseValueChangedEventArgs const& e)
-                {
-                    if (m_isUpdatingSlider) return;
-                    int minB = 0, maxB = 100;
-                    if (isSeparate) g_MonitorManager.GetTargetBounds(monIdCopy, minB, maxB);
-                    int v = (std::clamp)(static_cast<int>(std::round(e.NewValue())), minB, maxB);
-                    if (!isSeparate)
+                    sl.ValueChanged([this, monIdCopy, isDraggingSep, lastSepDragSent, weakSl, syncDragClamped, syncDragAnchorV, syncDragAnchorBase](auto&&, winrt::Microsoft::UI::Xaml::Controls::Primitives::RangeBaseValueChangedEventArgs const& e)
                     {
+                        if (m_isUpdatingSlider) return;
+                        int v = (std::clamp)(static_cast<int>(std::round(e.NewValue())), 0, 100);
                         const auto sCfg = g_Settings.FindMonitorConfig(monIdCopy);
                         int curEff = g_MonitorManager.GetEffectiveSyncedBrightness(monIdCopy, m_syncBaseBrightness);
                         int off = sCfg ? sCfg->offset : 0;
                         int monMin = sCfg ? (std::clamp)(sCfg->minBrightnessPct, 0, 100) : 0;
                         int monMax = sCfg ? (std::clamp)(sCfg->maxBrightnessPct, 0, 100) : 100;
                         if (monMin > monMax) monMin = monMax;
-                        int base = v - off;
+                        int base = (*isDraggingSep && *syncDragClamped)
+                            ? (*syncDragAnchorBase + (v - *syncDragAnchorV))
+                            : (v - off);
                         // Avoid pulling/pushing Main when this Sync monitor is already clamped at its limit
                         if (v == curEff ||
                             (v >= monMax && curEff >= monMax && base < m_syncBaseBrightness) ||
@@ -918,8 +936,17 @@ namespace winrt::ClickBrightness::implementation
                         {
                             OnScrollAdjust(clampedBase);
                         }
-                        return;
-                    }
+                    });
+                }
+
+                if (isSeparate)
+                {
+                sl.ValueChanged([this, monIdCopy, isDraggingSep, lastSepDragSent, weakHdr, monName](auto&&, winrt::Microsoft::UI::Xaml::Controls::Primitives::RangeBaseValueChangedEventArgs const& e)
+                {
+                    if (m_isUpdatingSlider) return;
+                    int minB = 0, maxB = 100;
+                    g_MonitorManager.GetTargetBounds(monIdCopy, minB, maxB);
+                    int v = (std::clamp)(static_cast<int>(std::round(e.NewValue())), minB, maxB);
                     if (auto hdrRef = weakHdr.get())
                     {
                         if (g_MonitorManager.IsMonitorPoweredOff(monIdCopy))
@@ -957,6 +984,7 @@ namespace winrt::ClickBrightness::implementation
                         }
                     }
                 });
+                }
 
                 sl.Loaded([this, weakSl, monIdCopy](auto&&, auto&&)
                 {
@@ -1205,11 +1233,12 @@ namespace winrt::ClickBrightness::implementation
         int minB = 0, maxB = 100;
         g_MonitorManager.GetTargetBounds(m_targetMonitorId, minB, maxB);
         m_syncBaseBrightness = (std::clamp)(val, minB, maxB);
+        const std::wstring effMainId = g_MonitorManager.GetEffectiveMainMonitorId();
         bool isMainOrSync = m_targetMonitorId.empty() ||
                             _wcsicmp(m_targetMonitorId.c_str(), L"__SYNC__") == 0 ||
-                            _wcsicmp(m_targetMonitorId.c_str(), g_Settings.mainMonitorId.c_str()) == 0;
+                            _wcsicmp(m_targetMonitorId.c_str(), effMainId.c_str()) == 0;
         m_brightness = isMainOrSync
-            ? g_MonitorManager.GetEffectiveSyncedBrightness(g_Settings.mainMonitorId, m_syncBaseBrightness)
+            ? g_MonitorManager.GetEffectiveSyncedBrightness(effMainId, m_syncBaseBrightness)
             : (std::clamp)(m_syncBaseBrightness, minB, maxB);
         int enabledCount = 0;
         for (const auto& m : g_MonitorManager.GetMonitors())
@@ -1217,7 +1246,7 @@ namespace winrt::ClickBrightness::implementation
             if (g_Settings.IsMonitorSelected(m.id)) enabledCount++;
         }
 
-        std::wstring targetId = m_targetMonitorId.empty() ? g_Settings.mainMonitorId : m_targetMonitorId;
+        std::wstring targetId = m_targetMonitorId.empty() ? effMainId : m_targetMonitorId;
         bool isTargetOff = g_MonitorManager.IsMonitorPoweredOff(targetId);
         const auto cfg = g_Settings.FindMonitorConfig(targetId);
         if (enabledCount > 1 && cfg && !cfg->customName.empty())
@@ -1301,7 +1330,7 @@ namespace winrt::ClickBrightness::implementation
             std::wstring mainName = (cfg && !cfg->customName.empty()) ? cfg->customName : g_Loc.Get(L"MainDisplay", L"Main").c_str();
             winrt::Microsoft::UI::Xaml::Controls::ToolTipService::SetToolTip(
                 MainColumnHeader(), IsHeaderNameTrimmed(mainName, 12.0, 64.0) ? winrt::box_value(mainName) : nullptr);
-            if (g_MonitorManager.IsMonitorPoweredOff(g_Settings.mainMonitorId))
+            if (g_MonitorManager.IsMonitorPoweredOff(effMainId))
             {
                 MainColumnHeader().Text(mainName + L"\n" + std::to_wstring(m_brightness) + L"% (" + g_Loc.Get(L"Common_Off", L"Off") + L")");
                 MainColumnHeader().Opacity(0.55);
@@ -1353,7 +1382,7 @@ namespace winrt::ClickBrightness::implementation
         g_TrayIcon.UpdateBrightnessForTarget(m_targetMonitorId, m_syncBaseBrightness);
         if (m_targetMonitorId.empty() ||
             _wcsicmp(m_targetMonitorId.c_str(), L"__SYNC__") == 0 ||
-            _wcsicmp(m_targetMonitorId.c_str(), g_Settings.mainMonitorId.c_str()) == 0)
+            _wcsicmp(m_targetMonitorId.c_str(), g_MonitorManager.GetEffectiveMainMonitorId().c_str()) == 0)
         {
             g_Settings.cachedBrightness = m_brightness;
         }
@@ -1463,7 +1492,7 @@ namespace winrt::ClickBrightness::implementation
         g_TrayIcon.UpdateBrightnessForTarget(m_targetMonitorId, m_syncBaseBrightness);
         if (m_targetMonitorId.empty() ||
             _wcsicmp(m_targetMonitorId.c_str(), L"__SYNC__") == 0 ||
-            _wcsicmp(m_targetMonitorId.c_str(), g_Settings.mainMonitorId.c_str()) == 0)
+            _wcsicmp(m_targetMonitorId.c_str(), g_MonitorManager.GetEffectiveMainMonitorId().c_str()) == 0)
         {
             g_Settings.cachedBrightness = m_brightness;
         }
@@ -1512,7 +1541,7 @@ namespace winrt::ClickBrightness::implementation
         bool targetIsSync = targetMonitorId.empty() || _wcsicmp(targetMonitorId.c_str(), L"__SYNC__") == 0;
         bool match = (targetIsSync && thisIsSync) ||
                      (!targetMonitorId.empty() && _wcsicmp(targetMonitorId.c_str(), m_targetMonitorId.c_str()) == 0) ||
-                     (thisIsSync && !targetMonitorId.empty() && _wcsicmp(targetMonitorId.c_str(), g_Settings.mainMonitorId.c_str()) == 0);
+                     (thisIsSync && !targetMonitorId.empty() && _wcsicmp(targetMonitorId.c_str(), g_MonitorManager.GetEffectiveMainMonitorId().c_str()) == 0);
         if (!match)
         {
             for (const auto& entry : m_syncEntries)
@@ -1549,6 +1578,24 @@ namespace winrt::ClickBrightness::implementation
                     {
                         entry.header.Text(entry.displayName + L"\n" + std::to_wstring(clamped) + L"%");
                         entry.header.Opacity(1.0);
+                    }
+                    if (!notifyHardware)
+                    {
+                        for (auto it = m_pendingSeparateBrightness.begin(); it != m_pendingSeparateBrightness.end(); )
+                        {
+                            if (_wcsicmp(it->first.c_str(), entry.monitorId.c_str()) == 0)
+                            {
+                                it = m_pendingSeparateBrightness.erase(it);
+                            }
+                            else
+                            {
+                                ++it;
+                            }
+                        }
+                        if (m_pendingSeparateBrightness.empty() && m_sepDebounceTimer)
+                        {
+                            m_sepDebounceTimer.Stop();
+                        }
                     }
                     return;
                 }
@@ -1599,7 +1646,7 @@ namespace winrt::ClickBrightness::implementation
         {
             if (g_Settings.IsMonitorSelected(m.id)) enabledCount++;
         }
-        std::wstring targetIdForHeight = m_targetMonitorId.empty() ? g_Settings.mainMonitorId : m_targetMonitorId;
+        std::wstring targetIdForHeight = m_targetMonitorId.empty() ? g_MonitorManager.GetEffectiveMainMonitorId() : m_targetMonitorId;
         const auto cfgForHeight = g_Settings.FindMonitorConfig(targetIdForHeight);
         bool isTwoRowTitle = (enabledCount > 1 && cfgForHeight && !cfgForHeight->customName.empty());
 
@@ -1648,7 +1695,7 @@ namespace winrt::ClickBrightness::implementation
         {
             if (g_Settings.IsMonitorSelected(m.id)) enabledCount++;
         }
-        std::wstring targetIdForHeight = m_targetMonitorId.empty() ? g_Settings.mainMonitorId : m_targetMonitorId;
+        std::wstring targetIdForHeight = m_targetMonitorId.empty() ? g_MonitorManager.GetEffectiveMainMonitorId() : m_targetMonitorId;
         const auto cfgForHeight = g_Settings.FindMonitorConfig(targetIdForHeight);
         bool isTwoRowTitle = (enabledCount > 1 && cfgForHeight && !cfgForHeight->customName.empty());
 
@@ -1777,7 +1824,7 @@ namespace winrt::ClickBrightness::implementation
         {
             if (g_Settings.IsMonitorSelected(m.id)) enabledCount++;
         }
-        std::wstring targetIdForHeight = m_targetMonitorId.empty() ? g_Settings.mainMonitorId : m_targetMonitorId;
+        std::wstring targetIdForHeight = m_targetMonitorId.empty() ? g_MonitorManager.GetEffectiveMainMonitorId() : m_targetMonitorId;
         const auto cfgForHeight = g_Settings.FindMonitorConfig(targetIdForHeight);
         bool isTwoRowTitle = (enabledCount > 1 && cfgForHeight && !cfgForHeight->customName.empty());
 
@@ -2012,6 +2059,7 @@ namespace winrt::ClickBrightness::implementation
                         int minB = 0, maxB = 100;
                         g_MonitorManager.GetTargetBounds(entry.monitorId, minB, maxB);
                         int v = (std::clamp)(static_cast<int>(std::round(entry.slider.Value())), minB, maxB);
+                        m_pendingSeparateBrightness.erase(entry.monitorId);
                         g_OverlayWindow.CancelPendingChangeForTarget(entry.monitorId);
                         g_MonitorManager.SetMonitorBrightnessTarget(entry.monitorId, v, true);
                         g_TrayIcon.UpdateBrightnessForTarget(entry.monitorId, v);
@@ -2107,7 +2155,7 @@ namespace winrt::ClickBrightness::implementation
             }
 
             const auto& effCfg = g_Settings.GetEffectiveMonitorConfig(
-                (pThis->m_targetMonitorId.empty() || _wcsicmp(pThis->m_targetMonitorId.c_str(), L"__SYNC__") == 0) ? g_Settings.mainMonitorId : pThis->m_targetMonitorId);
+                (pThis->m_targetMonitorId.empty() || _wcsicmp(pThis->m_targetMonitorId.c_str(), L"__SYNC__") == 0) ? g_MonitorManager.GetEffectiveMainMonitorId() : pThis->m_targetMonitorId);
             int step = effCfg.flyoutScrollStep > 0 ? effCfg.flyoutScrollStep : 5;
             switch (wParam)
             {

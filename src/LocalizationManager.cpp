@@ -451,6 +451,7 @@ void LocalizationManager::LoadBuiltInDefaults() {
         { L"Desc_ResetShortcuts", L"Restore hotkeys to defaults (F14, F13, F15, F16, F17)" },
         { L"Btn_ResetHotkeys", L"Reset Hotkeys" },
         { L"PressAnyKey", L"Press any key..." },
+        { L"PressKey", L"Press key..." },
         { L"Sec_TimingDelay", L"Timing & Hardware Delay" },
         { L"Opt_DelayEnabled", L"Delayed Brightness Change" },
         { L"Desc_DelayEnabled", L"Debounce rapid key presses before hardware adjustments" },

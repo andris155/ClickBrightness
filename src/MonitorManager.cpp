@@ -589,6 +589,7 @@ static void EnumInternalMonitorsWmi(
                 info.currentBrightness = curB;
                 info.isPrimary = matchedPrimary;
                 if (matchedIsHdr) {
+                    info.displayIsHdr = true;
                     DWORD hdrPct = 0;
                     if (GetHdrSdrWhiteLevelPercent(matchedAdapterId, matchedTargetId, hdrPct)) {
                         info.isHdr = true;
@@ -778,6 +779,7 @@ struct DiscoveryLockGuard {
     std::wstring path;
     bool active = false;
     explicit DiscoveryLockGuard(const std::wstring& p) : path(p) {
+        if (path.empty()) return;
         HANDLE h = CreateFileW(path.c_str(), GENERIC_WRITE, FILE_SHARE_READ, NULL, CREATE_ALWAYS, FILE_ATTRIBUTE_NORMAL, NULL);
         if (h != INVALID_HANDLE_VALUE) {
             const char msg[] = "ddc_discovery";
@@ -1046,6 +1048,7 @@ static BOOL CALLBACK MonitorEnumCallback(HMONITOR hMonitor, HDC hdcMonitor, LPRE
                     // Do not fall back to DDC/CI on active HDR displays if SDR white level query fails,
                     // as raw DDC/CI brightness writes can misbehave or black out some HDR/OLED panels.
                     if (!GetHdrSdrWhiteLevelPercent(targetAdapterId, targetId, curB)) {
+                        ctx->unresponsiveCount++;
                         continue;
                     }
                     hdrActive = true;
@@ -1100,7 +1103,7 @@ static BOOL CALLBACK MonitorEnumCallback(HMONITOR hMonitor, HDC hdcMonitor, LPRE
                     info.maxBrightness = maxB;
                     info.currentBrightness = curB;
                     info.isPrimary = isPrimary;
-                    info.isInternal = false;
+                    info.isInternal = (hdrActive && targetIsInternal);
                     info.isHdr = hdrActive;
                     info.displayIsHdr = targetIsHdr;
                     info.hdrAdapterId = hdrActive ? targetAdapterId : LUID{};
@@ -1326,7 +1329,7 @@ void MonitorManager::EnumMonitorsInternal() {
         }
 
         if (!m_skipDdcSafeMode.load()) {
-            DiscoveryLockGuard lockGuard(GetDiscoveryLockPath());
+            DiscoveryLockGuard lockGuard(m_useDiscoveryLock.load() ? GetDiscoveryLockPath() : L"");
             EnumDisplayMonitors(NULL, NULL, MonitorEnumCallback, reinterpret_cast<LPARAM>(&ctx));
         }
         hasUnresponsive = (ctx.unresponsiveCount > 0);
@@ -1362,7 +1365,12 @@ void MonitorManager::EnumMonitorsInternal() {
                     if (const auto oldCfg = g_Settings.FindMonitorConfig(oldKey)) {
                         MonitorControlConfig copied = *oldCfg;
                         g_Settings.monitorConfigs[mon.id] = copied;
-                        g_Settings.monitorConfigs.erase(oldKey);
+                        for (auto it = g_Settings.monitorConfigs.begin(); it != g_Settings.monitorConfigs.end(); ++it) {
+                            if (_wcsicmp(it->first.c_str(), oldKey.c_str()) == 0) {
+                                g_Settings.monitorConfigs.erase(it);
+                                break;
+                            }
+                        }
                         if (!g_Settings.mainMonitorId.empty() && _wcsicmp(g_Settings.mainMonitorId.c_str(), oldKey.c_str()) == 0) {
                             g_Settings.mainMonitorId = mon.id;
                         }
@@ -1379,7 +1387,7 @@ void MonitorManager::EnumMonitorsInternal() {
                     mainConnected = true;
                 }
             }
-            if (!mainConnected && (g_Settings.mainMonitorId.empty() || !hasUnresponsive)) {
+            if (!mainConnected && g_Settings.mainMonitorId.empty()) {
                 for (const auto& mon : m_monitors) {
                     if (mon.isPrimary && !mon.ddcBlocked) {
                         g_Settings.mainMonitorId = mon.id;
@@ -1399,6 +1407,7 @@ void MonitorManager::EnumMonitorsInternal() {
                 if (!mainConnected) {
                     g_Settings.mainMonitorId = m_monitors[0].id;
                 }
+                migratedAny = true;
             }
 
             if (!m_hasPendingWrite.load()) {
@@ -1520,6 +1529,7 @@ bool MonitorManager::Initialize() {
     {
         std::lock_guard<std::mutex> lock(m_mutex);
         m_cachedBrightness = g_Settings.cachedBrightness;
+        m_syncBaseBrightness = m_cachedBrightness;
     }
     StartWorkerThread();
     {
@@ -1562,6 +1572,29 @@ int MonitorManager::GetCurrentBrightness() {
         EnumMonitorsInternal();
         std::lock_guard<std::mutex> lock(m_mutex);
         return m_cachedBrightness;
+    }
+
+    int pendingSyncVal = kNoPendingBrightness;
+    {
+        std::lock_guard<std::mutex> wlock(m_workerMutex);
+        for (auto it = m_pendingWrites.rbegin(); it != m_pendingWrites.rend(); ++it) {
+            if (it->targetId.empty()) {
+                pendingSyncVal = it->brightness;
+                break;
+            }
+        }
+        if (pendingSyncVal == kNoPendingBrightness &&
+            m_activeWriteBrightness != kNoPendingBrightness &&
+            m_activeWriteTargetId.empty()) {
+            pendingSyncVal = m_activeWriteBrightness;
+        }
+    }
+    if (pendingSyncVal != kNoPendingBrightness) {
+        const std::wstring effMainId = GetEffectiveMainMonitorId();
+        if (!effMainId.empty()) {
+            return (std::clamp)(GetEffectiveSyncedBrightness(effMainId, pendingSyncVal), 0, 100);
+        }
+        return (std::clamp)(pendingSyncVal, 0, 100);
     }
 
     std::vector<ReadCandidate> mainSelected;
@@ -1656,6 +1689,15 @@ int MonitorManager::GetCurrentBrightness() {
         outPct = SafeCalcBrightnessPercent(curB, effMin, effMax);
         if (updateCached) {
             m_cachedBrightness = outPct;
+            bool preserveOverscroll = false;
+            if (m_syncBaseBrightness < 0 || m_syncBaseBrightness > 100) {
+                const std::wstring effMainId = GetEffectiveMainMonitorIdLocked();
+                int effMain = GetEffectiveSyncedBrightnessLocked(effMainId, m_syncBaseBrightness);
+                preserveOverscroll = (effMain == outPct);
+            }
+            if (!preserveOverscroll) {
+                m_syncBaseBrightness = outPct;
+            }
             {
                 std::lock_guard<std::recursive_mutex> cfgLock(AppSettings::GetMutex());
                 g_Settings.cachedBrightness = outPct;
@@ -1738,7 +1780,8 @@ int MonitorManager::GetMonitorBrightnessById(const std::wstring& monitorId) {
     {
         std::lock_guard<std::mutex> lock(m_mutex);
         std::lock_guard<std::recursive_mutex> cfgLock(AppSettings::GetMutex());
-        isMainOrEmpty = monitorId.empty() || _wcsicmp(monitorId.c_str(), g_Settings.mainMonitorId.c_str()) == 0;
+        const std::wstring effMainId = GetEffectiveMainMonitorIdLocked();
+        isMainOrEmpty = monitorId.empty() || (!effMainId.empty() && _wcsicmp(monitorId.c_str(), effMainId.c_str()) == 0);
         if (!isMainOrEmpty) {
             const auto cfg = g_Settings.FindMonitorConfig(monitorId);
             isSyncedMode = (!cfg || cfg->controlMode == 0);
@@ -1852,7 +1895,8 @@ int MonitorManager::GetCachedMonitorBrightnessById(const std::wstring& monitorId
     {
         std::lock_guard<std::mutex> lock(m_mutex);
         std::lock_guard<std::recursive_mutex> cfgLock(AppSettings::GetMutex());
-        if (monitorId.empty() || _wcsicmp(monitorId.c_str(), g_Settings.mainMonitorId.c_str()) == 0) {
+        const std::wstring effMainId = GetEffectiveMainMonitorIdLocked();
+        if (monitorId.empty() || (!effMainId.empty() && _wcsicmp(monitorId.c_str(), effMainId.c_str()) == 0)) {
             return m_cachedBrightness;
         }
         const auto cfg = g_Settings.FindMonitorConfig(monitorId);
@@ -1880,8 +1924,39 @@ int MonitorManager::GetCachedMonitorBrightnessById(const std::wstring& monitorId
     return cfg ? cfg->cachedBrightness : m_cachedBrightness;
 }
 
+std::wstring MonitorManager::GetEffectiveMainMonitorIdLocked() const {
+    std::lock_guard<std::recursive_mutex> cfgLock(AppSettings::GetMutex());
+    if (m_monitors.empty()) {
+        return g_Settings.mainMonitorId;
+    }
+    if (!g_Settings.mainMonitorId.empty()) {
+        for (const auto& mon : m_monitors) {
+            if (_wcsicmp(mon.id.c_str(), g_Settings.mainMonitorId.c_str()) == 0) {
+                return g_Settings.mainMonitorId;
+            }
+        }
+    }
+    for (const auto& mon : m_monitors) {
+        if (mon.isPrimary && !mon.ddcBlocked) {
+            return mon.id;
+        }
+    }
+    for (const auto& mon : m_monitors) {
+        if (!mon.ddcBlocked) {
+            return mon.id;
+        }
+    }
+    return m_monitors[0].id;
+}
+
+std::wstring MonitorManager::GetEffectiveMainMonitorId() const {
+    std::lock_guard<std::mutex> lock(m_mutex);
+    return GetEffectiveMainMonitorIdLocked();
+}
+
 void MonitorManager::GetSyncFirstHitBoundsLocked(int& outFirstHit100, int& outFirstHit0) const {
     std::lock_guard<std::recursive_mutex> cfgLock(AppSettings::GetMutex());
+    const std::wstring effMainId = GetEffectiveMainMonitorIdLocked();
     outFirstHit100 = 100;
     outFirstHit0 = 0;
     bool anySet = false;
@@ -1890,7 +1965,7 @@ void MonitorManager::GetSyncFirstHitBoundsLocked(int& outFirstHit100, int& outFi
         const auto cfg = g_Settings.FindMonitorConfig(mon.id);
         if (cfg && !cfg->enabled) continue;
         if (g_Settings.disableTurnedOffControl && mon.isPoweredOff) continue;
-        bool isMain = (_wcsicmp(mon.id.c_str(), g_Settings.mainMonitorId.c_str()) == 0);
+        bool isMain = (_wcsicmp(mon.id.c_str(), effMainId.c_str()) == 0);
         int mode = cfg ? cfg->controlMode : 0;
         if (!isMain && (mode != 0 || !cfg)) continue;
 
@@ -1914,10 +1989,11 @@ void MonitorManager::GetSyncFirstHitBoundsLocked(int& outFirstHit100, int& outFi
 
 int MonitorManager::GetEffectiveSyncedBrightnessLocked(const std::wstring& monitorId, int baseBrightness) const {
     std::lock_guard<std::recursive_mutex> cfgLock(AppSettings::GetMutex());
+    const std::wstring effMainId = GetEffectiveMainMonitorIdLocked();
     int firstHit100 = 100, firstHit0 = 0;
     GetSyncFirstHitBoundsLocked(firstHit100, firstHit0);
 
-    bool isMain = (_wcsicmp(monitorId.c_str(), g_Settings.mainMonitorId.c_str()) == 0);
+    bool isMain = (_wcsicmp(monitorId.c_str(), effMainId.c_str()) == 0);
     const auto cfg = g_Settings.FindMonitorConfig(monitorId);
     int monMin = cfg ? (std::clamp)(cfg->minBrightnessPct, 0, 100) : 0;
     int monMax = cfg ? (std::clamp)(cfg->maxBrightnessPct, 0, 100) : 100;
@@ -1944,9 +2020,10 @@ void MonitorManager::GetTargetBounds(const std::wstring& targetMonitorId, int& o
 
     std::lock_guard<std::mutex> lock(m_mutex);
     std::lock_guard<std::recursive_mutex> cfgLock(AppSettings::GetMutex());
+    const std::wstring effMainId = GetEffectiveMainMonitorIdLocked();
     bool isSyncTarget = targetMonitorId.empty() || _wcsicmp(targetMonitorId.c_str(), L"__SYNC__") == 0;
-    if (!isSyncTarget && _wcsicmp(targetMonitorId.c_str(), g_Settings.mainMonitorId.c_str()) == 0) {
-        const auto mainCfg = g_Settings.FindMonitorConfig(g_Settings.mainMonitorId);
+    if (!isSyncTarget && _wcsicmp(targetMonitorId.c_str(), effMainId.c_str()) == 0) {
+        const auto mainCfg = g_Settings.FindMonitorConfig(effMainId);
         if (!mainCfg || mainCfg->controlMode == 0) {
             isSyncTarget = true;
         }
@@ -1976,7 +2053,7 @@ void MonitorManager::GetTargetBounds(const std::wstring& targetMonitorId, int& o
         const auto cfg = g_Settings.FindMonitorConfig(mon.id);
         if (cfg && !cfg->enabled) continue;
         if (g_Settings.disableTurnedOffControl && mon.isPoweredOff) continue;
-        bool isMain = (_wcsicmp(mon.id.c_str(), g_Settings.mainMonitorId.c_str()) == 0);
+        bool isMain = (_wcsicmp(mon.id.c_str(), effMainId.c_str()) == 0);
         int mode = cfg ? cfg->controlMode : 0;
         if (!isMain && (mode != 0 || !cfg)) continue;
 
@@ -2013,9 +2090,10 @@ int MonitorManager::GetTargetControlBrightness(const std::wstring& targetMonitor
     {
         std::lock_guard<std::mutex> lock(m_mutex);
         std::lock_guard<std::recursive_mutex> cfgLock(AppSettings::GetMutex());
+        const std::wstring effMainId = GetEffectiveMainMonitorIdLocked();
         isSyncTarget = targetMonitorId.empty() || _wcsicmp(targetMonitorId.c_str(), L"__SYNC__") == 0;
-        if (!isSyncTarget && _wcsicmp(targetMonitorId.c_str(), g_Settings.mainMonitorId.c_str()) == 0) {
-            const auto mainCfg = g_Settings.FindMonitorConfig(g_Settings.mainMonitorId);
+        if (!isSyncTarget && _wcsicmp(targetMonitorId.c_str(), effMainId.c_str()) == 0) {
+            const auto mainCfg = g_Settings.FindMonitorConfig(effMainId);
             if (!mainCfg || mainCfg->controlMode == 0) {
                 isSyncTarget = true;
             }
@@ -2035,9 +2113,10 @@ std::vector<BrightnessChangeEntry> MonitorManager::GetChangedMonitorsForTarget(c
 
     std::lock_guard<std::mutex> lock(m_mutex);
     std::lock_guard<std::recursive_mutex> cfgLock(AppSettings::GetMutex());
+    const std::wstring effMainId = GetEffectiveMainMonitorIdLocked();
     bool isSyncTarget = targetMonitorId.empty() || _wcsicmp(targetMonitorId.c_str(), L"__SYNC__") == 0;
-    if (!isSyncTarget && _wcsicmp(targetMonitorId.c_str(), g_Settings.mainMonitorId.c_str()) == 0) {
-        const auto mainCfg = g_Settings.FindMonitorConfig(g_Settings.mainMonitorId);
+    if (!isSyncTarget && _wcsicmp(targetMonitorId.c_str(), effMainId.c_str()) == 0) {
+        const auto mainCfg = g_Settings.FindMonitorConfig(effMainId);
         if (!mainCfg || mainCfg->controlMode == 0) {
             isSyncTarget = true;
         }
@@ -2051,7 +2130,7 @@ std::vector<BrightnessChangeEntry> MonitorManager::GetChangedMonitorsForTarget(c
         if (!enabled) continue;
         if (g_Settings.disableTurnedOffControl && mon.isPoweredOff) continue;
 
-        bool isMain = (_wcsicmp(mon.id.c_str(), g_Settings.mainMonitorId.c_str()) == 0);
+        bool isMain = (_wcsicmp(mon.id.c_str(), effMainId.c_str()) == 0);
         int mode = cfg ? cfg->controlMode : 0;
 
         if (isSyncTarget) {
@@ -2087,20 +2166,21 @@ bool MonitorManager::SetMonitorBrightnessTarget(const std::wstring& targetMonito
     {
         std::lock_guard<std::mutex> lock(m_mutex);
         std::lock_guard<std::recursive_mutex> cfgLock(AppSettings::GetMutex());
-        if (!isSyncTarget && _wcsicmp(targetMonitorId.c_str(), g_Settings.mainMonitorId.c_str()) == 0) {
-            const auto mainCfg = g_Settings.FindMonitorConfig(g_Settings.mainMonitorId);
+        const std::wstring effMainId = GetEffectiveMainMonitorIdLocked();
+        if (!isSyncTarget && _wcsicmp(targetMonitorId.c_str(), effMainId.c_str()) == 0) {
+            const auto mainCfg = g_Settings.FindMonitorConfig(effMainId);
             if (!mainCfg || mainCfg->controlMode == 0) {
                 isSyncTarget = true;
             }
         }
         if (isSyncTarget) {
             m_syncBaseBrightness = brightness;
-            m_cachedBrightness = !g_Settings.mainMonitorId.empty()
-                ? (std::clamp)(GetEffectiveSyncedBrightnessLocked(g_Settings.mainMonitorId, brightness), 0, 100)
+            m_cachedBrightness = !effMainId.empty()
+                ? (std::clamp)(GetEffectiveSyncedBrightnessLocked(effMainId, brightness), 0, 100)
                 : (std::clamp)(brightness, 0, 100);
             g_Settings.cachedBrightness = m_cachedBrightness;
-            if (!g_Settings.mainMonitorId.empty()) {
-                g_Settings.SetMonitorCachedBrightness(g_Settings.mainMonitorId, m_cachedBrightness);
+            if (!effMainId.empty()) {
+                g_Settings.SetMonitorCachedBrightness(effMainId, m_cachedBrightness);
             }
         } else {
             g_Settings.SetMonitorCachedBrightness(targetMonitorId, brightness);
@@ -2159,13 +2239,14 @@ bool MonitorManager::SetMonitorBrightnessTarget(const std::wstring& targetMonito
             return false;
         }
         std::lock_guard<std::recursive_mutex> cfgLock(AppSettings::GetMutex());
+        const std::wstring effMainId = GetEffectiveMainMonitorIdLocked();
         for (auto& mon : m_monitors) {
             if (mon.ddcBlocked) continue;
             const auto cfg = g_Settings.FindMonitorConfig(mon.id);
             if (cfg && !cfg->enabled) continue;
             if (g_Settings.disableTurnedOffControl && mon.isPoweredOff) continue;
 
-            bool isMain = (_wcsicmp(mon.id.c_str(), g_Settings.mainMonitorId.c_str()) == 0);
+            bool isMain = (_wcsicmp(mon.id.c_str(), effMainId.c_str()) == 0);
             int mode = cfg ? cfg->controlMode : 0;
             int effB = brightness;
 
@@ -2195,14 +2276,15 @@ bool MonitorManager::SetMonitorBrightnessTarget(const std::wstring& targetMonito
     bool anyConfirmedOff = false;
     std::lock_guard<std::mutex> ioLock(m_ioMutex);
     for (const auto& tgt : syncTargets) {
+        bool targetOk = false;
         if (isSim) {
             NotifySimulatedWrite(tgt.friendlyName.empty() ? tgt.id : tgt.friendlyName, tgt.isInternal, tgt.targetVal);
-            anySuccess = true;
+            targetOk = true;
         } else if (tgt.isHdr) {
             if (!SetHdrSdrWhiteLevelPercent(tgt.hdrAdapterId, tgt.hdrTargetId, tgt.targetVal)) {
                 allSuccess = false;
             } else {
-                anySuccess = true;
+                targetOk = true;
             }
         } else if (tgt.isInternal) {
             RecordAppInternalWrite(static_cast<int>(tgt.targetVal));
@@ -2212,10 +2294,10 @@ bool MonitorManager::SetMonitorBrightnessTarget(const std::wstring& targetMonito
             // Prefer targeted WMI write for live per-panel brightness, then sync the active power scheme.
             // Fall back to power scheme if WMI is unavailable or fails.
             if (ConnectWmiServices(pWmiSync) && SetInternalBrightnessWmi(pWmiSync.Get(), tgt.wmiInstanceName, tgt.targetVal)) {
-                anySuccess = true;
+                targetOk = true;
                 SyncActivePowerSchemeBrightness(tgt.targetVal);
             } else if (SyncActivePowerSchemeBrightness(tgt.targetVal)) {
-                anySuccess = true;
+                targetOk = true;
             } else {
                 allSuccess = false;
             }
@@ -2236,7 +2318,20 @@ bool MonitorManager::SetMonitorBrightnessTarget(const std::wstring& targetMonito
                     anyConfirmedOff = true;
                 }
             } else {
-                anySuccess = true;
+                targetOk = true;
+            }
+        }
+        if (targetOk) {
+            anySuccess = true;
+            std::lock_guard<std::mutex> lock(m_mutex);
+            for (auto& mon : m_monitors) {
+                if (isSim ? (_wcsicmp(mon.id.c_str(), tgt.id.c_str()) == 0)
+                          : (tgt.isInternal ? (mon.isInternal && mon.wmiInstanceName == tgt.wmiInstanceName)
+                                            : (!mon.isInternal && mon.id == tgt.id))) {
+                    mon.currentBrightness = tgt.targetVal;
+                    mon.consecutiveWriteFailures = 0;
+                    break;
+                }
             }
         }
     }
@@ -2300,17 +2395,17 @@ void MonitorManager::WorkerLoop() {
                 doReinit = true;
             }
 
-            if (m_pendingPowerCheck) {
-                m_pendingPowerCheck = false;
-                doPowerCheck = true;
-            }
-
             if (!m_pendingWrites.empty()) {
                 targetBrightness = m_pendingWrites.front().brightness;
                 targetMonitorId = m_pendingWrites.front().targetId;
                 m_pendingWrites.erase(m_pendingWrites.begin());
                 m_activeWriteBrightness = targetBrightness;
                 m_activeWriteTargetId = targetMonitorId;
+            }
+
+            if (m_pendingPowerCheck && !doReinit && targetBrightness == kNoPendingBrightness) {
+                m_pendingPowerCheck = false;
+                doPowerCheck = true;
             }
         }
 
@@ -2443,6 +2538,7 @@ void MonitorManager::WorkerLoop() {
                 }
                 if (m_driverAvailable && !m_monitors.empty()) {
                     std::lock_guard<std::recursive_mutex> cfgLock(AppSettings::GetMutex());
+                    const std::wstring effMainId = GetEffectiveMainMonitorIdLocked();
                     bool isSyncTarget = targetMonitorId.empty();
                     for (const auto& mon : m_monitors) {
                         if (mon.ddcBlocked) continue;
@@ -2450,7 +2546,7 @@ void MonitorManager::WorkerLoop() {
                         if (cfg && !cfg->enabled) continue;
                         if (g_Settings.disableTurnedOffControl && mon.isPoweredOff) continue;
 
-                        bool isMain = (_wcsicmp(mon.id.c_str(), g_Settings.mainMonitorId.c_str()) == 0);
+                        bool isMain = (_wcsicmp(mon.id.c_str(), effMainId.c_str()) == 0);
                         int mode = cfg ? cfg->controlMode : 0;
                         int effB = targetBrightness;
 
@@ -2493,7 +2589,7 @@ void MonitorManager::WorkerLoop() {
                     std::lock_guard<std::mutex> lock(m_mutex);
                     for (const auto& mon : m_monitors) {
                         if (isSim ? (_wcsicmp(mon.id.c_str(), tgt.id.c_str()) == 0)
-                                  : (tgt.isInternal ? (mon.isInternal && mon.wmiInstanceName == tgt.wmiInstanceName)
+                                  : (tgt.isInternal ? (mon.isInternal && mon.isHdr == tgt.isHdr && mon.wmiInstanceName == tgt.wmiInstanceName)
                                                     : (!mon.isInternal && mon.id == tgt.id &&
                                                        (tgt.isHdr ? mon.isHdr
                                                                   : (!mon.isHdr && mon.hasPhysicalHandle && mon.hPhysical == tgt.hPhysical))))) {
@@ -2797,8 +2893,9 @@ void MonitorManager::OnDisplayPowerOn() {
 bool MonitorManager::IsMainDisplayInternal() const {
     std::lock_guard<std::mutex> lock(m_mutex);
     std::lock_guard<std::recursive_mutex> cfgLock(AppSettings::GetMutex());
+    const std::wstring effMainId = GetEffectiveMainMonitorIdLocked();
     for (const auto& mon : m_monitors) {
-        if (_wcsicmp(mon.id.c_str(), g_Settings.mainMonitorId.c_str()) == 0) {
+        if (_wcsicmp(mon.id.c_str(), effMainId.c_str()) == 0) {
             return mon.isInternal;
         }
     }
@@ -2827,9 +2924,10 @@ int MonitorManager::OnMainMonitorChanged() {
 bool MonitorManager::IsTargetWmiOnly(const std::wstring& targetMonitorId) const {
     std::lock_guard<std::mutex> lock(m_mutex);
     std::lock_guard<std::recursive_mutex> cfgLock(AppSettings::GetMutex());
+    const std::wstring effMainId = GetEffectiveMainMonitorIdLocked();
     bool isSyncTarget = targetMonitorId.empty() || _wcsicmp(targetMonitorId.c_str(), L"__SYNC__") == 0;
-    if (!isSyncTarget && _wcsicmp(targetMonitorId.c_str(), g_Settings.mainMonitorId.c_str()) == 0) {
-        const auto mainCfg = g_Settings.FindMonitorConfig(g_Settings.mainMonitorId);
+    if (!isSyncTarget && _wcsicmp(targetMonitorId.c_str(), effMainId.c_str()) == 0) {
+        const auto mainCfg = g_Settings.FindMonitorConfig(effMainId);
         if (!mainCfg || mainCfg->controlMode == 0) {
             isSyncTarget = true;
         }
@@ -2849,7 +2947,7 @@ bool MonitorManager::IsTargetWmiOnly(const std::wstring& targetMonitorId) const 
         const auto cfg = g_Settings.FindMonitorConfig(mon.id);
         if (cfg && !cfg->enabled) continue;
         if (g_Settings.disableTurnedOffControl && mon.isPoweredOff) continue;
-        bool isMain = (_wcsicmp(mon.id.c_str(), g_Settings.mainMonitorId.c_str()) == 0);
+        bool isMain = (_wcsicmp(mon.id.c_str(), effMainId.c_str()) == 0);
         int mode = cfg ? cfg->controlMode : 0;
         if (!isMain && mode != 0) continue;
         foundAny = true;
@@ -2875,9 +2973,10 @@ bool MonitorManager::ShouldBypassDelayLimits(const std::wstring& targetMonitorId
         return false;
     };
 
+    const std::wstring effMainId = GetEffectiveMainMonitorIdLocked();
     bool isSyncTarget = targetMonitorId.empty() || _wcsicmp(targetMonitorId.c_str(), L"__SYNC__") == 0;
-    if (!isSyncTarget && _wcsicmp(targetMonitorId.c_str(), g_Settings.mainMonitorId.c_str()) == 0) {
-        const auto mainCfg = g_Settings.FindMonitorConfig(g_Settings.mainMonitorId);
+    if (!isSyncTarget && _wcsicmp(targetMonitorId.c_str(), effMainId.c_str()) == 0) {
+        const auto mainCfg = g_Settings.FindMonitorConfig(effMainId);
         if (!mainCfg || mainCfg->controlMode == 0) {
             isSyncTarget = true;
         }
@@ -2897,7 +2996,7 @@ bool MonitorManager::ShouldBypassDelayLimits(const std::wstring& targetMonitorId
         const auto cfg = g_Settings.FindMonitorConfig(mon.id);
         if (cfg && !cfg->enabled) continue;
         if (g_Settings.disableTurnedOffControl && mon.isPoweredOff) continue;
-        bool isMain = (_wcsicmp(mon.id.c_str(), g_Settings.mainMonitorId.c_str()) == 0);
+        bool isMain = (_wcsicmp(mon.id.c_str(), effMainId.c_str()) == 0);
         int mode = cfg ? cfg->controlMode : 0;
         if (!isMain && mode != 0) continue;
         foundAny = true;
@@ -2989,12 +3088,13 @@ void MonitorManager::HandleWmiBrightnessEvent(const std::wstring& instanceName, 
     {
         std::lock_guard<std::mutex> lock(m_mutex);
         std::lock_guard<std::recursive_mutex> cfgLock(AppSettings::GetMutex());
+        const std::wstring effMainId = GetEffectiveMainMonitorIdLocked();
         for (auto& mon : m_monitors) {
             if (!mon.isInternal || mon.isHdr) continue;
             if (instanceName.empty() || _wcsicmp(mon.wmiInstanceName.c_str(), instanceName.c_str()) == 0) {
                 mon.currentBrightness = static_cast<DWORD>(brightness);
                 matchedId = mon.id;
-                matchedIsMain = (_wcsicmp(mon.id.c_str(), g_Settings.mainMonitorId.c_str()) == 0);
+                matchedIsMain = (_wcsicmp(mon.id.c_str(), effMainId.c_str()) == 0);
                 const auto cfg = g_Settings.FindMonitorConfig(mon.id);
                 matchedControlMode = cfg ? cfg->controlMode : 0;
                 break;

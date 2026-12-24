@@ -219,20 +219,31 @@ void AppSettings::Load() {
     }
 
     if (!ImportFromFile(ini)) {
-        // Only reset and overwrite settings.ini when it is actually empty/corrupt,
-        // not on transient sharing/lock/access errors.
+        // Only reset and overwrite settings.ini when it is actually missing or empty,
+        // not on transient open/read/sharing errors or oversized files.
         HANDLE hProbe = CreateFileW(ini.c_str(), GENERIC_READ, FILE_SHARE_READ | FILE_SHARE_WRITE, NULL, OPEN_EXISTING, FILE_ATTRIBUTE_NORMAL, NULL);
         if (hProbe == INVALID_HANDLE_VALUE) {
             DWORD err = GetLastError();
-            if (err == ERROR_SHARING_VIOLATION || err == ERROR_LOCK_VIOLATION || err == ERROR_ACCESS_DENIED) {
+            if (err != ERROR_FILE_NOT_FOUND && err != ERROR_PATH_NOT_FOUND) {
                 return;
             }
         } else {
             LARGE_INTEGER sz{};
-            bool tooLarge = GetFileSizeEx(hProbe, &sz) && sz.QuadPart > 4 * 1024 * 1024;
-            CloseHandle(hProbe);
-            if (tooLarge) {
+            bool gotSize = (GetFileSizeEx(hProbe, &sz) != FALSE);
+            if (!gotSize || sz.QuadPart > 4 * 1024 * 1024) {
+                CloseHandle(hProbe);
                 return;
+            }
+            if (sz.QuadPart > 0) {
+                char probeBuf[1];
+                DWORD probeRead = 0;
+                BOOL readOk = ReadFile(hProbe, probeBuf, 1, &probeRead, NULL);
+                CloseHandle(hProbe);
+                if (!readOk || probeRead == 0) {
+                    return;
+                }
+            } else {
+                CloseHandle(hProbe);
             }
         }
         ResetToDefaults();
@@ -628,6 +639,8 @@ bool AppSettings::ImportFromFile(const std::wstring& path) {
         cfg.scheduleUseEnergyLevelsOnPowerRules = (iniFile.GetInt(sec, L"ScheduleUseEnergyLevelsOnPowerRules", 0) != 0);
 
         cfg.cachedBrightness = (std::clamp)(iniFile.GetInt(sec, L"CachedBrightness", cachedBrightness), 0, 100);
+        cfg.preBatteryBrightness = (std::clamp)(iniFile.GetInt(sec, L"PreBatteryBrightness", -1), -1, 100);
+        cfg.preEnergySaverBrightness = (std::clamp)(iniFile.GetInt(sec, L"PreEnergySaverBrightness", -1), -1, 100);
         monitorConfigs[monId] = cfg;
     }
 
@@ -892,6 +905,12 @@ bool AppSettings::ExportToFile(const std::wstring& path) const {
         }
         addLine(L"ScheduleUseEnergyLevelsOnPowerRules", cfg.scheduleUseEnergyLevelsOnPowerRules ? L"1" : L"0");
         addLine(L"CachedBrightness", std::to_wstring(cfg.cachedBrightness));
+        if (cfg.preBatteryBrightness >= 0) {
+            addLine(L"PreBatteryBrightness", std::to_wstring(cfg.preBatteryBrightness));
+        }
+        if (cfg.preEnergySaverBrightness >= 0) {
+            addLine(L"PreEnergySaverBrightness", std::to_wstring(cfg.preEnergySaverBrightness));
+        }
     }
 
     std::wstring tmpIni = ini + L".tmp";

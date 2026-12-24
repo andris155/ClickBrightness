@@ -128,6 +128,8 @@ inline bool ResolveCliMonitorTarget(MonitorManager& monMgr, const std::wstring& 
     auto monitors = monMgr.GetMonitors();
     if (monitors.empty()) return false;
 
+    const std::wstring effMainId = monMgr.GetEffectiveMainMonitorId();
+
     // 1. Check 1-based index
     bool allDigits = true;
     for (wchar_t ch : selector)
@@ -142,7 +144,7 @@ inline bool ResolveCliMonitorTarget(MonitorManager& monMgr, const std::wstring& 
             const auto& mon = monitors[idx - 1];
             std::lock_guard<std::recursive_mutex> cfgLock(AppSettings::GetMutex());
             const auto cfg = g_Settings.FindMonitorConfig(mon.id);
-            bool isMain = (!g_Settings.mainMonitorId.empty() && _wcsicmp(mon.id.c_str(), g_Settings.mainMonitorId.c_str()) == 0);
+            bool isMain = (!effMainId.empty() && _wcsicmp(mon.id.c_str(), effMainId.c_str()) == 0);
             if (isMain || !cfg || cfg->controlMode == 0)
             {
                 outTargetId.clear();
@@ -163,7 +165,7 @@ inline bool ResolveCliMonitorTarget(MonitorManager& monMgr, const std::wstring& 
         if (_wcsicmp(mon.id.c_str(), selector.c_str()) == 0)
         {
             const auto cfg = g_Settings.FindMonitorConfig(mon.id);
-            bool isMain = (!g_Settings.mainMonitorId.empty() && _wcsicmp(mon.id.c_str(), g_Settings.mainMonitorId.c_str()) == 0);
+            bool isMain = (!effMainId.empty() && _wcsicmp(mon.id.c_str(), effMainId.c_str()) == 0);
             outTargetId = (isMain || !cfg || cfg->controlMode == 0) ? L"" : mon.id;
             return true;
         }
@@ -186,7 +188,7 @@ inline bool ResolveCliMonitorTarget(MonitorManager& monMgr, const std::wstring& 
             (!friendly.empty() && friendly.find(selLower) != std::wstring::npos) ||
             (!desc.empty() && desc.find(selLower) != std::wstring::npos))
         {
-            bool isMain = (!g_Settings.mainMonitorId.empty() && _wcsicmp(mon.id.c_str(), g_Settings.mainMonitorId.c_str()) == 0);
+            bool isMain = (!effMainId.empty() && _wcsicmp(mon.id.c_str(), effMainId.c_str()) == 0);
             outTargetId = (isMain || !cfg || cfg->controlMode == 0) ? L"" : mon.id;
             return true;
         }
@@ -203,6 +205,7 @@ inline std::wstring GetMonitorsText(MonitorManager& monMgr)
         return L"\r\nNo DDC/CI compatible monitors detected (or driver still initializing).\r\n\r\n";
     }
 
+    const std::wstring effMainId = monMgr.GetEffectiveMainMonitorId();
     std::wstring out = L"\r\nDetected Physical Monitors:\r\n";
     int idx = 1;
     std::lock_guard<std::recursive_mutex> cfgLock(AppSettings::GetMutex());
@@ -211,29 +214,37 @@ inline std::wstring GetMonitorsText(MonitorManager& monMgr)
         const auto cfg = g_Settings.FindMonitorConfig(mon.id);
         std::wstring dispName = (cfg && !cfg->customName.empty()) ? cfg->customName
             : (!mon.friendlyName.empty() ? mon.friendlyName : (!mon.description.empty() ? mon.description : mon.deviceName));
-        bool isMain = (!g_Settings.mainMonitorId.empty() && _wcsicmp(mon.id.c_str(), g_Settings.mainMonitorId.c_str()) == 0);
+        bool isMain = (!effMainId.empty() && _wcsicmp(mon.id.c_str(), effMainId.c_str()) == 0);
         std::wstring modeStr = isMain ? L"Main/Sync" : ((cfg && cfg->controlMode == 1) ? L"Separate" : L"Sync");
 
         out += L"  [" + std::to_wstring(idx++) + L"] " + dispName;
         if (mon.isPrimary) out += L" (Primary)";
+        if (mon.ddcBlocked) out += L" (Blocked)";
         if (mon.isPoweredOff) out += L" (Off)";
         out += L" | ID: " + mon.id;
         out += L" | Mode: " + modeStr;
-        int pct = static_cast<int>(mon.currentBrightness);
-        if (mon.maxBrightness > mon.minBrightness)
+        if (mon.ddcBlocked)
         {
-            if (mon.currentBrightness <= mon.minBrightness) pct = 0;
-            else if (mon.currentBrightness >= mon.maxBrightness) pct = 100;
-            else pct = static_cast<int>((std::clamp)(std::lround(static_cast<double>(mon.currentBrightness - mon.minBrightness) * 100.0 / static_cast<double>(mon.maxBrightness - mon.minBrightness)), 0L, 100L));
+            out += L" | Brightness: Blocked (DDC/CI disabled)\r\n";
         }
-        out += L" | Brightness: " + std::to_wstring(pct) + L"%";
-        out += L" (Range: " + std::to_wstring(mon.minBrightness) + L"-" + std::to_wstring(mon.maxBrightness) + L")\r\n";
+        else
+        {
+            int pct = static_cast<int>(mon.currentBrightness);
+            if (mon.maxBrightness > mon.minBrightness)
+            {
+                if (mon.currentBrightness <= mon.minBrightness) pct = 0;
+                else if (mon.currentBrightness >= mon.maxBrightness) pct = 100;
+                else pct = static_cast<int>((std::clamp)(std::lround(static_cast<double>(mon.currentBrightness - mon.minBrightness) * 100.0 / static_cast<double>(mon.maxBrightness - mon.minBrightness)), 0L, 100L));
+            }
+            out += L" | Brightness: " + std::to_wstring(pct) + L"%";
+            out += L" (Range: " + std::to_wstring(mon.minBrightness) + L"-" + std::to_wstring(mon.maxBrightness) + L")\r\n";
+        }
     }
     out += L"\r\n";
     return out;
 }
 
-inline CliCommand ParseCommandLine(const std::wstring& cmdLine)
+inline CliCommand ParseCommandLine(const std::wstring& cmdLine, bool skipFirstArg = false)
 {
     CliCommand cmd;
     if (cmdLine.empty()) return cmd;
@@ -242,9 +253,11 @@ inline CliCommand ParseCommandLine(const std::wstring& cmdLine)
     LPWSTR* argv = CommandLineToArgvW(cmdLine.c_str(), &argc);
     if (!argv || argc <= 0) return cmd;
 
+    const int startIdx = skipFirstArg ? 1 : 0;
+
     // Check for --no-osd / --osd / --all / --monitor anywhere in arguments
     std::vector<int> skipArgIndices;
-    for (int i = 0; i < argc; ++i)
+    for (int i = startIdx; i < argc; ++i)
     {
         std::wstring arg = argv[i];
         if (_wcsicmp(arg.c_str(), L"--no-osd") == 0 || _wcsicmp(arg.c_str(), L"-no-osd") == 0 || _wcsicmp(arg.c_str(), L"/no-osd") == 0)
@@ -293,7 +306,7 @@ inline CliCommand ParseCommandLine(const std::wstring& cmdLine)
         }
     }
 
-    for (int i = 0; i < argc; ++i)
+    for (int i = startIdx; i < argc; ++i)
     {
         if (std::find(skipArgIndices.begin(), skipArgIndices.end(), i) != skipArgIndices.end()) continue;
         std::wstring arg = argv[i];

@@ -49,9 +49,10 @@ FlyoutWindow::~FlyoutWindow()
 
 static std::wstring FindFirstSeparateMonitorId()
 {
+    const std::wstring effMainId = g_MonitorManager.GetEffectiveMainMonitorId();
     for (const auto& mon : g_MonitorManager.GetMonitors())
     {
-        if (!g_Settings.mainMonitorId.empty() && _wcsicmp(mon.id.c_str(), g_Settings.mainMonitorId.c_str()) == 0)
+        if (!effMainId.empty() && _wcsicmp(mon.id.c_str(), effMainId.c_str()) == 0)
         {
             continue;
         }

@@ -1012,7 +1012,10 @@ namespace UpdateManager
         return result;
     }
 
-    InstallResult ApplyUpdateSync(const ReleaseInfo& release, const std::wstring& downloadedPath)
+    InstallResult ApplyUpdateSync(
+        const ReleaseInfo& release,
+        const std::wstring& downloadedPath,
+        const std::function<bool()>& shouldCancel)
     {
         InstallResult result;
         std::error_code ec;
@@ -1098,6 +1101,13 @@ namespace UpdateManager
                 return result;
             }
 
+            if (shouldCancel && shouldCancel())
+            {
+                std::filesystem::remove(scriptPath, ec);
+                result.errorMessage = L"Update cancelled.";
+                return result;
+            }
+
             std::wstring cmdExe = GetSystem32Path(L"cmd.exe");
             std::wstring scriptParams = L"/c \"" + scriptPath.wstring() + L"\"";
             SHELLEXECUTEINFOW sei{};
@@ -1142,6 +1152,13 @@ namespace UpdateManager
             {
                 std::filesystem::remove_all(extractDir, ec);
                 result.errorMessage = L"Failed to extract portable update archive.";
+                return result;
+            }
+
+            if (shouldCancel && shouldCancel())
+            {
+                std::filesystem::remove_all(extractDir, ec);
+                result.errorMessage = L"Update cancelled.";
                 return result;
             }
 
@@ -1202,6 +1219,14 @@ namespace UpdateManager
             {
                 std::filesystem::remove(scriptPath, ec);
                 result.errorMessage = L"Failed to write updater helper script.";
+                return result;
+            }
+
+            if (shouldCancel && shouldCancel())
+            {
+                std::filesystem::remove(scriptPath, ec);
+                std::filesystem::remove_all(extractDir, ec);
+                result.errorMessage = L"Update cancelled.";
                 return result;
             }
 

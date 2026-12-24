@@ -123,6 +123,7 @@ int WINAPI wWinMain(_In_ HINSTANCE hInstance, _In_opt_ HINSTANCE hPrevInstance, 
         {
             g_Settings.Load();
             MonitorManager monMgr;
+            monMgr.SetUseDiscoveryLock(false);
             monMgr.Reinitialize();
             PrintToConsole(GetMonitorsText(monMgr));
             monMgr.Cleanup();
@@ -143,10 +144,18 @@ int WINAPI wWinMain(_In_ HINSTANCE hInstance, _In_opt_ HINSTANCE hPrevInstance, 
             cds.cbData = (DWORD)((fullCmd.length() + 1) * sizeof(wchar_t));
             cds.lpData = (PVOID)fullCmd.c_str();
 
-            LRESULT lr = SendMessageW(hExisting, WM_COPYDATA, (WPARAM)NULL, (LPARAM)&cds);
+            DWORD_PTR dwResult = 0;
+            LRESULT sent = SendMessageTimeoutW(hExisting, WM_COPYDATA, (WPARAM)NULL, (LPARAM)&cds, SMTO_ABORTIFHUNG, 5000, &dwResult);
+            LRESULT lr = sent ? static_cast<LRESULT>(dwResult) : 0;
 
             if (cmd.action == CliAction::GetBrightness)
             {
+                if (!sent)
+                {
+                    PrintToConsole(L"Error: Failed to query running ClickBrightness instance.\r\n");
+                    if (hMutex) CloseHandle(hMutex);
+                    return 1;
+                }
                 if (lr > 0)
                 {
                     int b = (int)lr - 1;
@@ -160,6 +169,9 @@ int WINAPI wWinMain(_In_ HINSTANCE hInstance, _In_opt_ HINSTANCE hPrevInstance, 
                     if (hMutex) CloseHandle(hMutex);
                     return 1;
                 }
+                PrintToConsole(L"Error: Failed to read current brightness.\r\n");
+                if (hMutex) CloseHandle(hMutex);
+                return 1;
             }
         }
         else
@@ -197,6 +209,7 @@ int WINAPI wWinMain(_In_ HINSTANCE hInstance, _In_opt_ HINSTANCE hPrevInstance, 
     {
         g_Settings.Load();
         MonitorManager monMgr;
+        monMgr.SetUseDiscoveryLock(false);
         monMgr.Reinitialize();
         int b = 0;
         if (!cmd.monitorSelector.empty())
@@ -225,6 +238,7 @@ int WINAPI wWinMain(_In_ HINSTANCE hInstance, _In_opt_ HINSTANCE hPrevInstance, 
     {
         g_Settings.Load();
         MonitorManager monMgr;
+        monMgr.SetUseDiscoveryLock(false);
         monMgr.Reinitialize();
         PrintToConsole(GetMonitorsText(monMgr));
         monMgr.Cleanup();

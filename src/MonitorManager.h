@@ -67,6 +67,7 @@ public:
     int GetTargetControlBrightness(const std::wstring& targetMonitorId);
     void GetTargetBounds(const std::wstring& targetMonitorId, int& outMin, int& outMax) const;
     int GetEffectiveSyncedBrightness(const std::wstring& monitorId, int baseBrightness) const;
+    std::wstring GetEffectiveMainMonitorId() const;
     int GetCachedBrightness() const {
         std::lock_guard<std::mutex> lock(m_mutex);
         return m_cachedBrightness;
@@ -95,6 +96,7 @@ public:
     bool HasUnresponsiveMonitor() const { return m_hasUnresponsiveMonitor.load(); }
     bool IsDdcSafeModeActive() const { return m_skipDdcSafeMode.load(); }
     void ResetDdcSafeMode() { m_skipDdcSafeMode = false; }
+    void SetUseDiscoveryLock(bool use) { m_useDiscoveryLock = use; }
 
     void SetSessionLocked(bool locked);
     bool IsSessionLocked() const { return m_sessionLocked.load(); }
@@ -110,6 +112,7 @@ private:
     void StopWorkerThread();
     void GetSyncFirstHitBoundsLocked(int& outFirstHit100, int& outFirstHit0) const;
     int GetEffectiveSyncedBrightnessLocked(const std::wstring& monitorId, int baseBrightness) const;
+    std::wstring GetEffectiveMainMonitorIdLocked() const;
 
     mutable std::mutex m_mutex;
     mutable std::mutex m_enumMutex;
@@ -128,6 +131,7 @@ private:
     std::atomic<bool> m_sessionLocked{ false };
     std::atomic<bool> m_isRemoteSession{ false };
     std::atomic<bool> m_skipDdcSafeMode{ false };
+    std::atomic<bool> m_useDiscoveryLock{ true };
     std::atomic<bool> m_hasPendingWrite{ false };
     std::atomic<bool> m_pendingPostResumeRetry{ false };
     std::atomic<int> m_consecutiveFailures;

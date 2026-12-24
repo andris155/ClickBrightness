@@ -138,6 +138,8 @@ struct MonitorControlConfig {
     bool scheduleUseEnergyLevelsOnPowerRules = false;
 
     int cachedBrightness = 45;
+    int preBatteryBrightness = -1;
+    int preEnergySaverBrightness = -1;
 };
 
 struct AppSettings {
