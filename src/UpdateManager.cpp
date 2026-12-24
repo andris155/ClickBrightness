@@ -9,6 +9,7 @@
 #include <winrt/Windows.Data.Json.h>
 
 #include <algorithm>
+#include <atomic>
 #include <chrono>
 #include <cwctype>
 #include <filesystem>
@@ -33,6 +34,7 @@ namespace UpdateManager
         std::mutex g_pendingMutex;
         bool g_hasPendingUpdate = false;
         ReleaseInfo g_pendingUpdate;
+        std::atomic<bool> g_updateDownloadInProgress{ false };
 
         struct WinHttpHandle
         {
@@ -95,13 +97,28 @@ namespace UpdateManager
 
         std::filesystem::path GetUpdateTempDir()
         {
-            wchar_t tempPath[MAX_PATH] = {};
-            DWORD len = GetTempPathW(MAX_PATH, tempPath);
-            if (len == 0 || len >= MAX_PATH)
+            std::filesystem::path base;
+            wchar_t localAppData[MAX_PATH] = {};
+            DWORD ladLen = GetEnvironmentVariableW(L"LOCALAPPDATA", localAppData, MAX_PATH);
+            if (ladLen > 0 && ladLen < MAX_PATH && localAppData[0] != L'\0')
             {
-                return std::filesystem::temp_directory_path() / L"ClickBrightnessUpdate";
+                base = std::filesystem::path(localAppData) / L"ClickBrightness" / L"Updates";
             }
-            return std::filesystem::path(tempPath) / L"ClickBrightnessUpdate";
+            else
+            {
+                wchar_t tempPath[MAX_PATH] = {};
+                DWORD len = GetTempPathW(MAX_PATH, tempPath);
+                if (len == 0 || len >= MAX_PATH)
+                {
+                    base = std::filesystem::temp_directory_path();
+                }
+                else
+                {
+                    base = std::filesystem::path(tempPath);
+                }
+            }
+            std::wstring uniqueName = L"ClickBrightnessUpdate-" + std::to_wstring(GetCurrentProcessId()) + L"-" + std::to_wstring(GetTickCount64());
+            return base / uniqueName;
         }
 
         std::wstring Utf8ToWide(const std::string& utf8)
@@ -124,17 +141,33 @@ namespace UpdateManager
             return out;
         }
 
+        bool WriteUtf8BomScript(const std::filesystem::path& path, const std::wstring& content)
+        {
+            std::ofstream out(path, std::ios::binary | std::ios::trunc);
+            if (!out) return false;
+            static constexpr unsigned char kBom[3] = { 0xEF, 0xBB, 0xBF };
+            out.write(reinterpret_cast<const char*>(kBom), sizeof(kBom));
+            std::string utf8 = WideToUtf8(content);
+            out.write(utf8.data(), static_cast<std::streamsize>(utf8.size()));
+            out.flush();
+            bool ok = out.good();
+            out.close();
+            return ok && !out.fail();
+        }
+
         bool IsAllowedGitHubHost(const std::wstring& host)
         {
             std::wstring lower = ToLower(host);
             return lower == L"github.com" ||
-                   EndsWithInsensitive(lower, L".github.com") ||
-                   lower == L"githubusercontent.com" ||
-                   EndsWithInsensitive(lower, L".githubusercontent.com");
+                   lower == L"api.github.com" ||
+                   lower == L"objects.githubusercontent.com" ||
+                   lower == L"release-assets.githubusercontent.com" ||
+                   lower == L"github-releases.githubusercontent.com";
         }
 
         bool CrackHttpsUrl(const std::wstring& url, std::wstring& outHost, std::wstring& outPath, INTERNET_PORT& outPort)
         {
+            if (url.empty()) return false;
             const size_t bufLen = url.size() + 1;
             std::vector<wchar_t> hostBuf(bufLen, L'\0');
             std::vector<wchar_t> pathBuf(bufLen, L'\0');
@@ -507,6 +540,22 @@ namespace UpdateManager
         g_hasPendingUpdate = false;
     }
 
+    bool IsUpdateDownloadInProgress()
+    {
+        return g_updateDownloadInProgress.load();
+    }
+
+    bool TryBeginUpdateDownload()
+    {
+        bool expected = false;
+        return g_updateDownloadInProgress.compare_exchange_strong(expected, true);
+    }
+
+    void EndUpdateDownload()
+    {
+        g_updateDownloadInProgress.store(false);
+    }
+
     CheckResult CheckForUpdatesSync()
     {
         CheckResult result;
@@ -673,7 +722,9 @@ namespace UpdateManager
             info.tagName = latest.tagName;
             info.version = latest.version;
             info.releaseName = latest.name;
-            info.htmlUrl = latest.htmlUrl;
+            info.htmlUrl = (latest.htmlUrl.rfind(L"https://github.com/andris155/ClickBrightness/", 0) == 0)
+                ? latest.htmlUrl
+                : L"https://github.com/andris155/ClickBrightness/releases";
             info.mode = DetectUpdateMode();
 
             // Collect release notes for every version strictly newer than currentVer
@@ -804,12 +855,27 @@ namespace UpdateManager
             return result;
         }
 
-        // Prevent path traversal and batch-unsafe characters in asset filename
+        // Prevent path traversal, ADS, and batch-unsafe characters in asset filename
         std::wstring safeName = std::filesystem::path(release.assetName).filename().wstring();
-        if (safeName.empty() || safeName != release.assetName ||
+        bool hasBadChar = false;
+        for (wchar_t ch : release.assetName)
+        {
+            if (ch == L':' || ch == L'\\' || ch == L'/' || ch < 32)
+            {
+                hasBadChar = true;
+                break;
+            }
+        }
+        if (safeName.empty() || safeName != release.assetName || safeName == L"." || safeName == L".." || hasBadChar ||
             safeName.find_first_of(L"\"%&^|<>;\r\n") != std::wstring::npos)
         {
             result.errorMessage = L"Invalid asset filename.";
+            return result;
+        }
+
+        if (release.expectedSha256.empty())
+        {
+            result.errorMessage = L"Update package is missing a required SHA-256 digest.";
             return result;
         }
 
@@ -835,6 +901,26 @@ namespace UpdateManager
         std::filesystem::path partPath = targetPath;
         partPath += L".part";
         std::filesystem::remove(partPath, ec);
+
+        bool finalized = false;
+        struct TempCleanupGuard
+        {
+            std::filesystem::path dir;
+            std::filesystem::path part;
+            bool* finalized;
+            ~TempCleanupGuard()
+            {
+                if (!*finalized)
+                {
+                    std::error_code cleanEc;
+                    std::filesystem::remove(part, cleanEc);
+                    if (!dir.empty() && std::filesystem::exists(dir, cleanEc) && std::filesystem::is_empty(dir, cleanEc))
+                    {
+                        std::filesystem::remove(dir, cleanEc);
+                    }
+                }
+            }
+        } cleanupGuard{ tempDir, partPath, &finalized };
 
         WinHttpHandle hSession(WinHttpOpen(USER_AGENT, WINHTTP_ACCESS_TYPE_DEFAULT_PROXY, WINHTTP_NO_PROXY_NAME, WINHTTP_NO_PROXY_BYPASS, 0));
         if (!hSession)
@@ -894,7 +980,7 @@ namespace UpdateManager
                 }
                 DWORD locSize = 0;
                 WinHttpQueryHeaders(hRequest, WINHTTP_QUERY_LOCATION, WINHTTP_HEADER_NAME_BY_INDEX, nullptr, &locSize, WINHTTP_NO_HEADER_INDEX);
-                if (locSize == 0 || locSize > 8192)
+                if (GetLastError() != ERROR_INSUFFICIENT_BUFFER || locSize == 0 || locSize > 8192)
                 {
                     result.errorMessage = L"Invalid redirect location.";
                     return result;
@@ -987,7 +1073,12 @@ namespace UpdateManager
             return result;
         }
 
-        if (!release.expectedSha256.empty())
+        if (release.expectedSha256.empty())
+        {
+            std::filesystem::remove(partPath, ec);
+            result.errorMessage = L"Update package is missing a required SHA-256 digest.";
+            return result;
+        }
         {
             std::wstring actualSha = ComputeFileSha256Hex(partPath.wstring());
             if (actualSha.empty() || _wcsicmp(actualSha.c_str(), release.expectedSha256.c_str()) != 0)
@@ -1007,6 +1098,7 @@ namespace UpdateManager
             return result;
         }
 
+        finalized = true;
         result.success = true;
         result.filePath = targetPath.wstring();
         return result;
@@ -1025,7 +1117,20 @@ namespace UpdateManager
             return result;
         }
 
-        if (!release.expectedSha256.empty())
+        std::wstring exePath = GetExePath();
+        if (exePath.empty())
+        {
+            result.errorMessage = L"Could not determine current executable path.";
+            return result;
+        }
+
+        // Re-verify package SHA-256 immediately before execution to prevent TOCTOU tampering
+        if (release.expectedSha256.empty())
+        {
+            std::filesystem::remove(downloadedPath, ec);
+            result.errorMessage = L"Update package is missing a required SHA-256 digest.";
+            return result;
+        }
         {
             std::wstring actualSha = ComputeFileSha256Hex(downloadedPath);
             if (actualSha.empty() || _wcsicmp(actualSha.c_str(), release.expectedSha256.c_str()) != 0)
@@ -1036,89 +1141,94 @@ namespace UpdateManager
             }
         }
 
-        auto escapeBatchPercent = [](const std::wstring& s) -> std::wstring
-        {
-            std::wstring out;
-            out.reserve(s.size());
-            for (wchar_t ch : s)
-            {
-                if (ch == L'%') out += L"%%";
-                else out.push_back(ch);
-            }
-            return out;
-        };
+        std::filesystem::path tempDir = std::filesystem::path(downloadedPath).parent_path();
+        if (tempDir.empty()) tempDir = GetUpdateTempDir();
 
-        std::wstring exePath = GetExePath();
-        if (exePath.empty())
+        auto cleanupUpdateArtifacts = [&](const std::filesystem::path& extraDir = {}, const std::filesystem::path& scriptFile = {})
         {
-            result.errorMessage = L"Could not determine current executable path.";
-            return result;
-        }
-        std::wstring safeDownloaded = escapeBatchPercent(downloadedPath);
-        std::wstring safeExe = escapeBatchPercent(exePath);
+            std::error_code cleanEc;
+            if (!extraDir.empty())
+            {
+                std::filesystem::remove_all(extraDir, cleanEc);
+            }
+            if (!scriptFile.empty())
+            {
+                std::filesystem::remove(scriptFile, cleanEc);
+            }
+            std::filesystem::remove(downloadedPath, cleanEc);
+            if (!tempDir.empty() && std::filesystem::exists(tempDir, cleanEc) && std::filesystem::is_empty(tempDir, cleanEc))
+            {
+                std::filesystem::remove(tempDir, cleanEc);
+            }
+        };
 
         if (release.mode == UpdateMode::InstallerMsi)
         {
-            // Launch a tiny detached cmd helper that waits briefly, runs msiexec /passive (which triggers UAC if needed),
-            // and relaunches ClickBrightness once the upgrade succeeds.
-            std::filesystem::path tempDir = GetUpdateTempDir();
+            // Launch a tiny detached PowerShell helper that waits for this PID to exit,
+            // runs msiexec /passive (which triggers UAC if needed), and relaunches ClickBrightness.
+            // Uses UTF-8 with BOM so non-ASCII usernames/paths work reliably without cmd.exe chcp bugs.
+            ec.clear();
             std::filesystem::create_directories(tempDir, ec);
-            std::filesystem::path scriptPath = tempDir / L"apply_msi_update.cmd";
-            DWORD pid = GetCurrentProcessId();
-
-            std::wstringstream ss;
-            ss << L"@echo off\r\n"
-               << L"\"%SystemRoot%\\System32\\chcp.com\" 65001 >nul\r\n"
-               << L"setlocal\r\n"
-               << L":wait\r\n"
-               << L"\"%SystemRoot%\\System32\\tasklist.exe\" /FO CSV /NH /FI \"PID eq " << pid << L"\" 2>NUL | \"%SystemRoot%\\System32\\find.exe\" \",\"\"" << pid << L"\"\",\" >NUL\r\n"
-               << L"if not errorlevel 1 (\r\n"
-               << L"  \"%SystemRoot%\\System32\\ping.exe\" -n 2 127.0.0.1 >NUL\r\n"
-               << L"  goto wait\r\n"
-               << L")\r\n"
-               << L"\"%SystemRoot%\\System32\\msiexec.exe\" /i \"" << safeDownloaded << L"\" /passive /norestart\r\n"
-               << L"set \"ERR=%ERRORLEVEL%\"\r\n"
-               << L"if \"%ERR%\"==\"0\" start \"\" \"" << safeExe << L"\"\r\n"
-               << L"if \"%ERR%\"==\"3010\" start \"\" \"" << safeExe << L"\"\r\n"
-               << L"del /q \"" << safeDownloaded << L"\" >NUL 2>&1\r\n"
-               << L"(goto) 2>nul & del \"%~f0\"\r\n";
-
-            std::ofstream out(scriptPath, std::ios::binary | std::ios::trunc);
-            if (!out)
+            if (ec)
             {
-                result.errorMessage = L"Failed to create updater helper script.";
+                cleanupUpdateArtifacts({});
+                result.errorMessage = L"Failed to create updater temporary directory.";
                 return result;
             }
-            std::string scriptUtf8 = WideToUtf8(ss.str());
-            out.write(scriptUtf8.data(), static_cast<std::streamsize>(scriptUtf8.size()));
-            out.flush();
-            bool scriptWriteOk = out.good();
-            out.close();
-            if (!scriptWriteOk || out.fail())
+            std::filesystem::path scriptPath = tempDir / L"apply_msi_update.ps1";
+            DWORD pid = GetCurrentProcessId();
+
+            std::wstring psDownloadedPath = EscapePowerShellSingleQuoted(downloadedPath);
+            std::wstring psExePath = EscapePowerShellSingleQuoted(exePath);
+            std::wstring psMsiExec = EscapePowerShellSingleQuoted(GetSystem32Path(L"msiexec.exe"));
+
+            std::wstringstream ss;
+            ss << L"$ErrorActionPreference = 'SilentlyContinue'\r\n"
+               << L"try { Wait-Process -Id " << pid << L" -ErrorAction SilentlyContinue } catch {}\r\n"
+               << L"$msi = '" << psDownloadedPath << L"'\r\n"
+               << L"$exe = '" << psExePath << L"'\r\n"
+               << L"$p = Start-Process -FilePath '" << psMsiExec << L"' -ArgumentList @('/i', ('\"' + $msi + '\"'), '/passive', '/norestart') -Wait -PassThru\r\n"
+               << L"$err = if ($p) { $p.ExitCode } else { -1 }\r\n"
+               << L"if ($err -ne 0 -and $err -ne 3010 -and $err -ne 1602 -and $err -ne 1223) {\r\n"
+               << L"  try {\r\n"
+               << L"    (New-Object -ComObject WScript.Shell).Popup(\"ClickBrightness could not apply the update (installer exit code $err). The previous version will be restarted.\", 0, \"ClickBrightness Update Failed\", 48) | Out-Null\r\n"
+               << L"  } catch {}\r\n"
+               << L"}\r\n"
+               << L"if (Test-Path -LiteralPath $exe) {\r\n"
+               << L"  Start-Process -FilePath $exe\r\n"
+               << L"}\r\n"
+               << L"$dir = Split-Path -Parent $MyInvocation.MyCommand.Path\r\n"
+               << L"Remove-Item -LiteralPath $msi -Force -ErrorAction SilentlyContinue\r\n"
+               << L"Remove-Item -LiteralPath $MyInvocation.MyCommand.Path -Force -ErrorAction SilentlyContinue\r\n"
+               << L"if ($dir -and (Test-Path -LiteralPath $dir) -and -not (Get-ChildItem -LiteralPath $dir -Force -ErrorAction SilentlyContinue)) {\r\n"
+               << L"  Remove-Item -LiteralPath $dir -Force -ErrorAction SilentlyContinue\r\n"
+               << L"}\r\n";
+
+            if (!WriteUtf8BomScript(scriptPath, ss.str()))
             {
-                std::filesystem::remove(scriptPath, ec);
-                result.errorMessage = L"Failed to write updater helper script.";
+                cleanupUpdateArtifacts({}, scriptPath);
+                result.errorMessage = L"Failed to create updater helper script.";
                 return result;
             }
 
             if (shouldCancel && shouldCancel())
             {
-                std::filesystem::remove(scriptPath, ec);
+                cleanupUpdateArtifacts({}, scriptPath);
                 result.errorMessage = L"Update cancelled.";
                 return result;
             }
 
-            std::wstring cmdExe = GetSystem32Path(L"cmd.exe");
-            std::wstring scriptParams = L"/c \"" + scriptPath.wstring() + L"\"";
+            std::wstring psExe = GetSystem32Path(L"WindowsPowerShell\\v1.0\\powershell.exe");
+            std::wstring scriptParams = L"-NoProfile -NonInteractive -ExecutionPolicy Bypass -WindowStyle Hidden -File \"" + scriptPath.wstring() + L"\"";
             SHELLEXECUTEINFOW sei{};
             sei.cbSize = sizeof(sei);
             sei.lpVerb = L"open";
-            sei.lpFile = cmdExe.c_str();
+            sei.lpFile = psExe.c_str();
             sei.lpParameters = scriptParams.c_str();
             sei.nShow = SW_HIDE;
             if (!ShellExecuteExW(&sei))
             {
-                std::filesystem::remove(scriptPath, ec);
+                cleanupUpdateArtifacts({}, scriptPath);
                 result.errorMessage = L"Failed to launch installer.";
                 return result;
             }
@@ -1130,12 +1240,13 @@ namespace UpdateManager
         else
         {
             // Portable ZIP: extract FIRST before closing the running app.
-            std::filesystem::path tempDir = GetUpdateTempDir();
             std::filesystem::path extractDir = tempDir / L"extracted";
+            ec.clear();
             std::filesystem::remove_all(extractDir, ec);
             ec.clear();
             if (!std::filesystem::create_directories(extractDir, ec) && ec)
             {
+                cleanupUpdateArtifacts(extractDir);
                 result.errorMessage = L"Failed to prepare extraction directory for portable update.";
                 return result;
             }
@@ -1150,14 +1261,14 @@ namespace UpdateManager
             DWORD exitCode = 1;
             if (!RunHiddenProcessAndWait(psCmd, 120000, exitCode, psExe.c_str()) || exitCode != 0)
             {
-                std::filesystem::remove_all(extractDir, ec);
+                cleanupUpdateArtifacts(extractDir);
                 result.errorMessage = L"Failed to extract portable update archive.";
                 return result;
             }
 
             if (shouldCancel && shouldCancel())
             {
-                std::filesystem::remove_all(extractDir, ec);
+                cleanupUpdateArtifacts(extractDir);
                 result.errorMessage = L"Update cancelled.";
                 return result;
             }
@@ -1165,83 +1276,70 @@ namespace UpdateManager
             std::filesystem::path extractedExe = extractDir / L"ClickBrightness.exe";
             if (!std::filesystem::exists(extractedExe, ec))
             {
-                std::filesystem::remove_all(extractDir, ec);
+                cleanupUpdateArtifacts(extractDir);
                 result.errorMessage = L"Portable archive did not contain ClickBrightness.exe.";
                 return result;
             }
 
             std::filesystem::path appDir = std::filesystem::path(exePath).parent_path();
-            std::filesystem::path scriptPath = tempDir / L"apply_portable_update.cmd";
+            std::filesystem::path scriptPath = tempDir / L"apply_portable_update.ps1";
             DWORD pid = GetCurrentProcessId();
 
-            std::wstring safeExtractDir = escapeBatchPercent(extractDir.wstring());
-            std::wstring appDirStr = appDir.wstring();
-            if (!appDirStr.empty() && appDirStr.back() == L'\\')
-            {
-                // Avoid trailing backslash escaping the closing quote in robocopy's command line (e.g. drive root "E:\")
-                appDirStr.push_back(L'.');
-            }
-            std::wstring safeAppDir = escapeBatchPercent(appDirStr);
+            std::wstring psExtractDir = EscapePowerShellSingleQuoted(extractDir.wstring());
+            std::wstring psAppDir = EscapePowerShellSingleQuoted(appDir.wstring());
+            std::wstring psExePath = EscapePowerShellSingleQuoted(exePath);
+            std::wstring psDownloadedPath = EscapePowerShellSingleQuoted(downloadedPath);
+            std::wstring psRobocopy = EscapePowerShellSingleQuoted(GetSystem32Path(L"robocopy.exe"));
 
             std::wstringstream ss;
-            ss << L"@echo off\r\n"
-               << L"\"%SystemRoot%\\System32\\chcp.com\" 65001 >nul\r\n"
-               << L"setlocal\r\n"
-               << L":wait\r\n"
-               << L"\"%SystemRoot%\\System32\\tasklist.exe\" /FO CSV /NH /FI \"PID eq " << pid << L"\" 2>NUL | \"%SystemRoot%\\System32\\find.exe\" \",\"\"" << pid << L"\"\",\" >NUL\r\n"
-               << L"if not errorlevel 1 (\r\n"
-               << L"  \"%SystemRoot%\\System32\\ping.exe\" -n 2 127.0.0.1 >NUL\r\n"
-               << L"  goto wait\r\n"
-               << L")\r\n"
-               << L"\"%SystemRoot%\\System32\\robocopy.exe\" \"" << safeExtractDir << L"\" \"" << safeAppDir << L"\" /E /IS /IT /R:5 /W:1 /XF settings.ini simulated_settings.ini *.log >NUL\r\n"
-               << L"set \"ERR=%ERRORLEVEL%\"\r\n"
-               << L"if %ERR% LSS 8 (\r\n"
-               << L"  start \"\" \"" << safeExe << L"\"\r\n"
-               << L"  rmdir /s /q \"" << safeExtractDir << L"\" >NUL 2>&1\r\n"
-               << L"  del /q \"" << safeDownloaded << L"\" >NUL 2>&1\r\n"
-               << L") else (\r\n"
-               << L"  start \"\" \"" << safeExe << L"\"\r\n"
-               << L")\r\n"
-               << L"(goto) 2>nul & del \"%~f0\"\r\n";
+            ss << L"$ErrorActionPreference = 'SilentlyContinue'\r\n"
+               << L"try { Wait-Process -Id " << pid << L" -ErrorAction SilentlyContinue } catch {}\r\n"
+               << L"$src = '" << psExtractDir << L"'\r\n"
+               << L"$dst = '" << psAppDir << L"'\r\n"
+               << L"$exe = '" << psExePath << L"'\r\n"
+               << L"$zip = '" << psDownloadedPath << L"'\r\n"
+               << L"& '" << psRobocopy << L"' $src $dst /E /IS /IT /R:5 /W:1 /XF settings.ini simulated_settings.ini *.log | Out-Null\r\n"
+               << L"$err = $LASTEXITCODE\r\n"
+               << L"Remove-Item -LiteralPath $src -Recurse -Force -ErrorAction SilentlyContinue\r\n"
+               << L"Remove-Item -LiteralPath $zip -Force -ErrorAction SilentlyContinue\r\n"
+               << L"if ($err -ge 8) {\r\n"
+               << L"  try {\r\n"
+               << L"    (New-Object -ComObject WScript.Shell).Popup(\"ClickBrightness could not apply the portable update (robocopy exit code $err). Some files may be in use or write-protected. The previous version will be restarted.\", 0, \"ClickBrightness Update Failed\", 48) | Out-Null\r\n"
+               << L"  } catch {}\r\n"
+               << L"}\r\n"
+               << L"if (Test-Path -LiteralPath $exe) {\r\n"
+               << L"  Start-Process -FilePath $exe\r\n"
+               << L"}\r\n"
+               << L"$dir = Split-Path -Parent $MyInvocation.MyCommand.Path\r\n"
+               << L"Remove-Item -LiteralPath $MyInvocation.MyCommand.Path -Force -ErrorAction SilentlyContinue\r\n"
+               << L"if ($dir -and (Test-Path -LiteralPath $dir) -and -not (Get-ChildItem -LiteralPath $dir -Force -ErrorAction SilentlyContinue)) {\r\n"
+               << L"  Remove-Item -LiteralPath $dir -Force -ErrorAction SilentlyContinue\r\n"
+               << L"}\r\n";
 
-            std::ofstream out(scriptPath, std::ios::binary | std::ios::trunc);
-            if (!out)
+            if (!WriteUtf8BomScript(scriptPath, ss.str()))
             {
+                cleanupUpdateArtifacts(extractDir, scriptPath);
                 result.errorMessage = L"Failed to create portable update helper script.";
-                return result;
-            }
-            std::string scriptUtf8 = WideToUtf8(ss.str());
-            out.write(scriptUtf8.data(), static_cast<std::streamsize>(scriptUtf8.size()));
-            out.flush();
-            bool scriptWriteOk = out.good();
-            out.close();
-            if (!scriptWriteOk || out.fail())
-            {
-                std::filesystem::remove(scriptPath, ec);
-                result.errorMessage = L"Failed to write updater helper script.";
                 return result;
             }
 
             if (shouldCancel && shouldCancel())
             {
-                std::filesystem::remove(scriptPath, ec);
-                std::filesystem::remove_all(extractDir, ec);
+                cleanupUpdateArtifacts(extractDir, scriptPath);
                 result.errorMessage = L"Update cancelled.";
                 return result;
             }
 
-            std::wstring cmdExe = GetSystem32Path(L"cmd.exe");
-            std::wstring scriptParams = L"/c \"" + scriptPath.wstring() + L"\"";
+            std::wstring scriptParams = L"-NoProfile -NonInteractive -ExecutionPolicy Bypass -WindowStyle Hidden -File \"" + scriptPath.wstring() + L"\"";
             SHELLEXECUTEINFOW sei{};
             sei.cbSize = sizeof(sei);
             sei.lpVerb = L"open";
-            sei.lpFile = cmdExe.c_str();
+            sei.lpFile = psExe.c_str();
             sei.lpParameters = scriptParams.c_str();
             sei.nShow = SW_HIDE;
             if (!ShellExecuteExW(&sei))
             {
-                std::filesystem::remove(scriptPath, ec);
-                std::filesystem::remove_all(extractDir, ec);
+                cleanupUpdateArtifacts(extractDir, scriptPath);
                 result.errorMessage = L"Failed to launch portable update helper.";
                 return result;
             }

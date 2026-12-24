@@ -139,7 +139,10 @@ const std::wstring& AppSettings::GetIniFilePath() {
             std::filesystem::path localIni = exeDir / L"settings.ini";
             std::filesystem::path localSimIni = exeDir / L"simulated_settings.ini";
             std::filesystem::path portableMarker = exeDir / L"portable.txt";
-            if (std::filesystem::exists(localIni) || std::filesystem::exists(localSimIni) || std::filesystem::exists(portableMarker)) {
+            std::error_code ec;
+            bool hasPortableMarker = std::filesystem::exists(portableMarker, ec);
+            if (hasPortableMarker || (!AppSettings::IsInstalledInProgramFiles() &&
+                (std::filesystem::exists(localIni, ec) || std::filesystem::exists(localSimIni, ec)))) {
                 s_normalIniPath = localIni.wstring();
                 s_simIniPath = localSimIni.wstring();
             }
@@ -213,8 +216,11 @@ void AppSettings::ResetToDefaults() {
 void AppSettings::Load() {
     std::wstring ini = GetIniFilePath();
     if (GetFileAttributesW(ini.c_str()) == INVALID_FILE_ATTRIBUTES) {
-        ResetToDefaults();
-        Save();
+        DWORD err = GetLastError();
+        if (err == ERROR_FILE_NOT_FOUND || err == ERROR_PATH_NOT_FOUND) {
+            ResetToDefaults();
+            Save();
+        }
         return;
     }
 
@@ -292,136 +298,150 @@ bool AppSettings::ImportFromFile(const std::wstring& path) {
         int savedWinH = settingsWindowHeight;
         bool savedWinMax = settingsWindowMaximized;
 
-        hotkeyAdjustEnabled = (f.GetInt(L"Hotkeys", L"AdjustEnabled", 0) != 0);
-        hotkeyAdjustShowOsd = (f.GetInt(L"Hotkeys", L"AdjustShowOsd", 1) != 0);
-        hotkeyUpKey = f.GetInt(L"Hotkeys", L"KeyUp", VK_F14);
-        hotkeyUpMods = f.GetInt(L"Hotkeys", L"ModsUp", 0);
+        if (!importMode || f.HasSection(L"Hotkeys")) {
+            hotkeyAdjustEnabled = (f.GetInt(L"Hotkeys", L"AdjustEnabled", 0) != 0);
+            hotkeyAdjustShowOsd = (f.GetInt(L"Hotkeys", L"AdjustShowOsd", 1) != 0);
+            hotkeyUpKey = f.GetInt(L"Hotkeys", L"KeyUp", VK_F14);
+            hotkeyUpMods = f.GetInt(L"Hotkeys", L"ModsUp", 0);
 
-        hotkeyDownKey = f.GetInt(L"Hotkeys", L"KeyDown", VK_F13);
-        hotkeyDownMods = f.GetInt(L"Hotkeys", L"ModsDown", 0);
+            hotkeyDownKey = f.GetInt(L"Hotkeys", L"KeyDown", VK_F13);
+            hotkeyDownMods = f.GetInt(L"Hotkeys", L"ModsDown", 0);
 
-        hotkeyPresetsEnabled = (f.GetInt(L"Hotkeys", L"PresetsEnabled", 0) != 0);
-        hotkeyPresetsShowOsd = (f.GetInt(L"Hotkeys", L"PresetsShowOsd", 1) != 0);
-        hotkeyPreset1Key = f.GetInt(L"Hotkeys", L"KeyPreset1", VK_F15);
-        hotkeyPreset1Mods = f.GetInt(L"Hotkeys", L"ModsPreset1", 0);
-        hotkeyPreset1Brightness = (std::clamp)(f.GetInt(L"Hotkeys", L"Preset1Brightness", 30), 0, 100);
+            hotkeyPresetsEnabled = (f.GetInt(L"Hotkeys", L"PresetsEnabled", 0) != 0);
+            hotkeyPresetsShowOsd = (f.GetInt(L"Hotkeys", L"PresetsShowOsd", 1) != 0);
+            hotkeyPreset1Key = f.GetInt(L"Hotkeys", L"KeyPreset1", VK_F15);
+            hotkeyPreset1Mods = f.GetInt(L"Hotkeys", L"ModsPreset1", 0);
+            hotkeyPreset1Brightness = (std::clamp)(f.GetInt(L"Hotkeys", L"Preset1Brightness", 30), 0, 100);
 
-        hotkeyPreset2Key = f.GetInt(L"Hotkeys", L"KeyPreset2", VK_F16);
-        hotkeyPreset2Mods = f.GetInt(L"Hotkeys", L"ModsPreset2", 0);
-        hotkeyPreset2Brightness = (std::clamp)(f.GetInt(L"Hotkeys", L"Preset2Brightness", 80), 0, 100);
+            hotkeyPreset2Key = f.GetInt(L"Hotkeys", L"KeyPreset2", VK_F16);
+            hotkeyPreset2Mods = f.GetInt(L"Hotkeys", L"ModsPreset2", 0);
+            hotkeyPreset2Brightness = (std::clamp)(f.GetInt(L"Hotkeys", L"Preset2Brightness", 80), 0, 100);
 
-        hotkeyPresetToggleEnabled = (f.GetInt(L"Hotkeys", L"PresetToggleEnabled", 0) != 0);
-        hotkeyPresetToggleShowOsd = (f.GetInt(L"Hotkeys", L"PresetToggleShowOsd", 1) != 0);
-        hotkeyPresetToggleKey = f.GetInt(L"Hotkeys", L"KeyPresetToggle", VK_F17);
-        hotkeyPresetToggleMods = f.GetInt(L"Hotkeys", L"ModsPresetToggle", 0);
-        hotkeyPresetToggle1Brightness = (std::clamp)(f.GetInt(L"Hotkeys", L"PresetToggle1Brightness", 30), 0, 100);
-        hotkeyPresetToggle2Brightness = (std::clamp)(f.GetInt(L"Hotkeys", L"PresetToggle2Brightness", 80), 0, 100);
+            hotkeyPresetToggleEnabled = (f.GetInt(L"Hotkeys", L"PresetToggleEnabled", 0) != 0);
+            hotkeyPresetToggleShowOsd = (f.GetInt(L"Hotkeys", L"PresetToggleShowOsd", 1) != 0);
+            hotkeyPresetToggleKey = f.GetInt(L"Hotkeys", L"KeyPresetToggle", VK_F17);
+            hotkeyPresetToggleMods = f.GetInt(L"Hotkeys", L"ModsPresetToggle", 0);
+            hotkeyPresetToggle1Brightness = (std::clamp)(f.GetInt(L"Hotkeys", L"PresetToggle1Brightness", 30), 0, 100);
+            hotkeyPresetToggle2Brightness = (std::clamp)(f.GetInt(L"Hotkeys", L"PresetToggle2Brightness", 80), 0, 100);
 
-        hotkeyStep = f.GetInt(L"Hotkeys", L"Step", 5);
-        if (hotkeyStep < 1 || hotkeyStep > 50) hotkeyStep = 5;
+            hotkeyStep = f.GetInt(L"Hotkeys", L"Step", 5);
+            if (hotkeyStep < 1 || hotkeyStep > 50) hotkeyStep = 5;
 
-        hotkeyRepeatIntervalMs = f.GetInt(L"Hotkeys", L"RepeatIntervalMs", 90);
-        if (hotkeyRepeatIntervalMs < 20 || hotkeyRepeatIntervalMs > 500) hotkeyRepeatIntervalMs = 90;
-
-        hotkeyDelayEnabled = (f.GetInt(L"Delay", L"Enabled", 1) != 0);
-        hotkeyDelayMs = f.GetInt(L"Delay", L"WaitTimeMs", 1000);
-        if (hotkeyDelayMs < 100 || hotkeyDelayMs > 3000) hotkeyDelayMs = 1000;
-        disableWmiDelayLimits = (f.GetInt(L"Delay", L"DisableWmiLimits", 0) != 0);
-        disableHdrDelayLimits = (f.GetInt(L"Delay", L"DisableHdrLimits", 0) != 0);
-
-        int pctMode = f.GetInt(L"Tray", L"PercentageMode", 0);
-        trayPercentageMode = (pctMode >= 0 && pctMode <= 4) ? pctMode : 0;
-
-        trayIconColor = ParseColor(f.GetString(L"Tray", L"IconColor", L"#0078D4"), RGB(0, 120, 212));
-        trayIconUseDualColors = (f.GetInt(L"Tray", L"UseDualColors", 0) != 0);
-        trayIconColorDark = ParseColor(f.GetString(L"Tray", L"IconColorDark", L"#60CDFF"), RGB(96, 205, 255));
-
-        trayIconUseDualCustomIcons = (f.GetInt(L"Tray", L"UseDualCustomIcons", 0) != 0);
-        trayCustomIcon = f.GetString(L"Tray", L"CustomIcon", L"preset:sun-blue");
-        if (trayCustomIcon.empty()) trayCustomIcon = L"preset:sun-blue";
-        trayCustomIconDark = f.GetString(L"Tray", L"CustomIconDark", L"preset:sun-green");
-        if (trayCustomIconDark.empty()) trayCustomIconDark = L"preset:sun-green";
-
-        trayFont = f.GetString(L"Tray", L"Font", L"Segoe UI Variable Text");
-        if (trayFont.empty()) trayFont = L"Segoe UI Variable Text";
-
-        int loadedWeight = f.GetInt(L"Tray", L"FontWeight", 375);
-        trayFontWeight = (loadedWeight >= 100 && loadedWeight <= 900) ? loadedWeight : 375;
-
-        trayFontSize = f.GetInt(L"Tray", L"FontSize", 102);
-        if (trayFontSize < 40 || trayFontSize > 150) trayFontSize = 102;
-
-        trayFontSize100 = f.GetInt(L"Tray", L"FontSize100", 63);
-        if (trayFontSize100 < 30 || trayFontSize100 > 130) trayFontSize100 = 63;
-
-        trayYOffset = ParseYOffset(f.GetString(L"Tray", L"YOffset", L"-0.5"), &trayYOffsetUseComma);
-
-        trayWheelEnabled = (f.GetInt(L"Tray", L"WheelEnabled", 0) != 0);
-        trayWheelStep = f.GetInt(L"Tray", L"WheelStep", 5);
-        if (trayWheelStep < 1 || trayWheelStep > 50) trayWheelStep = 5;
-        trayWheelShowOsd = (f.GetInt(L"Tray", L"WheelShowOsd", 1) != 0);
-        trayMainWheelEnabled = (f.GetInt(L"Tray", L"MainWheelEnabled", 0) != 0);
-        trayMainWheelKey = (UINT)f.GetInt(L"Tray", L"MainWheelKey", 0);
-        trayMainWheelMods = (UINT)f.GetInt(L"Tray", L"MainWheelMods", 0);
-        trayMainWheelStep = (std::clamp)(f.GetInt(L"Tray", L"MainWheelStep", 5), 1, 50);
-        trayMainWheelShowOsd = (f.GetInt(L"Tray", L"MainWheelShowOsd", 1) != 0);
-        trayWheelDelayEnabled = (f.GetInt(L"Tray", L"WheelDelayEnabled", 1) != 0);
-        trayWheelDelayMs = f.GetInt(L"Tray", L"WheelWaitTimeMs", 1000);
-        if (trayWheelDelayMs < 100 || trayWheelDelayMs > 3000) trayWheelDelayMs = 1000;
-
-        trayMiddleClickEnabled = (f.GetInt(L"Tray", L"MiddleClickEnabled", 0) != 0);
-        trayMiddleClickShowOsd = (f.GetInt(L"Tray", L"MiddleClickShowOsd", 1) != 0);
-        trayMiddleClickBrightness = (std::clamp)(f.GetInt(L"Tray", L"MiddleClickBrightness", 50), 0, 100);
-
-        appTheme = f.GetInt(L"General", L"AppTheme", 0);
-        if (appTheme < 0 || appTheme > 2) appTheme = 0;
-
-        transparencyEnabled = (f.GetInt(L"General", L"TransparencyEnabled", 1) != 0);
-
-        language = f.GetString(L"General", L"Language", L"default");
-        if (language.empty()) language = L"default";
-
-        autoCheckUpdates = (f.GetInt(L"General", L"AutoCheckUpdates", 1) != 0);
-        {
-            std::wstring lastCheckStr = f.GetString(L"General", L"LastUpdateCheck", L"0");
-            wchar_t* endPtr = nullptr;
-            long long parsed = _wcstoi64(lastCheckStr.c_str(), &endPtr, 10);
-            lastUpdateCheckUnix = (endPtr != lastCheckStr.c_str() && parsed > 0) ? parsed : 0;
+            hotkeyRepeatIntervalMs = f.GetInt(L"Hotkeys", L"RepeatIntervalMs", 90);
+            if (hotkeyRepeatIntervalMs < 20 || hotkeyRepeatIntervalMs > 500) hotkeyRepeatIntervalMs = 90;
         }
-        skippedUpdateVersion = f.GetString(L"General", L"SkippedUpdateVersion", L"");
 
-        overlayTheme = f.GetInt(L"Overlay", L"Theme", 0);
-        if (overlayTheme < 0 || overlayTheme > 2) overlayTheme = 0;
+        if (!importMode || f.HasSection(L"Delay")) {
+            hotkeyDelayEnabled = (f.GetInt(L"Delay", L"Enabled", 1) != 0);
+            hotkeyDelayMs = f.GetInt(L"Delay", L"WaitTimeMs", 1000);
+            if (hotkeyDelayMs < 100 || hotkeyDelayMs > 3000) hotkeyDelayMs = 1000;
+            disableWmiDelayLimits = (f.GetInt(L"Delay", L"DisableWmiLimits", 0) != 0);
+            disableHdrDelayLimits = (f.GetInt(L"Delay", L"DisableHdrLimits", 0) != 0);
+        }
 
-        overlayTimeoutMs = (std::clamp)(f.GetInt(L"Overlay", L"TimeoutMs", 2000), 500, 10000);
-        osdSuppressOnDnd = (f.GetInt(L"Overlay", L"SuppressOnDnd", 0) != 0);
-        osdShowAnimation = (f.GetInt(L"Overlay", L"ShowAnimation", 1) != 0);
+        if (!importMode || f.HasSection(L"Tray")) {
+            int pctMode = f.GetInt(L"Tray", L"PercentageMode", 0);
+            trayPercentageMode = (pctMode >= 0 && pctMode <= 4) ? pctMode : 0;
 
-        overlayUseWindowsAccent = (f.GetInt(L"Overlay", L"UseWindowsAccent", 1) != 0);
-        overlayAccentColor = ParseColor(f.GetString(L"Overlay", L"AccentColor", L"#0078D4"), RGB(0, 120, 212));
-        overlayUseDualColors = (f.GetInt(L"Overlay", L"UseDualColors", 0) != 0);
-        overlayAccentColorDark = ParseColor(f.GetString(L"Overlay", L"AccentColorDark", L"#60CDFF"), RGB(96, 205, 255));
+            trayIconColor = ParseColor(f.GetString(L"Tray", L"IconColor", L"#0078D4"), RGB(0, 120, 212));
+            trayIconUseDualColors = (f.GetInt(L"Tray", L"UseDualColors", 0) != 0);
+            trayIconColorDark = ParseColor(f.GetString(L"Tray", L"IconColorDark", L"#60CDFF"), RGB(96, 205, 255));
 
-        flyoutUseWindowsAccent = (f.GetInt(L"Flyout", L"UseWindowsAccent", 1) != 0);
-        flyoutAccentColor = ParseColor(f.GetString(L"Flyout", L"AccentColor", L"#0078D4"), RGB(0, 120, 212));
-        flyoutUseDualColors = (f.GetInt(L"Flyout", L"UseDualColors", 0) != 0);
-        flyoutAccentColorDark = ParseColor(f.GetString(L"Flyout", L"AccentColorDark", L"#60CDFF"), RGB(96, 205, 255));
+            trayIconUseDualCustomIcons = (f.GetInt(L"Tray", L"UseDualCustomIcons", 0) != 0);
+            trayCustomIcon = f.GetString(L"Tray", L"CustomIcon", L"preset:sun-blue");
+            if (trayCustomIcon.empty()) trayCustomIcon = L"preset:sun-blue";
+            trayCustomIconDark = f.GetString(L"Tray", L"CustomIconDark", L"preset:sun-green");
+            if (trayCustomIconDark.empty()) trayCustomIconDark = L"preset:sun-green";
 
-        flyoutScrollEnabled = (f.GetInt(L"Flyout", L"ScrollEnabled", 1) != 0);
-        flyoutScrollStep = f.GetInt(L"Flyout", L"ScrollStep", 5);
-        if (flyoutScrollStep < 1 || flyoutScrollStep > 50) flyoutScrollStep = 5;
+            trayFont = f.GetString(L"Tray", L"Font", L"Segoe UI Variable Text");
+            if (trayFont.empty()) trayFont = L"Segoe UI Variable Text";
 
-        flyoutKeyboardEnabled = (f.GetInt(L"Flyout", L"KeyboardEnabled", 0) != 0);
+            int loadedWeight = f.GetInt(L"Tray", L"FontWeight", 375);
+            trayFontWeight = (loadedWeight >= 100 && loadedWeight <= 900) ? loadedWeight : 375;
 
-        flyoutScrollDelayEnabled = (f.GetInt(L"Flyout", L"ScrollDelayEnabled", 1) != 0);
-        flyoutScrollDelayMs = f.GetInt(L"Flyout", L"ScrollWaitTimeMs", 1000);
-        if (flyoutScrollDelayMs < 100 || flyoutScrollDelayMs > 3000) flyoutScrollDelayMs = 1000;
+            trayFontSize = f.GetInt(L"Tray", L"FontSize", 102);
+            if (trayFontSize < 40 || trayFontSize > 150) trayFontSize = 102;
 
-        flyoutButtonDelayEnabled = (f.GetInt(L"Flyout", L"ButtonDelayEnabled", 0) != 0);
-        flyoutButtonDelayMs = f.GetInt(L"Flyout", L"ButtonWaitTimeMs", 500);
-        if (flyoutButtonDelayMs < 100 || flyoutButtonDelayMs > 3000) flyoutButtonDelayMs = 500;
+            trayFontSize100 = f.GetInt(L"Tray", L"FontSize100", 63);
+            if (trayFontSize100 < 30 || trayFontSize100 > 130) trayFontSize100 = 63;
 
-        cachedBrightness = (std::clamp)(f.GetInt(L"State", L"Brightness", 45), 0, 100);
+            trayYOffset = ParseYOffset(f.GetString(L"Tray", L"YOffset", L"-0.5"), &trayYOffsetUseComma);
+
+            trayWheelEnabled = (f.GetInt(L"Tray", L"WheelEnabled", 0) != 0);
+            trayWheelStep = f.GetInt(L"Tray", L"WheelStep", 5);
+            if (trayWheelStep < 1 || trayWheelStep > 50) trayWheelStep = 5;
+            trayWheelShowOsd = (f.GetInt(L"Tray", L"WheelShowOsd", 1) != 0);
+            trayMainWheelEnabled = (f.GetInt(L"Tray", L"MainWheelEnabled", 0) != 0);
+            trayMainWheelKey = (UINT)f.GetInt(L"Tray", L"MainWheelKey", 0);
+            trayMainWheelMods = (UINT)f.GetInt(L"Tray", L"MainWheelMods", 0);
+            trayMainWheelStep = (std::clamp)(f.GetInt(L"Tray", L"MainWheelStep", 5), 1, 50);
+            trayMainWheelShowOsd = (f.GetInt(L"Tray", L"MainWheelShowOsd", 1) != 0);
+            trayWheelDelayEnabled = (f.GetInt(L"Tray", L"WheelDelayEnabled", 1) != 0);
+            trayWheelDelayMs = f.GetInt(L"Tray", L"WheelWaitTimeMs", 1000);
+            if (trayWheelDelayMs < 100 || trayWheelDelayMs > 3000) trayWheelDelayMs = 1000;
+
+            trayMiddleClickEnabled = (f.GetInt(L"Tray", L"MiddleClickEnabled", 0) != 0);
+            trayMiddleClickShowOsd = (f.GetInt(L"Tray", L"MiddleClickShowOsd", 1) != 0);
+            trayMiddleClickBrightness = (std::clamp)(f.GetInt(L"Tray", L"MiddleClickBrightness", 50), 0, 100);
+        }
+
+        if (!importMode || f.HasSection(L"General")) {
+            appTheme = f.GetInt(L"General", L"AppTheme", 0);
+            if (appTheme < 0 || appTheme > 2) appTheme = 0;
+
+            transparencyEnabled = (f.GetInt(L"General", L"TransparencyEnabled", 1) != 0);
+
+            language = f.GetString(L"General", L"Language", L"default");
+            if (language.empty()) language = L"default";
+
+            autoCheckUpdates = (f.GetInt(L"General", L"AutoCheckUpdates", 1) != 0);
+            {
+                std::wstring lastCheckStr = f.GetString(L"General", L"LastUpdateCheck", L"0");
+                wchar_t* endPtr = nullptr;
+                long long parsed = _wcstoi64(lastCheckStr.c_str(), &endPtr, 10);
+                lastUpdateCheckUnix = (endPtr != lastCheckStr.c_str() && parsed > 0) ? parsed : 0;
+            }
+            skippedUpdateVersion = f.GetString(L"General", L"SkippedUpdateVersion", L"");
+        }
+
+        if (!importMode || f.HasSection(L"Overlay")) {
+            overlayTheme = f.GetInt(L"Overlay", L"Theme", 0);
+            if (overlayTheme < 0 || overlayTheme > 2) overlayTheme = 0;
+
+            overlayTimeoutMs = (std::clamp)(f.GetInt(L"Overlay", L"TimeoutMs", 2000), 500, 10000);
+            osdSuppressOnDnd = (f.GetInt(L"Overlay", L"SuppressOnDnd", 0) != 0);
+            osdShowAnimation = (f.GetInt(L"Overlay", L"ShowAnimation", 1) != 0);
+
+            overlayUseWindowsAccent = (f.GetInt(L"Overlay", L"UseWindowsAccent", 1) != 0);
+            overlayAccentColor = ParseColor(f.GetString(L"Overlay", L"AccentColor", L"#0078D4"), RGB(0, 120, 212));
+            overlayUseDualColors = (f.GetInt(L"Overlay", L"UseDualColors", 0) != 0);
+            overlayAccentColorDark = ParseColor(f.GetString(L"Overlay", L"AccentColorDark", L"#60CDFF"), RGB(96, 205, 255));
+        }
+
+        if (!importMode || f.HasSection(L"Flyout")) {
+            flyoutUseWindowsAccent = (f.GetInt(L"Flyout", L"UseWindowsAccent", 1) != 0);
+            flyoutAccentColor = ParseColor(f.GetString(L"Flyout", L"AccentColor", L"#0078D4"), RGB(0, 120, 212));
+            flyoutUseDualColors = (f.GetInt(L"Flyout", L"UseDualColors", 0) != 0);
+            flyoutAccentColorDark = ParseColor(f.GetString(L"Flyout", L"AccentColorDark", L"#60CDFF"), RGB(96, 205, 255));
+
+            flyoutScrollEnabled = (f.GetInt(L"Flyout", L"ScrollEnabled", 1) != 0);
+            flyoutScrollStep = f.GetInt(L"Flyout", L"ScrollStep", 5);
+            if (flyoutScrollStep < 1 || flyoutScrollStep > 50) flyoutScrollStep = 5;
+
+            flyoutKeyboardEnabled = (f.GetInt(L"Flyout", L"KeyboardEnabled", 0) != 0);
+
+            flyoutScrollDelayEnabled = (f.GetInt(L"Flyout", L"ScrollDelayEnabled", 1) != 0);
+            flyoutScrollDelayMs = f.GetInt(L"Flyout", L"ScrollWaitTimeMs", 1000);
+            if (flyoutScrollDelayMs < 100 || flyoutScrollDelayMs > 3000) flyoutScrollDelayMs = 1000;
+
+            flyoutButtonDelayEnabled = (f.GetInt(L"Flyout", L"ButtonDelayEnabled", 0) != 0);
+            flyoutButtonDelayMs = f.GetInt(L"Flyout", L"ButtonWaitTimeMs", 500);
+            if (flyoutButtonDelayMs < 100 || flyoutButtonDelayMs > 3000) flyoutButtonDelayMs = 500;
+        }
+
+        if (!importMode || f.HasSection(L"State")) {
+            cachedBrightness = (std::clamp)(f.GetInt(L"State", L"Brightness", 45), 0, 100);
+        }
         if (importMode) {
             settingsWindowHasPlacement = savedHasPlacement;
             settingsWindowX = savedWinX;
@@ -921,11 +941,9 @@ bool AppSettings::ExportToFile(const std::wstring& path) const {
     DWORD bytesToWrite = static_cast<DWORD>(out.size() * sizeof(wchar_t));
     DWORD written = 0;
     BOOL ok = WriteFile(hFile, out.data(), bytesToWrite, &written, NULL);
-    if (ok != FALSE && written == bytesToWrite) {
-        FlushFileBuffers(hFile);
-    }
+    BOOL flushed = (ok != FALSE && written == bytesToWrite) ? FlushFileBuffers(hFile) : FALSE;
     CloseHandle(hFile);
-    if (ok == FALSE || written != bytesToWrite) {
+    if (!flushed) {
         DeleteFileW(tmpIni.c_str());
         return false;
     }
@@ -978,22 +996,53 @@ bool AppSettings::IsInstalledInProgramFiles() {
     if (checkFolder(FOLDERID_ProgramFilesX64)) return true;
 
     // Fallback: check environment variables ProgramFiles, ProgramFiles(x86), ProgramW6432
-    wchar_t envBuf[MAX_PATH] = { 0 };
-    if (GetEnvironmentVariableW(L"ProgramFiles", envBuf, MAX_PATH) > 0) {
-        std::wstring pf = envBuf;
-        if (!pf.empty() && pf.back() != L'\\') pf += L'\\';
-        if (pf.length() <= wcslen(exePath) && _wcsnicmp(exePath, pf.c_str(), pf.length()) == 0) return true;
-    }
-    if (GetEnvironmentVariableW(L"ProgramFiles(x86)", envBuf, MAX_PATH) > 0) {
-        std::wstring pf = envBuf;
-        if (!pf.empty() && pf.back() != L'\\') pf += L'\\';
-        if (pf.length() <= wcslen(exePath) && _wcsnicmp(exePath, pf.c_str(), pf.length()) == 0) return true;
-    }
-    if (GetEnvironmentVariableW(L"ProgramW6432", envBuf, MAX_PATH) > 0) {
-        std::wstring pf = envBuf;
-        if (!pf.empty() && pf.back() != L'\\') pf += L'\\';
-        if (pf.length() <= wcslen(exePath) && _wcsnicmp(exePath, pf.c_str(), pf.length()) == 0) return true;
-    }
+    auto checkEnvVar = [&](const wchar_t* name) -> bool {
+        wchar_t envBuf[MAX_PATH] = { 0 };
+        DWORD envLen = GetEnvironmentVariableW(name, envBuf, MAX_PATH);
+        if (envLen > 0 && envLen < MAX_PATH && envBuf[0] != L'\0') {
+            std::wstring pf(envBuf, envLen);
+            if (!pf.empty() && pf.back() != L'\\') pf += L'\\';
+            if (pf.length() <= wcslen(exePath) && _wcsnicmp(exePath, pf.c_str(), pf.length()) == 0) {
+                return true;
+            }
+        }
+        return false;
+    };
+    if (checkEnvVar(L"ProgramFiles")) return true;
+    if (checkEnvVar(L"ProgramFiles(x86)")) return true;
+    if (checkEnvVar(L"ProgramW6432")) return true;
+
+    // Also recognize custom MSI install directories recorded by the installer.
+    auto checkInstalledRegDir = [&](REGSAM viewFlag) -> bool {
+        HKEY hKey = NULL;
+        if (RegOpenKeyExW(HKEY_LOCAL_MACHINE, L"Software\\andris155\\ClickBrightness", 0, KEY_READ | viewFlag, &hKey) != ERROR_SUCCESS) {
+            return false;
+        }
+        DWORD type = 0;
+        DWORD size = 0;
+        LONG res = RegQueryValueExW(hKey, L"InstallDir", NULL, &type, NULL, &size);
+        if (res != ERROR_SUCCESS || (type != REG_SZ && type != REG_EXPAND_SZ) || size < sizeof(wchar_t)) {
+            RegCloseKey(hKey);
+            return false;
+        }
+        std::wstring installDir(size / sizeof(wchar_t), L'\0');
+        res = RegQueryValueExW(hKey, L"InstallDir", NULL, &type, reinterpret_cast<LPBYTE>(installDir.data()), &size);
+        RegCloseKey(hKey);
+        if (res != ERROR_SUCCESS) {
+            return false;
+        }
+        while (!installDir.empty() && installDir.back() == L'\0') installDir.pop_back();
+        if (installDir.empty()) return false;
+        if (installDir.back() != L'\\' && installDir.back() != L'/') installDir += L'\\';
+
+        std::wstring exeDir(exePath, len);
+        size_t slash = exeDir.find_last_of(L"\\/");
+        if (slash == std::wstring::npos) return false;
+        exeDir.resize(slash + 1);
+        return (_wcsicmp(exeDir.c_str(), installDir.c_str()) == 0);
+    };
+    if (checkInstalledRegDir(KEY_WOW64_64KEY)) return true;
+    if (checkInstalledRegDir(0)) return true;
 
     return false;
 }

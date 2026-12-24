@@ -50,7 +50,6 @@ namespace
     static bool s_settingsReinitInFlight = false;
     static bool s_settingsReinitRerun = false;
     static std::atomic<bool> s_settingsReinitStopping{ false };
-    static std::atomic<bool> s_updateDownloadActive{ false };
     static std::thread s_settingsReinitThread;
     static std::vector<std::function<void()>> s_settingsReinitPendingCbs;
 
@@ -307,6 +306,7 @@ using namespace winrt::Microsoft::UI::Xaml::Controls;
 static HHOOK s_hKeyboardHook = NULL;
 static winrt::ClickBrightness::implementation::SettingsWindow* s_currentCaptureInstance = nullptr;
 static UINT s_captureMods = 0;
+static UINT s_captureModMask = 0; // Individual L/R modifier bits for accurate release tracking
 static UINT s_capturePeakMods = 0;
 static bool s_captureModOnly = false;
 static UINT s_captureLastModVk = 0;
@@ -385,6 +385,11 @@ static winrt::Microsoft::UI::Xaml::Media::Imaging::WriteableBitmap HIconToWritea
 
 namespace winrt::ClickBrightness::implementation
 {
+    namespace
+    {
+        winrt::Microsoft::UI::Xaml::Media::Brush TryGetThemeBrush(const wchar_t* key);
+    }
+
     SettingsWindow::SettingsWindow()
     {
         InitializeComponent();
@@ -402,8 +407,26 @@ namespace winrt::ClickBrightness::implementation
     SettingsWindow::~SettingsWindow()
     {
         StopCapture(false);
-        if (m_saveDebounceTimer) m_saveDebounceTimer.Stop();
-        if (m_scheduleTimelineTimer) m_scheduleTimelineTimer.Stop();
+        if (m_saveDebounceTimer)
+        {
+            m_saveDebounceTimer.Stop();
+            if (m_saveDebounceTimerToken.value != 0)
+            {
+                m_saveDebounceTimer.Tick(m_saveDebounceTimerToken);
+                m_saveDebounceTimerToken = {};
+            }
+            m_saveDebounceTimer = nullptr;
+        }
+        if (m_scheduleTimelineTimer)
+        {
+            m_scheduleTimelineTimer.Stop();
+            if (m_scheduleTimelineTimerToken.value != 0)
+            {
+                m_scheduleTimelineTimer.Tick(m_scheduleTimelineTimerToken);
+                m_scheduleTimelineTimerToken = {};
+            }
+            m_scheduleTimelineTimer = nullptr;
+        }
         if (m_hwnd)
         {
             RemoveWindowSubclass(m_hwnd, SubclassProc, 1);
@@ -524,8 +547,8 @@ namespace winrt::ClickBrightness::implementation
                 int minH = MulDiv(500, dpi, 96);
 
                 if (g_Settings.settingsWindowHasPlacement &&
-                    g_Settings.settingsWindowWidth >= minW &&
-                    g_Settings.settingsWindowHeight >= minH)
+                    g_Settings.settingsWindowWidth > 0 &&
+                    g_Settings.settingsWindowHeight > 0)
                 {
                     winrt::Windows::Graphics::RectInt32 savedRc = {
                         g_Settings.settingsWindowX,
@@ -535,16 +558,42 @@ namespace winrt::ClickBrightness::implementation
                     };
                     auto savedArea = Microsoft::UI::Windowing::DisplayArea::GetFromRect(
                         savedRc, Microsoft::UI::Windowing::DisplayAreaFallback::Nearest);
+                    UINT savedDpi = DpiHelper::GetDpiForDisplayArea(savedArea);
+                    if (savedDpi == 0) savedDpi = dpi;
+                    int savedMinW = MulDiv(640, savedDpi, 96);
+                    int savedMinH = MulDiv(500, savedDpi, 96);
                     auto savedWork = savedArea.WorkArea();
                     int monW = savedWork.Width;
                     int monH = savedWork.Height;
 
-                    int width = (std::clamp)(g_Settings.settingsWindowWidth, minW, (std::max)(minW, monW));
-                    int height = (std::clamp)(g_Settings.settingsWindowHeight, minH, (std::max)(minH, monH));
-                    int x = (std::clamp)(g_Settings.settingsWindowX, savedWork.X, (std::max)(savedWork.X, savedWork.X + savedWork.Width - width));
-                    int y = (std::clamp)(g_Settings.settingsWindowY, savedWork.Y, (std::max)(savedWork.Y, savedWork.Y + savedWork.Height - height));
+                    if (g_Settings.settingsWindowWidth >= savedMinW &&
+                        g_Settings.settingsWindowHeight >= savedMinH)
+                    {
+                        int width = (std::clamp)(g_Settings.settingsWindowWidth, savedMinW, (std::max)(savedMinW, monW));
+                        int height = (std::clamp)(g_Settings.settingsWindowHeight, savedMinH, (std::max)(savedMinH, monH));
+                        int x = (std::clamp)(g_Settings.settingsWindowX, savedWork.X, (std::max)(savedWork.X, savedWork.X + savedWork.Width - width));
+                        int y = (std::clamp)(g_Settings.settingsWindowY, savedWork.Y, (std::max)(savedWork.Y, savedWork.Y + savedWork.Height - height));
 
-                    m_appWindow.MoveAndResize({ x, y, width, height });
+                        m_appWindow.MoveAndResize({ x, y, width, height });
+                    }
+                    else
+                    {
+                        int width = DpiHelper::Scale(1200, dpi);
+                        int height = DpiHelper::Scale(750, dpi);
+                        if (width > screenW - DpiHelper::Scale(50, dpi))
+                        {
+                            width = screenW - DpiHelper::Scale(50, dpi);
+                        }
+                        if (height > screenH - DpiHelper::Scale(50, dpi))
+                        {
+                            height = screenH - DpiHelper::Scale(50, dpi);
+                        }
+                        if (width < minW) width = minW;
+                        if (height < minH) height = minH;
+                        int x = workArea.X + (screenW - width) / 2;
+                        int y = workArea.Y + (screenH - height) / 2;
+                        m_appWindow.MoveAndResize({ x, y, width, height });
+                    }
                 }
                 else
                 {
@@ -602,11 +651,13 @@ namespace winrt::ClickBrightness::implementation
                                 g_Settings.settingsWindowWidth = sz.Width;
                                 g_Settings.settingsWindowHeight = sz.Height;
                                 g_Settings.settingsWindowMaximized = false;
+                                ScheduleSave();
                             }
                         }
                         else if (state == Microsoft::UI::Windowing::OverlappedPresenterState::Maximized)
                         {
                             g_Settings.settingsWindowMaximized = true;
+                            ScheduleSave();
                         }
                     }
                 });
@@ -614,10 +665,6 @@ namespace winrt::ClickBrightness::implementation
                 m_appWindow.Closing([this](auto&&, Microsoft::UI::Windowing::AppWindowClosingEventArgs const&)
                 {
                     m_isClosing = true;
-                    if (m_updateCancelFlag)
-                    {
-                        m_updateCancelFlag->store(true, std::memory_order_release);
-                    }
                     StopCapture(false);
                     if (m_saveDebounceTimer) m_saveDebounceTimer.Stop();
                     FlushPendingSave();
@@ -912,6 +959,41 @@ namespace winrt::ClickBrightness::implementation
             rethemeSlotList(m_scheduleEnergyExtraSlotsUI);
         }
 
+        if (m_isShowingSearchResults && SearchResultsListPanel())
+        {
+            auto cardBg = TryGetThemeBrush(L"CardBackgroundFillColorDefaultBrush");
+            auto cardStroke = TryGetThemeBrush(L"CardStrokeColorDefaultBrush");
+            auto secondaryBrush = TryGetThemeBrush(L"TextFillColorSecondaryBrush");
+            for (auto const& child : SearchResultsListPanel().Children())
+            {
+                if (auto card = child.try_as<winrt::Microsoft::UI::Xaml::Controls::Button>())
+                {
+                    if (cardBg) card.Background(cardBg);
+                    if (cardStroke) card.BorderBrush(cardStroke);
+                    if (auto grid = card.Content().try_as<winrt::Microsoft::UI::Xaml::Controls::Grid>())
+                    {
+                        for (auto const& gc : grid.Children())
+                        {
+                            if (auto stack = gc.try_as<winrt::Microsoft::UI::Xaml::Controls::StackPanel>())
+                            {
+                                if (stack.Children().Size() >= 2)
+                                {
+                                    if (auto catText = stack.Children().GetAt(1).try_as<winrt::Microsoft::UI::Xaml::Controls::TextBlock>())
+                                    {
+                                        if (secondaryBrush) catText.Foreground(secondaryBrush);
+                                    }
+                                }
+                            }
+                            else if (auto chevron = gc.try_as<winrt::Microsoft::UI::Xaml::Controls::FontIcon>())
+                            {
+                                if (secondaryBrush) chevron.Foreground(secondaryBrush);
+                            }
+                        }
+                    }
+                }
+            }
+        }
+
         if (m_hasAvailableUpdate && !m_availableUpdate.releaseNotes.empty() && !m_updateDownloadInProgress)
         {
             ShowUpdateAvailableUI(m_availableUpdate);
@@ -946,9 +1028,12 @@ namespace winrt::ClickBrightness::implementation
             m_saveDebounceTimer = dq.CreateTimer();
             m_saveDebounceTimer.IsRepeating(false);
             m_saveDebounceTimer.Interval(std::chrono::milliseconds(250));
-            m_saveDebounceTimer.Tick([this](auto&&, auto&&)
+            m_saveDebounceTimerToken = m_saveDebounceTimer.Tick([weak = get_weak()](auto&&, auto&&)
             {
-                FlushPendingSave();
+                if (auto strong = weak.get())
+                {
+                    strong->FlushPendingSave();
+                }
             });
         }
         if (!m_scheduleTimelineTimer)
@@ -956,12 +1041,14 @@ namespace winrt::ClickBrightness::implementation
             m_scheduleTimelineTimer = dq.CreateTimer();
             m_scheduleTimelineTimer.IsRepeating(true);
             m_scheduleTimelineTimer.Interval(std::chrono::seconds(15));
-            m_scheduleTimelineTimer.Tick([this](auto&&, auto&&)
+            m_scheduleTimelineTimerToken = m_scheduleTimelineTimer.Tick([weak = get_weak()](auto&&, auto&&)
             {
-                if (m_hwnd && IsWindowVisible(m_hwnd) &&
-                    ScheduleTimelineCard().Visibility() == winrt::Microsoft::UI::Xaml::Visibility::Visible)
+                auto strong = weak.get();
+                if (!strong) return;
+                if (strong->m_hwnd && IsWindowVisible(strong->m_hwnd) &&
+                    strong->ScheduleTimelineCard().Visibility() == winrt::Microsoft::UI::Xaml::Visibility::Visible)
                 {
-                    UpdateScheduleTimeline();
+                    strong->UpdateScheduleTimeline();
                 }
             });
         }
@@ -1167,6 +1254,10 @@ namespace winrt::ClickBrightness::implementation
         // Navigation Pane Submenus
         auto showNavTag = [this](winrt::hstring const& tag)
         {
+            if (m_captureTarget != 0)
+            {
+                StopCapture(false);
+            }
             auto children = SubmenuContainer().Children();
             children.Clear();
             m_isShowingSearchResults = false;
@@ -1587,10 +1678,9 @@ namespace winrt::ClickBrightness::implementation
                 else
                 {
                     SearchResultsEmptyText().Visibility(winrt::Microsoft::UI::Xaml::Visibility::Collapsed);
-                    auto resources = winrt::Microsoft::UI::Xaml::Application::Current().Resources();
-                    auto cardBg = resources.Lookup(winrt::box_value(L"CardBackgroundFillColorDefaultBrush")).try_as<winrt::Microsoft::UI::Xaml::Media::Brush>();
-                    auto cardStroke = resources.Lookup(winrt::box_value(L"CardStrokeColorDefaultBrush")).try_as<winrt::Microsoft::UI::Xaml::Media::Brush>();
-                    auto secondaryBrush = resources.Lookup(winrt::box_value(L"TextFillColorSecondaryBrush")).try_as<winrt::Microsoft::UI::Xaml::Media::Brush>();
+                    auto cardBg = TryGetThemeBrush(L"CardBackgroundFillColorDefaultBrush");
+                    auto cardStroke = TryGetThemeBrush(L"CardStrokeColorDefaultBrush");
+                    auto secondaryBrush = TryGetThemeBrush(L"TextFillColorSecondaryBrush");
 
                     for (const auto& entry : matches)
                     {
@@ -1647,6 +1737,10 @@ namespace winrt::ClickBrightness::implementation
 
                 auto children = SubmenuContainer().Children();
                 children.Clear();
+                if (m_captureTarget != 0)
+                {
+                    StopCapture(false);
+                }
                 m_searchResultsPanel.Visibility(winrt::Microsoft::UI::Xaml::Visibility::Visible);
                 children.Append(m_searchResultsPanel);
                 m_isShowingSearchResults = true;
@@ -4444,6 +4538,10 @@ namespace winrt::ClickBrightness::implementation
             {
                 DetectScheduleLocationAsync();
             }
+            else
+            {
+                ++m_locationDetectGeneration;
+            }
             ApplyAndSave();
             ScheduleManager::Refresh();
         });
@@ -4475,6 +4573,7 @@ namespace winrt::ClickBrightness::implementation
                 ScheduleLatNumberBox().Value(clamped);
                 m_isUpdatingUI = false;
             }
+            ++m_locationDetectGeneration;
             g_Settings.scheduleLatitude = clamped;
             UpdateScheduleSunPreview();
             ScheduleSave(false, false, false, false, true);
@@ -4491,6 +4590,7 @@ namespace winrt::ClickBrightness::implementation
                 ScheduleLonNumberBox().Value(clamped);
                 m_isUpdatingUI = false;
             }
+            ++m_locationDetectGeneration;
             g_Settings.scheduleLongitude = clamped;
             UpdateScheduleSunPreview();
             ScheduleSave(false, false, false, false, true);
@@ -4984,9 +5084,11 @@ namespace winrt::ClickBrightness::implementation
 
         OpenReleasePageButton().Click([this](auto&&, auto&&)
         {
-            if (!m_availableUpdate.htmlUrl.empty())
+            const std::wstring& url = m_availableUpdate.htmlUrl;
+            const bool isSafe = (url.rfind(L"https://", 0) == 0 || url.rfind(L"http://", 0) == 0);
+            if (isSafe)
             {
-                ShellExecuteW(nullptr, L"open", m_availableUpdate.htmlUrl.c_str(), nullptr, nullptr, SW_SHOWNORMAL);
+                ShellExecuteW(nullptr, L"open", url.c_str(), nullptr, nullptr, SW_SHOWNORMAL);
             }
             else
             {
@@ -4996,7 +5098,7 @@ namespace winrt::ClickBrightness::implementation
 
         SkipUpdateButton().Click([this](auto&&, auto&&)
         {
-            if (m_updateDownloadInProgress) return;
+            if (m_updateDownloadInProgress || UpdateManager::IsUpdateDownloadInProgress()) return;
             if (!m_availableUpdate.version.empty())
             {
                 g_Settings.skippedUpdateVersion = m_availableUpdate.version;
@@ -5702,17 +5804,31 @@ namespace winrt::ClickBrightness::implementation
             UpdateReleaseNotesContainer().Visibility(Visibility::Collapsed);
         }
 
-        UpdateDownloadProgressBar().Visibility(Visibility::Collapsed);
-        UpdateDownloadProgressBar().Value(0);
-        DownloadInstallUpdateButton().IsEnabled(true);
-        SkipUpdateButton().IsEnabled(true);
-        DownloadInstallUpdateButtonText().Text(g_Loc.Get(L"Update_BtnDownloadInstall", L"Download & Install"));
+        if (UpdateManager::IsUpdateDownloadInProgress())
+        {
+            m_updateDownloadInProgress = true;
+            UpdateDownloadProgressBar().Visibility(Visibility::Visible);
+            UpdateDownloadProgressBar().IsIndeterminate(true);
+            DownloadInstallUpdateButton().IsEnabled(false);
+            CheckUpdatesButton().IsEnabled(false);
+            SkipUpdateButton().IsEnabled(false);
+            DownloadInstallUpdateButtonText().Text(g_Loc.Get(L"Update_StatusApplying", L"Preparing update and restarting ClickBrightness..."));
+        }
+        else
+        {
+            UpdateDownloadProgressBar().Visibility(Visibility::Collapsed);
+            UpdateDownloadProgressBar().IsIndeterminate(false);
+            UpdateDownloadProgressBar().Value(0);
+            DownloadInstallUpdateButton().IsEnabled(true);
+            SkipUpdateButton().IsEnabled(true);
+            DownloadInstallUpdateButtonText().Text(g_Loc.Get(L"Update_BtnDownloadInstall", L"Download & Install"));
+        }
         UpdateAvailableCard().Visibility(Visibility::Visible);
     }
 
     void SettingsWindow::StartUpdateCheck(bool userInitiated)
     {
-        if (m_updateCheckInProgress || m_updateDownloadInProgress) return;
+        if (m_updateCheckInProgress || m_updateDownloadInProgress || UpdateManager::IsUpdateDownloadInProgress()) return;
         m_updateCheckInProgress = true;
 
         CheckUpdatesButton().IsEnabled(false);
@@ -5800,11 +5916,31 @@ namespace winrt::ClickBrightness::implementation
         });
     }
 
+    void SettingsWindow::OnUpdateDownloadFailed(const std::wstring& errorMessage)
+    {
+        m_updateDownloadInProgress = false;
+        if (m_isAppExiting || m_isClosing) return;
+        UpdateDownloadProgressBar().IsIndeterminate(false);
+        UpdateDownloadProgressBar().Visibility(Visibility::Collapsed);
+        DownloadInstallUpdateButton().IsEnabled(true);
+        CheckUpdatesButton().IsEnabled(true);
+        SkipUpdateButton().IsEnabled(true);
+        DownloadInstallUpdateButtonText().Text(g_Loc.Get(L"Update_BtnDownloadInstall", L"Download & Install"));
+        UpdateStatusInfoBar().Severity(InfoBarSeverity::Error);
+        UpdateStatusInfoBar().Title(g_Loc.Get(L"Update_StatusErrorTitle", L"Update check failed"));
+        UpdateStatusInfoBar().Message(errorMessage);
+        UpdateStatusInfoBar().Margin({ 0, 0, 0, 4 });
+        UpdateStatusInfoBar().IsOpen(true);
+    }
+
     void SettingsWindow::StartUpdateDownloadAndInstall()
     {
         if (!m_hasAvailableUpdate || m_updateDownloadInProgress || m_availableUpdate.downloadUrl.empty()) return;
-        bool expected = false;
-        if (!s_updateDownloadActive.compare_exchange_strong(expected, true, std::memory_order_acq_rel)) return;
+        if (!UpdateManager::TryBeginUpdateDownload())
+        {
+            ShowUpdateAvailableUI(m_availableUpdate);
+            return;
+        }
         m_updateDownloadInProgress = true;
 
         DownloadInstallUpdateButton().IsEnabled(false);
@@ -5818,7 +5954,7 @@ namespace winrt::ClickBrightness::implementation
         auto dispatcher = DispatcherQueue();
         if (!dispatcher)
         {
-            s_updateDownloadActive.store(false, std::memory_order_release);
+            UpdateManager::EndUpdateDownload();
             m_updateDownloadInProgress = false;
             UpdateDownloadProgressBar().Visibility(Visibility::Collapsed);
             DownloadInstallUpdateButton().IsEnabled(true);
@@ -5828,29 +5964,29 @@ namespace winrt::ClickBrightness::implementation
         }
         auto weakThis = get_weak();
         auto exitingFlag = m_isAppExitingFlag;
-        auto cancelFlag = std::make_shared<std::atomic<bool>>(false);
-        m_updateCancelFlag = cancelFlag;
         auto lastPct = std::make_shared<int>(-1);
 
-        std::thread([weakThis, exitingFlag, cancelFlag, dispatcher, releaseCopy, lastPct]()
+        std::thread([weakThis, exitingFlag, dispatcher, releaseCopy, lastPct]()
         {
-            struct ActiveGuard
+            struct DownloadGuard
             {
-                ~ActiveGuard() { s_updateDownloadActive.store(false, std::memory_order_release); }
-            } activeGuard;
+                bool active = true;
+                ~DownloadGuard()
+                {
+                    if (active) UpdateManager::EndUpdateDownload();
+                }
+            } downloadGuard;
 
-            auto isCancelled = [&]() -> bool
+            auto isExiting = [&]() -> bool
             {
-                return (exitingFlag && exitingFlag->load(std::memory_order_acquire)) ||
-                       (cancelFlag && cancelFlag->load(std::memory_order_acquire));
+                return exitingFlag && exitingFlag->load(std::memory_order_acquire);
             };
 
             try
             {
-                auto dl = UpdateManager::DownloadReleaseSync(releaseCopy, [exitingFlag, cancelFlag, dispatcher, weakThis, lastPct](uint64_t downloaded, uint64_t total) -> bool
+                auto dl = UpdateManager::DownloadReleaseSync(releaseCopy, [exitingFlag, dispatcher, weakThis, lastPct](uint64_t downloaded, uint64_t total) -> bool
                 {
-                    if ((exitingFlag && exitingFlag->load(std::memory_order_acquire)) ||
-                        (cancelFlag && cancelFlag->load(std::memory_order_acquire)))
+                    if (exitingFlag && exitingFlag->load(std::memory_order_acquire))
                     {
                         return false;
                     }
@@ -5875,31 +6011,56 @@ namespace winrt::ClickBrightness::implementation
                     return true;
                 });
 
-                if (isCancelled()) return;
+                auto cleanupDownloadedFile = [&dl]()
+                {
+                    if (!dl.filePath.empty())
+                    {
+                        std::error_code cleanEc;
+                        std::filesystem::path downloaded(dl.filePath);
+                        std::filesystem::remove(downloaded, cleanEc);
+                        auto parentDir = downloaded.parent_path();
+                        if (!parentDir.empty() &&
+                            std::filesystem::exists(parentDir, cleanEc) &&
+                            std::filesystem::is_empty(parentDir, cleanEc))
+                        {
+                            std::filesystem::remove(parentDir, cleanEc);
+                        }
+                    }
+                };
+
+                if (isExiting())
+                {
+                    cleanupDownloadedFile();
+                    return;
+                }
 
                 if (!dl.success)
                 {
+                    downloadGuard.active = false;
+                    UpdateManager::EndUpdateDownload();
                     dispatcher.TryEnqueue([weakThis, err = dl.errorMessage]()
                     {
-                        auto strong = weakThis.get();
-                        if (!strong) return;
-                        strong->m_updateDownloadInProgress = false;
-                        if (strong->m_isAppExiting || strong->m_isClosing) return;
-                        strong->UpdateDownloadProgressBar().Visibility(Visibility::Collapsed);
-                        strong->DownloadInstallUpdateButton().IsEnabled(true);
-                        strong->CheckUpdatesButton().IsEnabled(true);
-                        strong->SkipUpdateButton().IsEnabled(true);
-                        strong->DownloadInstallUpdateButtonText().Text(g_Loc.Get(L"Update_BtnDownloadInstall", L"Download & Install"));
-                        strong->UpdateStatusInfoBar().Severity(InfoBarSeverity::Error);
-                        strong->UpdateStatusInfoBar().Title(g_Loc.Get(L"Update_StatusErrorTitle", L"Update check failed"));
-                        strong->UpdateStatusInfoBar().Message(err);
-                        strong->UpdateStatusInfoBar().Margin({ 0, 0, 0, 4 });
-                        strong->UpdateStatusInfoBar().IsOpen(true);
+                        if (auto strong = weakThis.get())
+                        {
+                            strong->m_updateDownloadInProgress = false;
+                        }
+                        if (s_settingsWindow)
+                        {
+                            auto active = winrt::get_self<winrt::ClickBrightness::implementation::SettingsWindow>(s_settingsWindow);
+                            if (active && !active->m_isAppExiting && !active->m_isClosing)
+                            {
+                                active->OnUpdateDownloadFailed(err);
+                            }
+                        }
                     });
                     return;
                 }
 
-                if (isCancelled()) return;
+                if (isExiting())
+                {
+                    cleanupDownloadedFile();
+                    return;
+                }
 
                 dispatcher.TryEnqueue([weakThis]()
                 {
@@ -5909,13 +6070,17 @@ namespace winrt::ClickBrightness::implementation
                     strong->DownloadInstallUpdateButtonText().Text(g_Loc.Get(L"Update_StatusApplying", L"Preparing update and restarting ClickBrightness..."));
                 });
 
-                auto installRes = UpdateManager::ApplyUpdateSync(releaseCopy, dl.filePath, isCancelled);
+                auto installRes = UpdateManager::ApplyUpdateSync(releaseCopy, dl.filePath, isExiting);
+                downloadGuard.active = false;
+                UpdateManager::EndUpdateDownload();
                 dispatcher.TryEnqueue([weakThis, exitingFlag, installRes = std::move(installRes)]()
                 {
-                    auto strong = weakThis.get();
+                    if (auto strong = weakThis.get())
+                    {
+                        strong->m_updateDownloadInProgress = false;
+                    }
                     if (installRes.success && installRes.shouldExitApp)
                     {
-                        if (strong) strong->m_updateDownloadInProgress = false;
                         // The updater helper script is already running; exit even if the Settings window closed
                         // so the script does not wait forever on this PID.
                         if (!(exitingFlag && exitingFlag->load(std::memory_order_acquire)))
@@ -5924,41 +6089,49 @@ namespace winrt::ClickBrightness::implementation
                         }
                         return;
                     }
-                    if (!strong) return;
-                    strong->m_updateDownloadInProgress = false;
-                    if (strong->m_isAppExiting || strong->m_isClosing) return;
-                    strong->UpdateDownloadProgressBar().IsIndeterminate(false);
-                    strong->UpdateDownloadProgressBar().Visibility(Visibility::Collapsed);
-                    strong->DownloadInstallUpdateButton().IsEnabled(true);
-                    strong->CheckUpdatesButton().IsEnabled(true);
-                    strong->SkipUpdateButton().IsEnabled(true);
-                    strong->DownloadInstallUpdateButtonText().Text(g_Loc.Get(L"Update_BtnDownloadInstall", L"Download & Install"));
-                    strong->UpdateStatusInfoBar().Severity(InfoBarSeverity::Error);
-                    strong->UpdateStatusInfoBar().Title(g_Loc.Get(L"Update_StatusErrorTitle", L"Update check failed"));
-                    strong->UpdateStatusInfoBar().Message(installRes.errorMessage);
-                    strong->UpdateStatusInfoBar().Margin({ 0, 0, 0, 4 });
-                    strong->UpdateStatusInfoBar().IsOpen(true);
+                    if (s_settingsWindow)
+                    {
+                        auto active = winrt::get_self<winrt::ClickBrightness::implementation::SettingsWindow>(s_settingsWindow);
+                        if (active && !active->m_isAppExiting && !active->m_isClosing)
+                        {
+                            active->OnUpdateDownloadFailed(installRes.errorMessage);
+                            return;
+                        }
+                    }
+                    if (!(exitingFlag && exitingFlag->load(std::memory_order_acquire)))
+                    {
+                        g_TrayIcon.ShowBalloonNotification(
+                            g_Loc.Get(L"Update_StatusErrorTitle", L"Update check failed"),
+                            installRes.errorMessage);
+                    }
                 });
             }
             catch (...)
             {
-                dispatcher.TryEnqueue([weakThis]()
+                downloadGuard.active = false;
+                UpdateManager::EndUpdateDownload();
+                dispatcher.TryEnqueue([weakThis, exitingFlag]()
                 {
-                    auto strong = weakThis.get();
-                    if (!strong) return;
-                    strong->m_updateDownloadInProgress = false;
-                    if (strong->m_isAppExiting || strong->m_isClosing) return;
-                    strong->UpdateDownloadProgressBar().IsIndeterminate(false);
-                    strong->UpdateDownloadProgressBar().Visibility(Visibility::Collapsed);
-                    strong->DownloadInstallUpdateButton().IsEnabled(true);
-                    strong->CheckUpdatesButton().IsEnabled(true);
-                    strong->SkipUpdateButton().IsEnabled(true);
-                    strong->DownloadInstallUpdateButtonText().Text(g_Loc.Get(L"Update_BtnDownloadInstall", L"Download & Install"));
-                    strong->UpdateStatusInfoBar().Severity(InfoBarSeverity::Error);
-                    strong->UpdateStatusInfoBar().Title(g_Loc.Get(L"Update_StatusErrorTitle", L"Update check failed"));
-                    strong->UpdateStatusInfoBar().Message(L"Unexpected error while installing update.");
-                    strong->UpdateStatusInfoBar().Margin({ 0, 0, 0, 4 });
-                    strong->UpdateStatusInfoBar().IsOpen(true);
+                    if (auto strong = weakThis.get())
+                    {
+                        strong->m_updateDownloadInProgress = false;
+                    }
+                    std::wstring err = L"Unexpected error while installing update.";
+                    if (s_settingsWindow)
+                    {
+                        auto active = winrt::get_self<winrt::ClickBrightness::implementation::SettingsWindow>(s_settingsWindow);
+                        if (active && !active->m_isAppExiting && !active->m_isClosing)
+                        {
+                            active->OnUpdateDownloadFailed(err);
+                            return;
+                        }
+                    }
+                    if (!(exitingFlag && exitingFlag->load(std::memory_order_acquire)))
+                    {
+                        g_TrayIcon.ShowBalloonNotification(
+                            g_Loc.Get(L"Update_StatusErrorTitle", L"Update check failed"),
+                            err);
+                    }
                 });
             }
         }).detach();
@@ -7163,6 +7336,23 @@ namespace winrt::ClickBrightness::implementation
         }
         OpenReleasePageButtonText().Text(g_Loc.Get(L"Update_BtnOpenRelease", L"View on GitHub"));
         SkipUpdateButtonText().Text(g_Loc.Get(L"Update_BtnSkip", L"Skip version"));
+        if (m_hasAvailableUpdate)
+        {
+            std::wstring titleTmpl = g_Loc.Get(L"Update_StatusAvailableTitle", L"Update available: v%s");
+            UpdateAvailableTitleText().Text(LocalizationManager::Format(titleTmpl, { m_availableUpdate.version }));
+            if (m_availableUpdate.downloadUrl.empty())
+            {
+                UpdateAvailableDescText().Text(g_Loc.Get(L"Update_StatusNoAsset", L"No matching package was found for this platform. You can download it from GitHub."));
+            }
+            else
+            {
+                std::wstring modeLabel = (m_availableUpdate.mode == UpdateManager::UpdateMode::PortableZip)
+                    ? g_Loc.Get(L"Update_ModePortable", L"Portable ZIP")
+                    : g_Loc.Get(L"Update_ModeInstaller", L"MSI Installer");
+                std::wstring descTmpl = g_Loc.Get(L"Update_StatusAvailableDesc", L"A newer version is ready to download from GitHub Releases (%s).");
+                UpdateAvailableDescText().Text(LocalizationManager::Format(descTmpl, { modeLabel }));
+            }
+        }
 
         m_isUpdatingUI = prevUpdating;
     }
@@ -7172,6 +7362,7 @@ namespace winrt::ClickBrightness::implementation
         StopCapture(false);
         s_currentCaptureInstance = this;
         s_captureMods = 0;
+        s_captureModMask = 0;
         s_capturePeakMods = 0;
         s_captureModOnly = false;
         s_captureLastModVk = 0;
@@ -7192,6 +7383,7 @@ namespace winrt::ClickBrightness::implementation
         }
         s_currentCaptureInstance = nullptr;
         s_captureMods = 0;
+        s_captureModMask = 0;
         s_capturePeakMods = 0;
         s_captureModOnly = false;
         s_captureLastModVk = 0;
@@ -7238,7 +7430,7 @@ namespace winrt::ClickBrightness::implementation
     {
         if (m_captureTarget == 0) return;
 
-        if (vkCode == VK_ESCAPE)
+        if (vkCode == VK_ESCAPE && mods == 0)
         {
             StopCapture(false);
             return;
@@ -7263,6 +7455,13 @@ namespace winrt::ClickBrightness::implementation
             LoadSettingsToUI();
             ApplyAndSave();
             g_TrayIcon.UpdateWheelHook();
+            return;
+        }
+
+        // Require at least one modifier or a function key (F1-F24) for global hotkeys
+        bool isFunctionKey = (vkCode >= VK_F1 && vkCode <= VK_F24);
+        if (vkCode != 0 && mods == 0 && !isFunctionKey)
+        {
             return;
         }
 
@@ -7373,12 +7572,20 @@ namespace winrt::ClickBrightness::implementation
                 {
                     UINT vkCode = pKey->vkCode;
                     UINT modBit = 0;
-                    if (vkCode == VK_CONTROL || vkCode == VK_LCONTROL || vkCode == VK_RCONTROL) modBit = MOD_CONTROL;
-                    else if (vkCode == VK_MENU || vkCode == VK_LMENU || vkCode == VK_RMENU) modBit = MOD_ALT;
-                    else if (vkCode == VK_SHIFT || vkCode == VK_LSHIFT || vkCode == VK_RSHIFT) modBit = MOD_SHIFT;
-                    else if (vkCode == VK_LWIN || vkCode == VK_RWIN) modBit = MOD_WIN;
+                    UINT sideBit = 0;
+                    if (vkCode == VK_LCONTROL) { modBit = MOD_CONTROL; sideBit = 1u << 0; }
+                    else if (vkCode == VK_RCONTROL) { modBit = MOD_CONTROL; sideBit = 1u << 1; }
+                    else if (vkCode == VK_CONTROL) { modBit = MOD_CONTROL; sideBit = (1u << 0) | (1u << 1); }
+                    else if (vkCode == VK_LMENU) { modBit = MOD_ALT; sideBit = 1u << 2; }
+                    else if (vkCode == VK_RMENU) { modBit = MOD_ALT; sideBit = 1u << 3; }
+                    else if (vkCode == VK_MENU) { modBit = MOD_ALT; sideBit = (1u << 2) | (1u << 3); }
+                    else if (vkCode == VK_LSHIFT) { modBit = MOD_SHIFT; sideBit = 1u << 4; }
+                    else if (vkCode == VK_RSHIFT) { modBit = MOD_SHIFT; sideBit = 1u << 5; }
+                    else if (vkCode == VK_SHIFT) { modBit = MOD_SHIFT; sideBit = (1u << 4) | (1u << 5); }
+                    else if (vkCode == VK_LWIN) { modBit = MOD_WIN; sideBit = 1u << 6; }
+                    else if (vkCode == VK_RWIN) { modBit = MOD_WIN; sideBit = 1u << 7; }
 
-                    if (modBit != 0)
+                    if (sideBit != 0)
                     {
                         int target = s_currentCaptureInstance->m_captureTarget;
                         bool allowSingleMod = (target == 6);
@@ -7389,7 +7596,12 @@ namespace winrt::ClickBrightness::implementation
                                 s_captureModOnly = true;
                                 s_captureLastModVk = AppSettings::NormalizeScrollKeyVk(vkCode);
                             }
-                            s_captureMods |= modBit;
+                            s_captureModMask |= sideBit;
+                            s_captureMods = 0;
+                            if (s_captureModMask & ((1u << 0) | (1u << 1))) s_captureMods |= MOD_CONTROL;
+                            if (s_captureModMask & ((1u << 2) | (1u << 3))) s_captureMods |= MOD_ALT;
+                            if (s_captureModMask & ((1u << 4) | (1u << 5))) s_captureMods |= MOD_SHIFT;
+                            if (s_captureModMask & ((1u << 6) | (1u << 7))) s_captureMods |= MOD_WIN;
                             if (allowSingleMod)
                             {
                                 s_capturePeakMods |= modBit;
@@ -7398,7 +7610,12 @@ namespace winrt::ClickBrightness::implementation
                         else
                         {
                             UINT normVk = AppSettings::NormalizeScrollKeyVk(vkCode);
-                            s_captureMods &= ~modBit;
+                            s_captureModMask &= ~sideBit;
+                            s_captureMods = 0;
+                            if (s_captureModMask & ((1u << 0) | (1u << 1))) s_captureMods |= MOD_CONTROL;
+                            if (s_captureModMask & ((1u << 2) | (1u << 3))) s_captureMods |= MOD_ALT;
+                            if (s_captureModMask & ((1u << 4) | (1u << 5))) s_captureMods |= MOD_SHIFT;
+                            if (s_captureModMask & ((1u << 6) | (1u << 7))) s_captureMods |= MOD_WIN;
                             if (allowSingleMod && s_captureModOnly && s_captureMods == 0)
                             {
                                 UINT finalMods = s_capturePeakMods & ~modBit;
@@ -7415,7 +7632,7 @@ namespace winrt::ClickBrightness::implementation
                                         }
                                     });
                                 }
-                                return 1;
+                                return CallNextHookEx(s_hKeyboardHook, nCode, wParam, lParam);
                             }
                         }
                         auto* inst = s_currentCaptureInstance;
@@ -7430,7 +7647,7 @@ namespace winrt::ClickBrightness::implementation
                                 }
                             });
                         }
-                        return 1;
+                        return isUp ? CallNextHookEx(s_hKeyboardHook, nCode, wParam, lParam) : 1;
                     }
 
                     if (isDown)
@@ -7449,8 +7666,9 @@ namespace winrt::ClickBrightness::implementation
                                 }
                             });
                         }
+                        return 1;
                     }
-                    return 1;
+                    return CallNextHookEx(s_hKeyboardHook, nCode, wParam, lParam);
                 }
             }
         }
@@ -8503,6 +8721,7 @@ namespace winrt::ClickBrightness::implementation
         auto dispatcher = DispatcherQueue();
         winrt::apartment_context uiThread;
         std::wstring initialMonitorId = m_selectedConfigMonitorId;
+        const uint64_t gen = ++m_locationDetectGeneration;
         bool showError = false;
         try
         {
@@ -8513,7 +8732,7 @@ namespace winrt::ClickBrightness::implementation
                 auto pos = co_await geolocator.GetGeopositionAsync();
                 co_await uiThread;
                 auto self = weak.get();
-                if (!self || self->m_isClosing || self->m_isAppExiting) co_return;
+                if (!self || self->m_isClosing || self->m_isAppExiting || gen != self->m_locationDetectGeneration) co_return;
                 double lat = pos.Coordinate().Point().Position().Latitude;
                 double lon = pos.Coordinate().Point().Position().Longitude;
                 if (!std::isfinite(lat) || !std::isfinite(lon) ||
@@ -8550,7 +8769,7 @@ namespace winrt::ClickBrightness::implementation
             {
                 co_await uiThread;
                 auto self = weak.get();
-                if (self && !self->m_isClosing && !self->m_isAppExiting)
+                if (self && !self->m_isClosing && !self->m_isAppExiting && gen == self->m_locationDetectGeneration)
                 {
                     self->ScheduleLocationText().Text(g_Loc.Get(L"Schedule_LocationPermissionDenied", L"Location permission denied (using saved coordinates)"));
                 }
@@ -8562,9 +8781,9 @@ namespace winrt::ClickBrightness::implementation
         }
         if (showError && dispatcher)
         {
-            dispatcher.TryEnqueue([weak]() {
+            dispatcher.TryEnqueue([weak, gen]() {
                 auto self = weak.get();
-                if (self && !self->m_isClosing && !self->m_isAppExiting)
+                if (self && !self->m_isClosing && !self->m_isAppExiting && gen == self->m_locationDetectGeneration)
                 {
                     self->ScheduleLocationText().Text(g_Loc.Get(L"Schedule_LocationDetectFailed", L"Could not detect location (using saved coordinates)"));
                 }

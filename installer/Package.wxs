@@ -23,15 +23,20 @@
 
     <StandardDirectory Id="SystemFolder" />
 
-    <!-- Clean up startup registry entry on uninstall -->
+    <!-- Clean up startup registry entry silently on uninstall -->
+    <CustomAction Id="SetCleanupStartupRunCmd"
+                  Property="CleanupStartupRun"
+                  Value="&quot;[SystemFolder]reg.exe&quot; delete HKCU\Software\Microsoft\Windows\CurrentVersion\Run /v ClickBrightness /f"
+                  Execute="immediate" />
     <CustomAction Id="CleanupStartupRun"
-                  Directory="SystemFolder"
-                  ExeCommand="reg.exe delete HKCU\Software\Microsoft\Windows\CurrentVersion\Run /v ClickBrightness /f"
+                  BinaryRef="Wix4UtilCA_$(sys.BUILDARCHSHORT)"
+                  DllEntry="WixQuietExec"
                   Execute="deferred"
                   Impersonate="yes"
                   Return="ignore" />
 
     <InstallExecuteSequence>
+      <Custom Action="SetCleanupStartupRunCmd" Before="CleanupStartupRun" Condition="(NOT UPGRADINGPRODUCTCODE) AND (REMOVE=&quot;ALL&quot;)" />
       <Custom Action="CleanupStartupRun" After="RemoveFiles" Condition="(NOT UPGRADINGPRODUCTCODE) AND (REMOVE=&quot;ALL&quot;)" />
     </InstallExecuteSequence>
 
@@ -48,6 +53,7 @@
                   WorkingDirectory="INSTALLFOLDER"
                   Icon="AppIcon" />
         <RegistryValue Root="HKLM" Key="Software\andris155\ClickBrightness" Name="installed" Type="integer" Value="1" KeyPath="yes" />
+        <RegistryValue Root="HKLM" Key="Software\andris155\ClickBrightness" Name="InstallDir" Type="string" Value="[INSTALLFOLDER]" />
         <RemoveRegistryKey Root="HKLM" Key="Software\andris155\ClickBrightness" Action="removeOnUninstall" />
       </Component>
     </StandardDirectory>

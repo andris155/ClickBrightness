@@ -29,7 +29,7 @@ namespace winrt::ClickBrightness::implementation
         void HandleCapturedKey(UINT vkCode, UINT mods);
         void SetExiting(bool exiting) { m_isAppExiting = exiting; if (m_isAppExitingFlag) m_isAppExitingFlag->store(exiting); }
         bool IsClosing() const { return m_isClosing; }
-        void SetClosing(bool closing) { m_isClosing = closing; if (closing && m_updateCancelFlag) m_updateCancelFlag->store(true, std::memory_order_release); }
+        void SetClosing(bool closing) { m_isClosing = closing; }
 
     private:
         void InitializeControls();
@@ -63,6 +63,7 @@ namespace winrt::ClickBrightness::implementation
         void StartUpdateCheck(bool userInitiated);
         void ShowUpdateAvailableUI(const UpdateManager::ReleaseInfo& release);
         void StartUpdateDownloadAndInstall();
+        void OnUpdateDownloadFailed(const std::wstring& errorMessage);
 
         static LRESULT CALLBACK LowLevelKeyboardProc(int nCode, WPARAM wParam, LPARAM lParam);
         static LRESULT CALLBACK SubclassProc(HWND hWnd, UINT uMsg, WPARAM wParam, LPARAM lParam, UINT_PTR uIdSubclass, DWORD_PTR dwRefData);
@@ -72,7 +73,9 @@ namespace winrt::ClickBrightness::implementation
         Microsoft::UI::Windowing::OverlappedPresenter m_windowPresenter{ nullptr };
         Microsoft::UI::Windowing::OverlappedPresenterState m_currentWindowState{ Microsoft::UI::Windowing::OverlappedPresenterState::Restored };
         winrt::Microsoft::UI::Dispatching::DispatcherQueueTimer m_saveDebounceTimer{ nullptr };
+        winrt::event_token m_saveDebounceTimerToken{};
         winrt::Microsoft::UI::Dispatching::DispatcherQueueTimer m_scheduleTimelineTimer{ nullptr };
+        winrt::event_token m_scheduleTimelineTimerToken{};
         HICON m_hIconBig{ nullptr };
         HICON m_hIconSmall{ nullptr };
 
@@ -101,7 +104,7 @@ namespace winrt::ClickBrightness::implementation
         bool m_aboutTabLoaded{ false };
         bool m_updateCheckInProgress{ false };
         bool m_updateDownloadInProgress{ false };
-        std::shared_ptr<std::atomic<bool>> m_updateCancelFlag;
+        uint64_t m_locationDetectGeneration{ 0 };
         bool m_hasAvailableUpdate{ false };
         UpdateManager::ReleaseInfo m_availableUpdate;
         std::vector<std::wstring> m_cachedMonitorIds;

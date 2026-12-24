@@ -192,24 +192,40 @@ void Init(HWND hWnd) {
                 Tick();
             });
         }
-        if (!s_powerEventsSubscribed) {
+        if (s_powerSupplyToken.value == 0 || s_energySaverToken.value == 0) {
             try {
                 using namespace winrt::Microsoft::Windows::System::Power;
-                s_powerSupplyToken = PowerManager::PowerSupplyStatusChanged([dq](auto&&, auto&&) {
-                    dq.TryEnqueue([]() {
-                        if (!s_hWnd.load(std::memory_order_acquire)) return;
-                        s_hasAcDcOverride = false;
-                        CheckPowerRules(false, true);
+                if (s_powerSupplyToken.value == 0) {
+                    s_powerSupplyToken = PowerManager::PowerSupplyStatusChanged([dq](auto&&, auto&&) {
+                        dq.TryEnqueue([]() {
+                            if (!s_hWnd.load(std::memory_order_acquire)) return;
+                            s_hasAcDcOverride = false;
+                            CheckPowerRules(false, true);
+                        });
                     });
-                });
-                s_energySaverToken = PowerManager::EnergySaverStatusChanged([dq](auto&&, auto&&) {
-                    dq.TryEnqueue([]() {
-                        if (!s_hWnd.load(std::memory_order_acquire)) return;
-                        CheckPowerRules(false, true);
+                }
+                if (s_energySaverToken.value == 0) {
+                    s_energySaverToken = PowerManager::EnergySaverStatusChanged([dq](auto&&, auto&&) {
+                        dq.TryEnqueue([]() {
+                            if (!s_hWnd.load(std::memory_order_acquire)) return;
+                            CheckPowerRules(false, true);
+                        });
                     });
-                });
-                s_powerEventsSubscribed = true;
+                }
+                s_powerEventsSubscribed = (s_powerSupplyToken.value != 0 && s_energySaverToken.value != 0);
             } catch (...) {
+                try {
+                    using namespace winrt::Microsoft::Windows::System::Power;
+                    if (s_powerSupplyToken.value != 0) {
+                        PowerManager::PowerSupplyStatusChanged(s_powerSupplyToken);
+                        s_powerSupplyToken = {};
+                    }
+                    if (s_energySaverToken.value != 0) {
+                        PowerManager::EnergySaverStatusChanged(s_energySaverToken);
+                        s_energySaverToken = {};
+                    }
+                } catch (...) {}
+                s_powerEventsSubscribed = false;
             }
         }
     }

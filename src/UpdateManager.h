@@ -99,4 +99,9 @@ namespace UpdateManager
     bool HasPendingBackgroundUpdate(ReleaseInfo& outRelease);
     void SetPendingBackgroundUpdate(const ReleaseInfo& release);
     void ClearPendingBackgroundUpdate();
+
+    // Process-wide active update download guard (thread-safe).
+    bool IsUpdateDownloadInProgress();
+    bool TryBeginUpdateDownload();
+    void EndUpdateDownload();
 }

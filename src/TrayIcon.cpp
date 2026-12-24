@@ -520,8 +520,10 @@ winrt::Windows::Foundation::IAsyncOperation<winrt::hstring> TrayIcon::PickCustom
             if (_wcsicmp(ext.c_str(), L".dll") == 0 ||
                 _wcsicmp(ext.c_str(), L".exe") == 0 ||
                 _wcsicmp(ext.c_str(), L".icl") == 0) {
-                HWND safeParent = IsWindow(hWndParent) ? hWndParent : NULL;
-                std::wstring chosen = PickCustomIcon(safeParent, path + L",0");
+                if (!IsWindow(hWndParent)) {
+                    co_return winrt::hstring{};
+                }
+                std::wstring chosen = PickCustomIcon(hWndParent, path + L",0");
                 co_return winrt::hstring{ chosen };
             }
         }
@@ -529,8 +531,10 @@ winrt::Windows::Foundation::IAsyncOperation<winrt::hstring> TrayIcon::PickCustom
     }
     catch (...) {
         // Fallback to shell32 PickIconDlg if Windows App SDK picker is unavailable
-        HWND safeParent = IsWindow(hWndParent) ? hWndParent : NULL;
-        co_return winrt::hstring{ PickCustomIcon(safeParent, currentSpec) };
+        if (!IsWindow(hWndParent)) {
+            co_return winrt::hstring{};
+        }
+        co_return winrt::hstring{ PickCustomIcon(hWndParent, currentSpec) };
     }
 }
 
@@ -725,6 +729,10 @@ bool TrayIcon::Create(HWND hOwnerWnd, UINT uCallbackMsg, UINT uId) {
     StringCchCopyW(nid.szTip, ARRAYSIZE(nid.szTip), tip.c_str());
 
     m_created = (Shell_NotifyIconW(NIM_ADD, &nid) == TRUE);
+    if (!m_created) {
+        // Icon may already exist after an Explorer restart race; try updating it in place
+        m_created = (Shell_NotifyIconW(NIM_MODIFY, &nid) == TRUE);
+    }
     if (m_created) {
         m_lastSentIcon = nid.hIcon;
         m_lastSentTip = tip;
@@ -1538,6 +1546,10 @@ static void InitTrayMenu()
         optionsItem.Icon(iconSettings);
         optionsItem.Click([](auto&&, auto&&)
         {
+            if (s_trayMenuFlyout)
+            {
+                s_trayMenuFlyout.Hide();
+            }
             ShowSettingsWindow();
         });
         s_trayMenuFlyout.Items().Append(optionsItem);
@@ -1651,6 +1663,7 @@ static void InitTrayMenu()
     }
     catch (...)
     {
+        CloseTrayMenu();
     }
 }
 
@@ -1695,8 +1708,11 @@ void TrayIcon::ShowContextMenu(UINT uId) {
         }
         else
         {
-            POINT pt;
-            GetCursorPos(&pt);
+            POINT pt = {};
+            if (!GetCursorPos(&pt))
+            {
+                return;
+            }
             iconX = pt.x - 16;
             iconY = pt.y - 16;
             iconW = 32;

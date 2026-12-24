@@ -16,8 +16,14 @@ HotkeyManager::~HotkeyManager() {
 }
 
 bool HotkeyManager::RegisterAll(HWND hwnd) {
+    HWND oldWnd = m_hwnd;
+    if (oldWnd && oldWnd != hwnd) {
+        UnregisterAll(oldWnd);
+    }
     m_hwnd = hwnd;
-    UnregisterAll(hwnd);
+    if (hwnd) {
+        UnregisterAll(hwnd);
+    }
     ++m_generation;
     if (!hwnd) return false;
 
@@ -72,6 +78,10 @@ bool HotkeyManager::RegisterAll(HWND hwnd) {
 }
 
 void HotkeyManager::UnregisterAll(HWND hwnd) {
+    if (!hwnd) {
+        m_bindings.clear();
+        return;
+    }
     for (const auto& b : m_bindings) {
         UnregisterHotKey(hwnd, b.id);
     }

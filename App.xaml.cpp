@@ -1686,6 +1686,8 @@ static LRESULT CALLBACK MainWndProc(HWND hwnd, UINT uMsg, WPARAM wParam, LPARAM 
         s_uiSettings = nullptr;
         g_OverlayWindow.Destroy();
         g_MonitorManager.Cleanup();
+        g_hMainWnd = NULL;
+        g_hMainWndAtomic.store(NULL, std::memory_order_release);
         PostQuitMessage(0);
         return 0;
     }
@@ -1758,6 +1760,9 @@ namespace winrt::ClickBrightness::implementation
 
     void App::OnLaunched(Microsoft::UI::Xaml::LaunchActivatedEventArgs const&)
     {
+        static bool s_launched = false;
+        if (s_launched) return;
+        s_launched = true;
         try
         {
             // Register TaskbarCreated message for Explorer restarts
@@ -1795,26 +1800,40 @@ namespace winrt::ClickBrightness::implementation
                 {
                     auto dq = winrt::Microsoft::UI::Dispatching::DispatcherQueue::GetForCurrentThread();
                     using namespace winrt::Microsoft::Windows::System::Power;
-                    s_displayStatusToken = PowerManager::DisplayStatusChanged([dq](auto&&, auto&&)
+                    if (s_displayStatusToken.value == 0)
                     {
-                        if (dq) dq.TryEnqueue([]() { HandleDisplayStatusChange(); });
-                    });
-                    s_suspendStatusToken = PowerManager::SystemSuspendStatusChanged([dq](auto&&, auto&&)
-                    {
-                        if (dq) dq.TryEnqueue([]() { HandleSuspendStatusChange(); });
-                    });
-                    s_powerSupplyStatusToken = PowerManager::PowerSupplyStatusChanged([dq](auto&&, auto&&)
-                    {
-                        if (dq) dq.TryEnqueue([]()
+                        s_displayStatusToken = PowerManager::DisplayStatusChanged([dq](auto&&, auto&&)
                         {
-                            if (!g_hMainWnd) return;
-                            s_powerStatusResyncCount = 0;
-                            StartPowerStatusResyncTimer(1000);
+                            if (dq) dq.TryEnqueue([]() { HandleDisplayStatusChange(); });
                         });
-                    });
-                    s_powerManagerSubscribed = true;
+                    }
+                    if (s_suspendStatusToken.value == 0)
+                    {
+                        s_suspendStatusToken = PowerManager::SystemSuspendStatusChanged([dq](auto&&, auto&&)
+                        {
+                            if (dq) dq.TryEnqueue([]() { HandleSuspendStatusChange(); });
+                        });
+                    }
+                    if (s_powerSupplyStatusToken.value == 0)
+                    {
+                        s_powerSupplyStatusToken = PowerManager::PowerSupplyStatusChanged([dq](auto&&, auto&&)
+                        {
+                            if (dq) dq.TryEnqueue([]()
+                            {
+                                if (!g_hMainWnd) return;
+                                s_powerStatusResyncCount = 0;
+                                StartPowerStatusResyncTimer(1000);
+                            });
+                        });
+                    }
+                    s_powerManagerSubscribed = (s_displayStatusToken.value != 0 &&
+                        s_suspendStatusToken.value != 0 &&
+                        s_powerSupplyStatusToken.value != 0);
                 }
-                catch (...) {}
+                catch (...)
+                {
+                    UnsubscribePowerManager();
+                }
             }
 
             // Initialize DDC/CI monitor manager
@@ -1934,6 +1953,17 @@ namespace winrt::ClickBrightness::implementation
                     }
                 }
             });
+            }
+            else
+            {
+                for (int i = 0; i < 4; ++i)
+                {
+                    if (s_hEvents[i])
+                    {
+                        CloseHandle(s_hEvents[i]);
+                        s_hEvents[i] = NULL;
+                    }
+                }
             }
 
             // Check command line for initial actions

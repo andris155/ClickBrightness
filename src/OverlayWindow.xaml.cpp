@@ -146,9 +146,12 @@ namespace winrt::ClickBrightness::implementation
         }
 
         // Keep indicator size in sync with track size
-        TrackGrid().SizeChanged([this](auto&&, auto&&)
+        TrackGrid().SizeChanged([weak = get_weak()](auto&&, auto&&)
         {
-            UpdateContent(m_displayedBrightness);
+            if (auto self = weak.get())
+            {
+                self->UpdateContent(self->m_displayedBrightness);
+            }
         });
 
         m_displayedBrightness = g_Settings.cachedBrightness;
@@ -211,7 +214,17 @@ namespace winrt::ClickBrightness::implementation
                 {
                     SetupBackdrop();
                 }
-                RootGrid().Background(winrt::Microsoft::UI::Xaml::Media::SolidColorBrush(winrt::Microsoft::UI::Colors::Transparent()));
+                if (m_acrylicBackdrop.IsAttached())
+                {
+                    RootGrid().Background(winrt::Microsoft::UI::Xaml::Media::SolidColorBrush(winrt::Microsoft::UI::Colors::Transparent()));
+                }
+                else
+                {
+                    winrt::Windows::UI::Color solidBg = isDark
+                        ? winrt::Microsoft::UI::ColorHelper::FromArgb(255, 44, 44, 44)
+                        : winrt::Microsoft::UI::ColorHelper::FromArgb(255, 243, 243, 243);
+                    RootGrid().Background(winrt::Microsoft::UI::Xaml::Media::SolidColorBrush(solidBg));
+                }
             }
             else
             {
@@ -281,7 +294,7 @@ namespace winrt::ClickBrightness::implementation
             int height = DpiHelper::Scale(m_osdHeightDip, dpi);
             m_lastW = width;
             m_lastH = height;
-            SetWindowPos(m_hwnd, NULL, 0, 0, width, height, SWP_NOZORDER | SWP_NOACTIVATE);
+            SetWindowPos(m_hwnd, NULL, 0, 0, width, height, SWP_NOMOVE | SWP_NOZORDER | SWP_NOACTIVATE);
             RootGrid().UpdateLayout();
         }
         else
@@ -531,7 +544,7 @@ namespace winrt::ClickBrightness::implementation
             }
             ScheduleUncloakTimer();
             m_isVisible = true;
-            m_animState = AnimState::Showing;
+            m_animState = g_Settings.osdShowAnimation ? AnimState::Showing : AnimState::None;
         }
         else if (m_animState == AnimState::Hiding)
         {
@@ -541,7 +554,7 @@ namespace winrt::ClickBrightness::implementation
                 SetWindowPos(m_hwnd, hInsertAfter, targetX, m_currentY, width, height, swpFlags);
             }
             ScheduleUncloakTimer();
-            m_animState = AnimState::Showing;
+            m_animState = g_Settings.osdShowAnimation ? AnimState::Showing : AnimState::None;
         }
         else if (m_animState == AnimState::Showing)
         {
@@ -824,7 +837,10 @@ namespace winrt::ClickBrightness::implementation
         if (m_renderingToken.value == 0)
         {
             m_renderingToken = winrt::Microsoft::UI::Xaml::Media::CompositionTarget::Rendering(
-                [this](auto&&, auto&&) { UpdateAnimation(); });
+                [weak = get_weak()](auto&&, auto&&)
+                {
+                    if (auto self = weak.get()) self->UpdateAnimation();
+                });
         }
     }
 
@@ -845,7 +861,10 @@ namespace winrt::ClickBrightness::implementation
         if (m_renderingToken.value == 0)
         {
             m_renderingToken = winrt::Microsoft::UI::Xaml::Media::CompositionTarget::Rendering(
-                [this](auto&&, auto&&) { UpdateAnimation(); });
+                [weak = get_weak()](auto&&, auto&&)
+                {
+                    if (auto self = weak.get()) self->UpdateAnimation();
+                });
         }
     }
 
@@ -935,18 +954,23 @@ namespace winrt::ClickBrightness::implementation
         {
             m_hideTimer = dq.CreateTimer();
             m_hideTimer.IsRepeating(false);
-            m_hideTimer.Tick([this](auto&&, auto&&)
+            m_hideTimerToken = m_hideTimer.Tick([weak = get_weak()](auto&&, auto&&)
             {
+                auto self = weak.get();
+                if (!self) return;
                 ULONGLONG now = GetTickCount64();
-                if (now < m_hideAfterTick)
+                if (now < self->m_hideAfterTick)
                 {
-                    int remaining = static_cast<int>(m_hideAfterTick - now);
+                    int remaining = static_cast<int>(self->m_hideAfterTick - now);
                     if (remaining < 30) remaining = 30;
-                    m_hideTimer.Interval(std::chrono::milliseconds(remaining));
-                    m_hideTimer.Start();
+                    if (self->m_hideTimer)
+                    {
+                        self->m_hideTimer.Interval(std::chrono::milliseconds(remaining));
+                        self->m_hideTimer.Start();
+                    }
                     return;
                 }
-                HideWindow();
+                self->HideWindow();
             });
         }
         if (!m_uncloakTimer)
@@ -954,13 +978,15 @@ namespace winrt::ClickBrightness::implementation
             m_uncloakTimer = dq.CreateTimer();
             m_uncloakTimer.IsRepeating(false);
             m_uncloakTimer.Interval(std::chrono::milliseconds(16));
-            m_uncloakTimer.Tick([this](auto&&, auto&&)
+            m_uncloakTimerToken = m_uncloakTimer.Tick([weak = get_weak()](auto&&, auto&&)
             {
-                if (m_hwnd && m_isVisible)
+                auto self = weak.get();
+                if (!self) return;
+                if (self->m_hwnd && self->m_isVisible)
                 {
                     BOOL cloak = FALSE;
-                    DwmSetWindowAttribute(m_hwnd, DWMWA_CLOAK, &cloak, sizeof(cloak));
-                    StartShowAnimation();
+                    DwmSetWindowAttribute(self->m_hwnd, DWMWA_CLOAK, &cloak, sizeof(cloak));
+                    self->StartShowAnimation();
                 }
             });
         }
@@ -968,9 +994,9 @@ namespace winrt::ClickBrightness::implementation
         {
             m_debounceTimer = dq.CreateTimer();
             m_debounceTimer.IsRepeating(false);
-            m_debounceTimer.Tick([this](auto&&, auto&&)
+            m_debounceTimerToken = m_debounceTimer.Tick([weak = get_weak()](auto&&, auto&&)
             {
-                ApplyPendingBrightness();
+                if (auto self = weak.get()) self->ApplyPendingBrightness();
             });
         }
         if (!m_saveTimer)
@@ -978,9 +1004,9 @@ namespace winrt::ClickBrightness::implementation
             m_saveTimer = dq.CreateTimer();
             m_saveTimer.IsRepeating(false);
             m_saveTimer.Interval(std::chrono::milliseconds(500));
-            m_saveTimer.Tick([this](auto&&, auto&&)
+            m_saveTimerToken = m_saveTimer.Tick([weak = get_weak()](auto&&, auto&&)
             {
-                FlushPendingSave();
+                if (auto self = weak.get()) self->FlushPendingSave();
             });
         }
     }
@@ -1076,10 +1102,46 @@ namespace winrt::ClickBrightness::implementation
         StopAnimation();
         ApplyPendingBrightness();
         FlushPendingSave();
-        if (m_hideTimer) m_hideTimer.Stop();
-        if (m_uncloakTimer) m_uncloakTimer.Stop();
-        if (m_debounceTimer) m_debounceTimer.Stop();
-        if (m_saveTimer) m_saveTimer.Stop();
+        if (m_hideTimer)
+        {
+            m_hideTimer.Stop();
+            if (m_hideTimerToken.value != 0)
+            {
+                m_hideTimer.Tick(m_hideTimerToken);
+                m_hideTimerToken = {};
+            }
+            m_hideTimer = nullptr;
+        }
+        if (m_uncloakTimer)
+        {
+            m_uncloakTimer.Stop();
+            if (m_uncloakTimerToken.value != 0)
+            {
+                m_uncloakTimer.Tick(m_uncloakTimerToken);
+                m_uncloakTimerToken = {};
+            }
+            m_uncloakTimer = nullptr;
+        }
+        if (m_debounceTimer)
+        {
+            m_debounceTimer.Stop();
+            if (m_debounceTimerToken.value != 0)
+            {
+                m_debounceTimer.Tick(m_debounceTimerToken);
+                m_debounceTimerToken = {};
+            }
+            m_debounceTimer = nullptr;
+        }
+        if (m_saveTimer)
+        {
+            m_saveTimer.Stop();
+            if (m_saveTimerToken.value != 0)
+            {
+                m_saveTimer.Tick(m_saveTimerToken);
+                m_saveTimerToken = {};
+            }
+            m_saveTimer = nullptr;
+        }
         HWND h = m_hwnd;
         m_hwnd = NULL;
         if (m_appWindow)
@@ -1120,19 +1182,45 @@ namespace winrt::ClickBrightness::implementation
             return HTTRANSPARENT; // Click-through overlay
         }
 
-        if (uMsg == WM_DPICHANGED && !pThis->m_isVisible)
+        if (uMsg == WM_DPICHANGED)
         {
             LRESULT res = DefSubclassProc(hWnd, uMsg, wParam, lParam);
-            auto primary = Microsoft::UI::Windowing::DisplayArea::Primary();
-            UINT dpi = DpiHelper::GetDpiForDisplayArea(primary);
-            if (dpi == 0) dpi = HIWORD(wParam);
-            if (dpi == 0) dpi = 96;
-            int width = DpiHelper::Scale(pThis->m_osdWidthDip, dpi);
-            int height = DpiHelper::Scale(pThis->m_osdHeightDip, dpi);
-            pThis->m_lastW = width;
-            pThis->m_lastH = height;
-            SetWindowPos(hWnd, NULL, 0, 0, width, height, SWP_NOMOVE | SWP_NOZORDER | SWP_NOACTIVATE);
-            pThis->RootGrid().UpdateLayout();
+            UINT dpi = HIWORD(wParam);
+            if (!pThis->m_isVisible)
+            {
+                auto primary = Microsoft::UI::Windowing::DisplayArea::Primary();
+                UINT primaryDpi = DpiHelper::GetDpiForDisplayArea(primary);
+                if (primaryDpi != 0) dpi = primaryDpi;
+                if (dpi == 0) dpi = 96;
+                int width = DpiHelper::Scale(pThis->m_osdWidthDip, dpi);
+                int height = DpiHelper::Scale(pThis->m_osdHeightDip, dpi);
+                pThis->m_lastW = width;
+                pThis->m_lastH = height;
+                pThis->m_lastX = -999999;
+                pThis->m_lastY = -999999;
+                pThis->m_slideOffset = DpiHelper::Scale(42, dpi);
+                SetWindowPos(hWnd, NULL, 0, 0, width, height, SWP_NOMOVE | SWP_NOZORDER | SWP_NOACTIVATE);
+                pThis->RootGrid().UpdateLayout();
+            }
+            else
+            {
+                if (dpi == 0) dpi = GetDpiForWindow(hWnd);
+                if (dpi == 0) dpi = 96;
+                pThis->m_slideOffset = DpiHelper::Scale(42, dpi);
+                int oldEndY = pThis->m_animEndY;
+                int oldY = pThis->m_lastY;
+                pThis->PositionWindow();
+                if (pThis->m_animState == AnimState::Showing)
+                {
+                    pThis->m_animEndY = pThis->m_lastY;
+                    pThis->m_currentY += (pThis->m_lastY - oldY);
+                }
+                else if (pThis->m_animState == AnimState::Hiding)
+                {
+                    pThis->m_animEndY = pThis->m_lastY + pThis->m_slideOffset;
+                    pThis->m_currentY += (pThis->m_animEndY - oldEndY);
+                }
+            }
             return res;
         }
 

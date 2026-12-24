@@ -98,7 +98,9 @@ namespace winrt::ClickBrightness::implementation
         std::vector<SyncSliderEntry> m_syncEntries;
         std::map<std::wstring, int> m_pendingSeparateBrightness;
         winrt::Microsoft::UI::Dispatching::DispatcherQueueTimer m_debounceTimer{ nullptr };
+        winrt::event_token m_debounceTimerToken{};
         winrt::Microsoft::UI::Dispatching::DispatcherQueueTimer m_sepDebounceTimer{ nullptr };
+        winrt::event_token m_sepDebounceTimerToken{};
     };
 }
 

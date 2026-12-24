@@ -42,12 +42,12 @@ std::wstring LocalizationManager::GetWindowsDisplayLanguage() const {
                         return code;
                     }
                 }
-                // Second pass: language prefix match (e.g. "en-GB" -> "en-US.json")
+                // Second pass: language prefix match (e.g. "en-GB" -> "en-US.json", or bare "hu" -> "hu-HU.json")
                 for (auto const& lang : languages) {
                     std::wstring code = lang.c_str();
                     size_t dashPos = code.find(L'-');
-                    if (dashPos != std::wstring::npos) {
-                        std::wstring prefix = code.substr(0, dashPos);
+                    std::wstring prefix = (dashPos != std::wstring::npos) ? code.substr(0, dashPos) : code;
+                    if (!prefix.empty()) {
                         for (const auto& entry : fs::directory_iterator(langDir)) {
                             if (entry.is_regular_file() && entry.path().extension() == L".json") {
                                 std::wstring stem = entry.path().stem().wstring();
@@ -99,7 +99,9 @@ void LocalizationManager::Initialize(const std::wstring& baseDir) {
         std::unordered_map<std::wstring, std::wstring> enOverrides;
         if (LoadLanguageFile(enPath.wstring(), enOverrides, code, name)) {
             for (auto& kv : enOverrides) {
-                m_fallbackStrings[kv.first] = std::move(kv.second);
+                if (!kv.second.empty()) {
+                    m_fallbackStrings[kv.first] = std::move(kv.second);
+                }
             }
         }
     }
@@ -234,11 +236,11 @@ void LocalizationManager::SetLanguage(const std::wstring& langCode) {
         }
     }
 
-    // If not found and targetCode has a dash (e.g. "en-GB"), try language prefix (e.g. "en-*.json")
+    // If not found, try language prefix (e.g. "en-GB" or "en" -> "en-*.json")
     if (!loaded) {
         size_t dashPos = targetCode.find(L'-');
-        if (dashPos != std::wstring::npos) {
-            std::wstring prefix = targetCode.substr(0, dashPos);
+        std::wstring prefix = (dashPos != std::wstring::npos) ? targetCode.substr(0, dashPos) : targetCode;
+        if (!prefix.empty()) {
             try {
                 if (fs::exists(m_langDir)) {
                     for (const auto& entry : fs::directory_iterator(m_langDir)) {

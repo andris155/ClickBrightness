@@ -1397,25 +1397,30 @@ namespace winrt::ClickBrightness::implementation
         {
             m_debounceTimer = dq.CreateTimer();
             m_debounceTimer.IsRepeating(false);
-            m_debounceTimer.Tick([this](auto&&, auto&&)
+            m_debounceTimerToken = m_debounceTimer.Tick([weak = get_weak()](auto&&, auto&&)
             {
-                ApplyPendingBrightness();
+                if (auto strong = weak.get())
+                {
+                    strong->ApplyPendingBrightness();
+                }
             });
         }
         if (!m_sepDebounceTimer)
         {
             m_sepDebounceTimer = dq.CreateTimer();
             m_sepDebounceTimer.IsRepeating(false);
-            m_sepDebounceTimer.Tick([this](auto&&, auto&&)
+            m_sepDebounceTimerToken = m_sepDebounceTimer.Tick([weak = get_weak()](auto&&, auto&&)
             {
-                if (!m_pendingSeparateBrightness.empty())
+                auto strong = weak.get();
+                if (!strong) return;
+                if (!strong->m_pendingSeparateBrightness.empty())
                 {
-                    for (const auto& [monId, val] : m_pendingSeparateBrightness)
+                    for (const auto& [monId, val] : strong->m_pendingSeparateBrightness)
                     {
                         g_MonitorManager.SetMonitorBrightnessTarget(monId, val, true);
                     }
-                    m_pendingSeparateBrightness.clear();
-                    m_hasSeparatePendingSave = false;
+                    strong->m_pendingSeparateBrightness.clear();
+                    strong->m_hasSeparatePendingSave = false;
                     g_Settings.Save();
                 }
             });
@@ -1986,26 +1991,28 @@ namespace winrt::ClickBrightness::implementation
                 m_pendingShowX = x;
                 m_pendingShowY = y;
                 m_showRenderToken = winrt::Microsoft::UI::Xaml::Media::CompositionTarget::Rendering(
-                    [this](auto&&, auto&&)
+                    [weak = get_weak()](auto&&, auto&&)
                     {
-                        if (m_pendingShowFrames <= 0) return;
-                        if (--m_pendingShowFrames > 0) return;
-                        int targetX = m_pendingShowX;
-                        int targetY = m_pendingShowY;
-                        CancelPendingShow();
-                        if (!m_isVisible || !m_hwnd) return;
-                        m_showTick = GetTickCount64();
-                        SetWindowPos(m_hwnd, HWND_TOP, targetX, targetY, m_lastW, m_lastH, SWP_NOACTIVATE | SWP_NOCOPYBITS);
+                        auto self = weak.get();
+                        if (!self) return;
+                        if (self->m_pendingShowFrames <= 0) return;
+                        if (--self->m_pendingShowFrames > 0) return;
+                        int targetX = self->m_pendingShowX;
+                        int targetY = self->m_pendingShowY;
+                        self->CancelPendingShow();
+                        if (!self->m_isVisible || !self->m_hwnd) return;
+                        self->m_showTick = GetTickCount64();
+                        SetWindowPos(self->m_hwnd, HWND_TOP, targetX, targetY, self->m_lastW, self->m_lastH, SWP_NOACTIVATE | SWP_NOCOPYBITS);
                         BOOL cloak = FALSE;
-                        DwmSetWindowAttribute(m_hwnd, DWMWA_CLOAK, &cloak, sizeof(cloak));
-                        SetForegroundWindow(m_hwnd);
-                        SetFocus(m_hwnd);
+                        DwmSetWindowAttribute(self->m_hwnd, DWMWA_CLOAK, &cloak, sizeof(cloak));
+                        SetForegroundWindow(self->m_hwnd);
+                        SetFocus(self->m_hwnd);
                         try
                         {
-                            BrightnessSlider().IsTabStop(g_Settings.flyoutKeyboardEnabled);
+                            self->BrightnessSlider().IsTabStop(g_Settings.flyoutKeyboardEnabled);
                             if (g_Settings.flyoutKeyboardEnabled)
                             {
-                                BrightnessSlider().Focus(winrt::Microsoft::UI::Xaml::FocusState::Programmatic);
+                                self->BrightnessSlider().Focus(winrt::Microsoft::UI::Xaml::FocusState::Programmatic);
                             }
                         }
                         catch (...) {}
@@ -2098,8 +2105,26 @@ namespace winrt::ClickBrightness::implementation
         m_isVisible = false;
         HWND h = m_hwnd;
         m_hwnd = NULL;
-        if (m_debounceTimer) m_debounceTimer.Stop();
-        if (m_sepDebounceTimer) m_sepDebounceTimer.Stop();
+        if (m_debounceTimer)
+        {
+            m_debounceTimer.Stop();
+            if (m_debounceTimerToken.value != 0)
+            {
+                m_debounceTimer.Tick(m_debounceTimerToken);
+                m_debounceTimerToken = {};
+            }
+            m_debounceTimer = nullptr;
+        }
+        if (m_sepDebounceTimer)
+        {
+            m_sepDebounceTimer.Stop();
+            if (m_sepDebounceTimerToken.value != 0)
+            {
+                m_sepDebounceTimer.Tick(m_sepDebounceTimerToken);
+                m_sepDebounceTimerToken = {};
+            }
+            m_sepDebounceTimer = nullptr;
+        }
         if (h)
         {
             RemoveWindowSubclass(h, SubclassProc, 3);

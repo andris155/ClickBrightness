@@ -87,9 +87,13 @@ namespace winrt::ClickBrightness::implementation
         int m_slideOffset{ 63 };
         winrt::event_token m_renderingToken{};
         winrt::Microsoft::UI::Dispatching::DispatcherQueueTimer m_hideTimer{ nullptr };
+        winrt::event_token m_hideTimerToken{};
         winrt::Microsoft::UI::Dispatching::DispatcherQueueTimer m_uncloakTimer{ nullptr };
+        winrt::event_token m_uncloakTimerToken{};
         winrt::Microsoft::UI::Dispatching::DispatcherQueueTimer m_debounceTimer{ nullptr };
+        winrt::event_token m_debounceTimerToken{};
         winrt::Microsoft::UI::Dispatching::DispatcherQueueTimer m_saveTimer{ nullptr };
+        winrt::event_token m_saveTimerToken{};
     };
 }
 
