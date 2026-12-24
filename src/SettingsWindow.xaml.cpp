@@ -1289,6 +1289,8 @@ namespace winrt::ClickBrightness::implementation
                 children.Append(m_aboutPanel);
                 SetBackButtonUsable(false);
             }
+
+            SettingsScrollViewer().ChangeView(nullptr, 0.0, nullptr, true);
         };
 
         NavView().SelectionChanged([showNavTag](winrt::Microsoft::UI::Xaml::Controls::NavigationView const&, winrt::Microsoft::UI::Xaml::Controls::NavigationViewSelectionChangedEventArgs const& args)
