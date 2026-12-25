@@ -411,6 +411,7 @@ bool AppSettings::ImportFromFile(const std::wstring& path) {
             overlayTimeoutMs = (std::clamp)(f.GetInt(L"Overlay", L"TimeoutMs", 2000), 500, 10000);
             osdSuppressOnDnd = (f.GetInt(L"Overlay", L"SuppressOnDnd", 0) != 0);
             osdShowAnimation = (f.GetInt(L"Overlay", L"ShowAnimation", 1) != 0);
+            osdAboveWindowsOsd = (f.GetInt(L"Overlay", L"AboveWindowsOsd", 0) != 0);
 
             overlayUseWindowsAccent = (f.GetInt(L"Overlay", L"UseWindowsAccent", 1) != 0);
             overlayAccentColor = ParseColor(f.GetString(L"Overlay", L"AccentColor", L"#0078D4"), RGB(0, 120, 212));
@@ -751,6 +752,7 @@ bool AppSettings::ExportToFile(const std::wstring& path) const {
     addLine(L"TimeoutMs", std::to_wstring(overlayTimeoutMs));
     addLine(L"SuppressOnDnd", osdSuppressOnDnd ? L"1" : L"0");
     addLine(L"ShowAnimation", osdShowAnimation ? L"1" : L"0");
+    addLine(L"AboveWindowsOsd", osdAboveWindowsOsd ? L"1" : L"0");
     addLine(L"UseWindowsAccent", overlayUseWindowsAccent ? L"1" : L"0");
     addLine(L"AccentColor", FormatColor(overlayAccentColor));
     addLine(L"UseDualColors", overlayUseDualColors ? L"1" : L"0");

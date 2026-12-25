@@ -292,6 +292,7 @@ struct AppSettings {
     int overlayTimeoutMs = 2000;             // Default: 2000 ms (2 seconds)
     bool osdSuppressOnDnd = false;           // Default: OFF (Suppress OSD when Do Not Disturb is active)
     bool osdShowAnimation = true;            // Default: ON (Enable OSD slide show/hide animation)
+    bool osdAboveWindowsOsd = false;         // Default: OFF (Show OSD above the default Windows 11 OSD location)
     bool overlayUseWindowsAccent = true;     // Default: Use Windows accent color
     COLORREF overlayAccentColor = RGB(0, 120, 212); // Default: #0078D4
     bool overlayUseDualColors = false;

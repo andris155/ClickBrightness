@@ -1440,6 +1440,7 @@ namespace winrt::ClickBrightness::implementation
                 { g_Loc.Get(L"Opt_OverlayTimeout", L"Banner Duration (ms)").c_str(), catTim, L"osd overlay timeout duration hide ms", L"Timings_OSD", OverlayTimeoutSlider() },
                 { g_Loc.Get(L"Opt_OsdDnd", L"Suppress in Do Not Disturb").c_str(), catTim, L"osd dnd do not disturb focus assist quiet hours suppress", L"Timings_OSD", OsdDndToggle() },
                 { g_Loc.Get(L"Opt_OsdShowAnim", L"Show OSD Animation").c_str(), catTim, L"osd overlay animation slide show", L"Timings_OSD", OsdShowAnimToggle() },
+                { g_Loc.Get(L"Opt_OsdAboveWinOsd", L"Show Above Windows 11 OSD").c_str(), catTim, L"osd overlay position above windows 11 volume brightness flyout", L"Timings_OSD", OsdAboveWinOsdToggle() },
                 { g_Loc.Get(L"Opt_TrayWheelDelay", L"Scrolling Hardware Delay").c_str(), catTim, L"tray scroll wheel delay debounce", L"Timings_Tray", TrayWheelDelayToggle() },
                 { g_Loc.Get(L"Opt_TrayWheelWaitTime", L"Scrolling Wait Time (ms)").c_str(), catTim, L"tray scroll wheel wait time ms", L"Timings_Tray", TrayWheelDelaySlider() },
                 { g_Loc.Get(L"Opt_FlyoutKeyboardEnabled", L"Keyboard Controls").c_str(), catTim, L"flyout keyboard arrow keys buttons navigation", L"Timings_Flyout", FlyoutKeyboardEnabledToggle() },
@@ -3014,6 +3015,17 @@ namespace winrt::ClickBrightness::implementation
             OsdShowAnimStatusText().Text(on ? g_Loc.Get(L"Common_On", L"On") : g_Loc.Get(L"Common_Off", L"Off"));
             if (m_isUpdatingUI) return;
             g_Settings.osdShowAnimation = on;
+            ApplyAndSave();
+        });
+
+        // Show Above Windows 11 OSD
+        OsdAboveWinOsdToggle().Toggled([this](auto&&, auto&&)
+        {
+            bool on = OsdAboveWinOsdToggle().IsOn();
+            OsdAboveWinOsdStatusText().Text(on ? g_Loc.Get(L"Common_On", L"On") : g_Loc.Get(L"Common_Off", L"Off"));
+            if (m_isUpdatingUI) return;
+            g_Settings.osdAboveWindowsOsd = on;
+            g_OverlayWindow.RefreshOnDisplayChange();
             ApplyAndSave();
         });
 
@@ -7189,6 +7201,9 @@ namespace winrt::ClickBrightness::implementation
         OsdShowAnimTitleText().Text(g_Loc.Get(L"Opt_OsdShowAnim", L"Show OSD Animation"));
         OsdShowAnimDescText().Text(g_Loc.Get(L"Desc_OsdShowAnim", L"Animate the on-screen display when showing and hiding"));
         OsdShowAnimStatusText().Text(OsdShowAnimToggle().IsOn() ? g_Loc.Get(L"Common_On", L"On") : g_Loc.Get(L"Common_Off", L"Off"));
+        OsdAboveWinOsdTitleText().Text(g_Loc.Get(L"Opt_OsdAboveWinOsd", L"Show Above Windows 11 OSD"));
+        OsdAboveWinOsdDescText().Text(g_Loc.Get(L"Desc_OsdAboveWinOsd", L"Position the on-screen display above the default Windows 11 volume and brightness overlay"));
+        OsdAboveWinOsdStatusText().Text(OsdAboveWinOsdToggle().IsOn() ? g_Loc.Get(L"Common_On", L"On") : g_Loc.Get(L"Common_Off", L"Off"));
 
         // System Tray
         TrayAppearanceSectionTitle().Text(g_Loc.Get(L"Sec_TrayAppearance", L"System Tray Icon"));
@@ -7860,6 +7875,8 @@ namespace winrt::ClickBrightness::implementation
         OsdDndStatusText().Text(g_Settings.osdSuppressOnDnd ? g_Loc.Get(L"Common_On", L"On") : g_Loc.Get(L"Common_Off", L"Off"));
         OsdShowAnimToggle().IsOn(g_Settings.osdShowAnimation);
         OsdShowAnimStatusText().Text(g_Settings.osdShowAnimation ? g_Loc.Get(L"Common_On", L"On") : g_Loc.Get(L"Common_Off", L"Off"));
+        OsdAboveWinOsdToggle().IsOn(g_Settings.osdAboveWindowsOsd);
+        OsdAboveWinOsdStatusText().Text(g_Settings.osdAboveWindowsOsd ? g_Loc.Get(L"Common_On", L"On") : g_Loc.Get(L"Common_Off", L"Off"));
 
         OverlayUseWindowsAccentToggle().IsOn(g_Settings.overlayUseWindowsAccent);
         OverlayUseWindowsAccentStatusText().Text(g_Settings.overlayUseWindowsAccent ? g_Loc.Get(L"Common_On", L"On") : g_Loc.Get(L"Common_Off", L"Off"));

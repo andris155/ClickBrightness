@@ -471,6 +471,8 @@
   "Desc_OsdDnd": "Do not show on-screen display when Windows Do Not Disturb or Focus Assist is active",
   "Opt_OsdShowAnim": "Show OSD Animation",
   "Desc_OsdShowAnim": "Animate the on-screen display when showing and hiding",
+  "Opt_OsdAboveWinOsd": "Show Above Windows 11 OSD",
+  "Desc_OsdAboveWinOsd": "Position the on-screen display above the default Windows 11 volume and brightness overlay",
   "Sim_MessageTitle": "Simulation Mode",
   "Sim_MessageLine": "[%s] %s → %d%%"
 }

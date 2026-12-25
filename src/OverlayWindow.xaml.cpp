@@ -292,10 +292,13 @@ namespace winrt::ClickBrightness::implementation
             UINT dpi = GetCurrentDpi(hMon);
             int width = DpiHelper::Scale(m_osdWidthDip, dpi);
             int height = DpiHelper::Scale(m_osdHeightDip, dpi);
-            m_lastW = width;
-            m_lastH = height;
-            SetWindowPos(m_hwnd, NULL, 0, 0, width, height, SWP_NOMOVE | SWP_NOZORDER | SWP_NOACTIVATE);
-            RootGrid().UpdateLayout();
+            if (m_lastW != width || m_lastH != height)
+            {
+                m_lastW = width;
+                m_lastH = height;
+                SetWindowPos(m_hwnd, NULL, 0, 0, width, height, SWP_NOMOVE | SWP_NOZORDER | SWP_NOACTIVATE);
+                RootGrid().UpdateLayout();
+            }
         }
         else
         {
@@ -499,10 +502,11 @@ namespace winrt::ClickBrightness::implementation
         int width = DpiHelper::Scale(m_osdWidthDip, dpi);
         int height = DpiHelper::Scale(m_osdHeightDip, dpi);
         int marginBottom = DpiHelper::Scale(16, dpi);
-        m_slideOffset = height + marginBottom;
+        int extraBottomOffset = g_Settings.osdAboveWindowsOsd ? DpiHelper::Scale(47 + 8, dpi) : 0;
+        m_slideOffset = height + marginBottom + extraBottomOffset;
 
         int targetX = workArea.X + (workArea.Width - width) / 2;
-        int targetY = workArea.Y + workArea.Height - height - marginBottom;
+        int targetY = workArea.Y + workArea.Height - height - marginBottom - extraBottomOffset;
 
         // Place right behind the primary taskbar in topmost Z-order so it emerges from under it
         HWND hInsertAfter = HWND_TOPMOST;

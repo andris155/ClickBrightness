@@ -707,7 +707,9 @@ void LocalizationManager::LoadBuiltInDefaults() {
         { L"Opt_OsdDnd", L"Suppress in Do Not Disturb" },
         { L"Desc_OsdDnd", L"Do not show on-screen display when Windows Do Not Disturb or Focus Assist is active" },
         { L"Opt_OsdShowAnim", L"Show OSD Animation" },
-        { L"Desc_OsdShowAnim", L"Animate the on-screen display when showing and hiding" }
+        { L"Desc_OsdShowAnim", L"Animate the on-screen display when showing and hiding" },
+        { L"Opt_OsdAboveWinOsd", L"Show Above Windows 11 OSD" },
+        { L"Desc_OsdAboveWinOsd", L"Position the on-screen display above the default Windows 11 volume and brightness overlay" }
     };
     m_fallbackStrings.clear();
     m_fallbackStrings.reserve(std::size(kDefaults));

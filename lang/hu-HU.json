@@ -471,6 +471,8 @@
   "Desc_OsdDnd": "Ne jelenjen meg képernyőkijelzés, ha a Windows Ne zavarjanak vagy Fókuszsegéd módja aktív",
   "Opt_OsdShowAnim": "OSD animáció megjelenítése",
   "Desc_OsdShowAnim": "A képernyőkijelzés animálása megjelenítéskor és elrejtéskor",
+  "Opt_OsdAboveWinOsd": "Megjelenítés a Windows 11 OSD felett",
+  "Desc_OsdAboveWinOsd": "A képernyőkijelzés elhelyezése az alapértelmezett Windows 11 hangerő- és fényerősáv felett",
   "Sim_MessageTitle": "Szimulációs mód",
   "Sim_MessageLine": "[%s] %s → %d%%"
 }
