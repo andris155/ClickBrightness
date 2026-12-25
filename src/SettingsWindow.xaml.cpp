@@ -6481,6 +6481,7 @@ namespace winrt::ClickBrightness::implementation
                 hostChildren.Clear();
                 m_monitorsMainView.Visibility(winrt::Microsoft::UI::Xaml::Visibility::Visible);
                 hostChildren.Append(m_monitorsMainView);
+                SettingsScrollViewer().ChangeView(nullptr, 0.0, nullptr, true);
             }
             return;
         }
@@ -6564,6 +6565,7 @@ namespace winrt::ClickBrightness::implementation
                     schedChildren.Clear();
                     targetScheduleView.Visibility(winrt::Microsoft::UI::Xaml::Visibility::Visible);
                     schedChildren.Append(targetScheduleView);
+                    SettingsScrollViewer().ChangeView(nullptr, 0.0, nullptr, true);
                 }
             }
         }
@@ -6606,6 +6608,7 @@ namespace winrt::ClickBrightness::implementation
                 hostChildren.Clear();
                 m_timingsMainView.Visibility(winrt::Microsoft::UI::Xaml::Visibility::Visible);
                 hostChildren.Append(m_timingsMainView);
+                SettingsScrollViewer().ChangeView(nullptr, 0.0, nullptr, true);
             }
             return;
         }
