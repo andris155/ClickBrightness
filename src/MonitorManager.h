@@ -92,7 +92,9 @@ public:
     void OnPowerResume();
     void OnDisplayPowerOff();
     void OnDisplayPowerOn();
+    void OnDisplayDimmed();
     bool IsDisplayPoweredOn() const { return m_displayPoweredOn.load(); }
+    bool IsDisplayDimmed() const { return m_displayDimmed.load(); }
     bool HasUnresponsiveMonitor() const { return m_hasUnresponsiveMonitor.load(); }
     bool IsDdcSafeModeActive() const { return m_skipDdcSafeMode.load(); }
     void ResetDdcSafeMode() { m_skipDdcSafeMode = false; }
@@ -127,6 +129,7 @@ private:
     int m_lastObservedMainBrightness{ -1 };
     std::atomic<bool> m_driverAvailable;
     std::atomic<bool> m_displayPoweredOn;
+    std::atomic<bool> m_displayDimmed{ false };
     std::atomic<bool> m_hasUnresponsiveMonitor{ false };
     std::atomic<bool> m_sessionLocked{ false };
     std::atomic<bool> m_isRemoteSession{ false };

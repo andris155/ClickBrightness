@@ -2853,6 +2853,7 @@ void MonitorManager::OnPowerSuspend() {
 
 void MonitorManager::OnPowerResume() {
     m_displayPoweredOn = true;
+    m_displayDimmed = false;
     m_pendingPostResumeRetry = true;
     {
         std::lock_guard<std::mutex> lock(m_mutex);
@@ -2869,12 +2870,20 @@ void MonitorManager::OnPowerResume() {
 
 void MonitorManager::OnDisplayPowerOff() {
     m_displayPoweredOn = false;
+    m_displayDimmed = false;
     std::lock_guard<std::mutex> lock(m_workerMutex);
     m_pendingWrites.clear();
     m_hasPendingWrite = false;
 }
 
+void MonitorManager::OnDisplayDimmed() {
+    if (m_displayPoweredOn.load()) {
+        m_displayDimmed = true;
+    }
+}
+
 void MonitorManager::OnDisplayPowerOn() {
+    m_displayDimmed = false;
     if (!m_displayPoweredOn.load()) {
         m_displayPoweredOn = true;
         m_pendingPostResumeRetry = true;
@@ -3075,6 +3084,9 @@ bool MonitorManager::IsRecentAppInternalWriteEcho(int brightness) const {
 }
 
 void MonitorManager::HandleWmiBrightnessEvent(const std::wstring& instanceName, int brightness) {
+    if (!m_displayPoweredOn.load() || m_displayDimmed.load()) {
+        return;
+    }
     brightness = (std::clamp)(brightness, 0, 100);
     // Only filter echoes of our own recent WMI writes; do not drop Fn-key events
     // while unrelated slow DDC/CI writes are in flight on synced external monitors.

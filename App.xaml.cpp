@@ -52,6 +52,8 @@ static winrt::Microsoft::UI::Dispatching::DispatcherQueueTimer s_powerRuleDelayT
 static winrt::Microsoft::UI::Dispatching::DispatcherQueueTimer s_powerStatePollTimer{ nullptr };
 static winrt::Microsoft::UI::Dispatching::DispatcherQueueTimer s_presetToggleReleaseTimer{ nullptr };
 static winrt::Microsoft::UI::Dispatching::DispatcherQueueTimer s_autoUpdateTimer{ nullptr };
+static winrt::Microsoft::UI::Dispatching::DispatcherQueueTimer s_wmiSyncDebounceTimer{ nullptr };
+static int s_pendingWmiSyncBrightness = -1;
 #include <thread>
 #include <atomic>
 
@@ -209,6 +211,54 @@ static void UnsubscribePowerManager()
     }
 }
 
+static void ApplyWmiSyncWrite(int brightness)
+{
+    g_MonitorManager.SetMonitorBrightnessTarget(L"__SYNC__", brightness, true);
+    ScheduleManager::OnMonitorsReady();
+    int curB = g_MonitorManager.GetTargetControlBrightness(L"__SYNC__");
+    g_TrayIcon.UpdateBrightness(curB);
+    g_TrayIcon.SyncExtraTrayIcons();
+    g_FlyoutWindow.SetBrightness(curB, false);
+}
+
+static void CancelPendingWmiSyncWrite()
+{
+    s_pendingWmiSyncBrightness = -1;
+    StopTimer(s_wmiSyncDebounceTimer);
+}
+
+static void ScheduleWmiSyncWrite(int brightness)
+{
+    s_pendingWmiSyncBrightness = (std::clamp)(brightness, 0, 100);
+    auto dq = winrt::Microsoft::UI::Dispatching::DispatcherQueue::GetForCurrentThread();
+    if (!dq)
+    {
+        int b = s_pendingWmiSyncBrightness;
+        s_pendingWmiSyncBrightness = -1;
+        ApplyWmiSyncWrite(b);
+        return;
+    }
+    if (!s_wmiSyncDebounceTimer)
+    {
+        s_wmiSyncDebounceTimer = dq.CreateTimer();
+        s_wmiSyncDebounceTimer.IsRepeating(false);
+        s_wmiSyncDebounceTimer.Interval(std::chrono::milliseconds(250));
+        s_wmiSyncDebounceTimer.Tick([](auto&&, auto&&)
+        {
+            int b = s_pendingWmiSyncBrightness;
+            s_pendingWmiSyncBrightness = -1;
+            if (b < 0 || !g_hMainWnd) return;
+            if (!g_MonitorManager.IsDisplayPoweredOn() || g_MonitorManager.IsDisplayDimmed()) return;
+            if (g_OverlayWindow.HasPendingChange() || g_FlyoutWindow.IsInteracting()) return;
+            ApplyWmiSyncWrite(b);
+        });
+    }
+    if (!s_wmiSyncDebounceTimer.IsRunning())
+    {
+        s_wmiSyncDebounceTimer.Start();
+    }
+}
+
 static void HandleDisplayStatusChange()
 {
     if (!g_hMainWnd) return;
@@ -216,9 +266,15 @@ static void HandleDisplayStatusChange()
     auto status = PowerManager::DisplayStatus();
     if (status == DisplayStatus::Off)
     {
+        CancelPendingWmiSyncWrite();
         StopTimer(s_wakeResyncTimer);
         g_MonitorManager.OnDisplayPowerOff();
         SyncPowerStatePollTimer();
+    }
+    else if (status == DisplayStatus::Dimmed)
+    {
+        CancelPendingWmiSyncWrite();
+        g_MonitorManager.OnDisplayDimmed();
     }
     else
     {
@@ -243,6 +299,7 @@ static void HandleSuspendStatusChange()
     if (status == SystemSuspendStatus::Entering)
     {
         s_pendingPowerResume = false;
+        CancelPendingWmiSyncWrite();
         StopTimer(s_wakeResyncTimer);
         g_MonitorManager.OnPowerSuspend();
         SyncPowerStatePollTimer();
@@ -1045,8 +1102,13 @@ static LRESULT CALLBACK MainWndProc(HWND hwnd, UINT uMsg, WPARAM wParam, LPARAM 
         }
         if (lParam == 1)
         {
+            if (!g_MonitorManager.IsDisplayPoweredOn() || g_MonitorManager.IsDisplayDimmed())
+            {
+                return 0;
+            }
             int extB = (std::clamp)(static_cast<int>(wParam), 0, 100);
-            g_MonitorManager.SetMonitorBrightnessTarget(L"__SYNC__", extB, true);
+            ScheduleWmiSyncWrite(extB);
+            return 0;
         }
         ScheduleManager::OnMonitorsReady();
         int curB = g_MonitorManager.GetTargetControlBrightness(L"__SYNC__");
@@ -1668,6 +1730,8 @@ static LRESULT CALLBACK MainWndProc(HWND hwnd, UINT uMsg, WPARAM wParam, LPARAM 
         DestroyTimer(s_powerRuleDelayTimer);
         DestroyTimer(s_gpuResetTimer);
         DestroyTimer(s_powerStatePollTimer);
+        DestroyTimer(s_wmiSyncDebounceTimer);
+        s_pendingWmiSyncBrightness = -1;
         StopBackgroundResyncThreads();
         UnsubscribePowerManager();
         DestroyTimer(s_autoUpdateTimer);
@@ -1829,6 +1893,10 @@ namespace winrt::ClickBrightness::implementation
                     s_powerManagerSubscribed = (s_displayStatusToken.value != 0 &&
                         s_suspendStatusToken.value != 0 &&
                         s_powerSupplyStatusToken.value != 0);
+                    if (PowerManager::DisplayStatus() == DisplayStatus::Dimmed)
+                    {
+                        g_MonitorManager.OnDisplayDimmed();
+                    }
                 }
                 catch (...)
                 {
