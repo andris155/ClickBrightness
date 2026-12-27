@@ -257,8 +257,17 @@ void FlyoutWindow::ResetGraphicsResources()
         sepTarget = p->GetTargetMonitor();
     }
 
-    Destroy();
+    // Create the replacement window(s) BEFORE closing the old one(s) so the WinUI 3 window count
+    // never drops to 0 (which can trigger FrameworkApplication::StartDesktop / ShutdownQueue).
+    auto oldMain = s_mainFlyoutWindow;
+    auto oldSep = s_separateFlyoutWindow;
+    s_mainFlyoutWindow = nullptr;
+    s_separateFlyoutWindow = nullptr;
     Create();
+    if (auto* p = GetImplIfCreated(oldMain)) p->DestroyWindow();
+    oldMain = nullptr;
+    if (auto* p = GetImplIfCreated(oldSep)) p->DestroyWindow();
+    oldSep = nullptr;
 
     if (mainWasVisible)
     {

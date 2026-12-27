@@ -140,8 +140,17 @@ void OverlayWindow::Destroy()
 
 void OverlayWindow::ResetGraphicsResources()
 {
-    Destroy();
+    // Create the replacement window BEFORE closing the old one so the WinUI 3 window count
+    // never drops to 0 (which can trigger FrameworkApplication::StartDesktop / ShutdownQueue).
+    auto oldWindow = s_overlayWindow;
+    s_overlayWindow = nullptr;
     Create();
+    if (oldWindow)
+    {
+        auto p = winrt::get_self<winrt::ClickBrightness::implementation::OverlayWindow>(oldWindow);
+        if (p) p->DestroyWindow();
+        oldWindow = nullptr;
+    }
 }
 
 void OverlayWindow::RefreshOnDisplayChange()

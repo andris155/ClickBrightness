@@ -702,6 +702,7 @@ namespace winrt::ClickBrightness::implementation
             if (m_scheduleTimelineTimer) m_scheduleTimelineTimer.Stop();
             FlushPendingSave();
             StopCapture(false);
+            try { SystemBackdrop(nullptr); } catch (...) {}
             s_settingsWindow = nullptr;
         });
 
