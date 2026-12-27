@@ -13,13 +13,23 @@
                 Background="Transparent">
             <Grid>
                 <Grid x:Name="SingleRowGrid" VerticalAlignment="Center">
-                    <!-- Sun Icon -->
-                    <FontIcon x:Name="SunIcon"
+                    <!-- Animated Sun Icon (vector rays match brightness level) -->
+                    <Grid x:Name="SunIcon"
+                          Width="16"
+                          Height="16"
+                          Margin="12,0,0,0"
+                          UseLayoutRounding="False"
+                          HorizontalAlignment="Left"
+                          VerticalAlignment="Center"/>
+
+                    <!-- Static Sun Icon (used when icon animation is disabled) -->
+                    <FontIcon x:Name="StaticSunIcon"
                               Glyph="&#xE706;"
                               FontSize="16"
                               Width="16"
                               Height="16"
                               Margin="12,0,0,0"
+                              Visibility="Collapsed"
                               HorizontalAlignment="Left"
                               VerticalAlignment="Center"/>
 

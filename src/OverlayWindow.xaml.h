@@ -3,10 +3,13 @@
 #include "OverlayWindow.g.h"
 #include "OverlayWindow.xaml.g.h"
 #include "MonitorManager.h"
+#include <array>
+#include <unordered_map>
 #include <utility>
 #include <vector>
 #include <winrt/Microsoft.UI.Dispatching.h>
 #include <winrt/Microsoft.UI.Windowing.h>
+#include <winrt/Microsoft.UI.Xaml.Shapes.h>
 #include "AlwaysActiveAcrylicBackdrop.h"
 
 namespace winrt::ClickBrightness::implementation
@@ -38,9 +41,36 @@ namespace winrt::ClickBrightness::implementation
     private:
         enum class AnimState { None, Showing, Hiding };
 
+        struct SunIconVisual
+        {
+            winrt::Microsoft::UI::Xaml::Controls::Grid root{ nullptr };
+            winrt::Microsoft::UI::Xaml::Controls::Grid raysContainer{ nullptr };
+            winrt::Microsoft::UI::Xaml::Media::RotateTransform raysRotation{ nullptr };
+            winrt::Microsoft::UI::Xaml::Shapes::Ellipse core{ nullptr };
+            std::array<winrt::Microsoft::UI::Xaml::Shapes::Rectangle, 8> rays{};
+            std::array<winrt::Microsoft::UI::Xaml::Media::ScaleTransform, 8> rayScales{};
+            std::array<winrt::Microsoft::UI::Xaml::Media::TranslateTransform, 8> rayTranslates{};
+            double currentProgress{ 1.0 };
+            double startProgress{ 1.0 };
+            double targetProgress{ 1.0 };
+            double animElapsedSec{ 0.0 };
+            double animDurationSec{ 0.167 };
+            bool isAnimating{ false };
+            bool initialized{ false };
+        };
+
         void SetupWindow();
         void SetupBackdrop();
         void DetachBackdrop();
+        void InitSunIconVisual(SunIconVisual& visual, const winrt::Microsoft::UI::Xaml::Controls::Grid& host, double sizeDip, const winrt::Microsoft::UI::Xaml::Media::Brush& brush);
+        void SetSunIconForeground(SunIconVisual& visual, const winrt::Microsoft::UI::Xaml::Media::Brush& brush);
+        void SetSunIconBrightness(SunIconVisual& visual, int brightness, bool animate);
+        void ApplySunIconVisual(SunIconVisual& visual);
+        bool StepSunIconAnimation(SunIconVisual& visual, double dtSec);
+        void UpdateSingleIndicatorBar(double progress);
+        void EnsureRenderingHook();
+        void ReleaseRenderingHookIfIdle();
+        void OnRenderingTick();
         void StartShowAnimation();
         void StartHideAnimation();
         void StopAnimation();
@@ -80,6 +110,11 @@ namespace winrt::ClickBrightness::implementation
 
         AnimState m_animState{ AnimState::None };
         LARGE_INTEGER m_animStartQpc{};
+        LARGE_INTEGER m_lastIconAnimQpc{};
+        bool m_iconAnimating{ false };
+        SunIconVisual m_singleSunIcon;
+        std::vector<std::pair<std::wstring, SunIconVisual>> m_multiSunIcons;
+        std::unordered_map<std::wstring, int> m_lastMonitorBrightness;
         double m_animDurationMs{ 180.0 };
         int m_animStartY{ 0 };
         int m_animEndY{ 0 };

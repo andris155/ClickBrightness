@@ -36,6 +36,310 @@ namespace winrt::ClickBrightness::implementation
         return (isSync(a) && isSync(b)) || _wcsicmp(a.c_str(), b.c_str()) == 0;
     }
 
+    void OverlayWindow::InitSunIconVisual(SunIconVisual& visual, const winrt::Microsoft::UI::Xaml::Controls::Grid& host, double sizeDip, const winrt::Microsoft::UI::Xaml::Media::Brush& brush)
+    {
+        host.UseLayoutRounding(false);
+        host.Children().Clear();
+
+        constexpr double kDesignSize = 16.0;
+        winrt::Microsoft::UI::Xaml::Controls::Grid iconGrid;
+        iconGrid.Width(kDesignSize);
+        iconGrid.Height(kDesignSize);
+        iconGrid.UseLayoutRounding(false);
+        iconGrid.HorizontalAlignment(winrt::Microsoft::UI::Xaml::HorizontalAlignment::Center);
+        iconGrid.VerticalAlignment(winrt::Microsoft::UI::Xaml::VerticalAlignment::Center);
+
+        // Center sun ring (exact Segoe Fluent Icons E706: 8x8 outer diameter, 1.0px stroke)
+        winrt::Microsoft::UI::Xaml::Shapes::Ellipse core;
+        core.Width(8.0);
+        core.Height(8.0);
+        core.StrokeThickness(1.0);
+        core.Stroke(brush);
+        core.UseLayoutRounding(false);
+        core.HorizontalAlignment(winrt::Microsoft::UI::Xaml::HorizontalAlignment::Center);
+        core.VerticalAlignment(winrt::Microsoft::UI::Xaml::VerticalAlignment::Center);
+        iconGrid.Children().Append(core);
+
+        visual.core = core;
+
+        // Rotating container for all 8 rays (Windows 11 brightness OSD style)
+        winrt::Microsoft::UI::Xaml::Controls::Grid raysContainer;
+        raysContainer.Width(kDesignSize);
+        raysContainer.Height(kDesignSize);
+        raysContainer.UseLayoutRounding(false);
+        raysContainer.HorizontalAlignment(winrt::Microsoft::UI::Xaml::HorizontalAlignment::Center);
+        raysContainer.VerticalAlignment(winrt::Microsoft::UI::Xaml::VerticalAlignment::Center);
+        raysContainer.RenderTransformOrigin({ 0.5f, 0.5f });
+
+        winrt::Microsoft::UI::Xaml::Media::RotateTransform raysRot;
+        raysRot.Angle(0.0);
+        raysContainer.RenderTransform(raysRot);
+
+        visual.raysContainer = raysContainer;
+        visual.raysRotation = raysRot;
+
+        // 8 evenly spaced rays around the ring
+        for (int i = 0; i < 8; ++i)
+        {
+            winrt::Microsoft::UI::Xaml::Controls::Grid raySlot;
+            raySlot.Width(kDesignSize);
+            raySlot.Height(kDesignSize);
+            raySlot.UseLayoutRounding(false);
+            raySlot.HorizontalAlignment(winrt::Microsoft::UI::Xaml::HorizontalAlignment::Center);
+            raySlot.VerticalAlignment(winrt::Microsoft::UI::Xaml::VerticalAlignment::Center);
+            raySlot.RenderTransformOrigin({ 0.5f, 0.5f });
+
+            winrt::Microsoft::UI::Xaml::Media::RotateTransform rot;
+            rot.Angle(i * 45.0);
+            raySlot.RenderTransform(rot);
+
+            // Exact Segoe Fluent Icons E706 ray: 1.0x2.0 capsule with 0.5px rounded caps
+            winrt::Microsoft::UI::Xaml::Shapes::Rectangle ray;
+            ray.Width(1.0);
+            ray.Height(2.0);
+            ray.RadiusX(0.5);
+            ray.RadiusY(0.5);
+            ray.Fill(brush);
+            ray.UseLayoutRounding(false);
+            ray.HorizontalAlignment(winrt::Microsoft::UI::Xaml::HorizontalAlignment::Center);
+            ray.VerticalAlignment(winrt::Microsoft::UI::Xaml::VerticalAlignment::Center);
+            ray.RenderTransformOrigin({ 0.5f, 0.5f });
+
+            winrt::Microsoft::UI::Xaml::Media::TransformGroup tg;
+            winrt::Microsoft::UI::Xaml::Media::ScaleTransform sc;
+            sc.ScaleX(1.0);
+            sc.ScaleY(1.0);
+            winrt::Microsoft::UI::Xaml::Media::TranslateTransform tr;
+            tr.Y(-7.0);
+            tg.Children().Append(sc);
+            tg.Children().Append(tr);
+            ray.RenderTransform(tg);
+
+            raySlot.Children().Append(ray);
+            raysContainer.Children().Append(raySlot);
+
+            visual.rays[i] = ray;
+            visual.rayScales[i] = sc;
+            visual.rayTranslates[i] = tr;
+        }
+
+        iconGrid.Children().Append(raysContainer);
+
+        if (std::fabs(sizeDip - kDesignSize) > 0.01)
+        {
+            winrt::Microsoft::UI::Xaml::Controls::Viewbox vb;
+            vb.Width(sizeDip);
+            vb.Height(sizeDip);
+            vb.Stretch(winrt::Microsoft::UI::Xaml::Media::Stretch::Uniform);
+            vb.Child(iconGrid);
+            host.Children().Append(vb);
+        }
+        else
+        {
+            host.Children().Append(iconGrid);
+        }
+
+        visual.root = host;
+        visual.initialized = true;
+        ApplySunIconVisual(visual);
+    }
+
+    void OverlayWindow::SetSunIconForeground(SunIconVisual& visual, const winrt::Microsoft::UI::Xaml::Media::Brush& brush)
+    {
+        if (!visual.initialized) return;
+        if (visual.core) visual.core.Stroke(brush);
+        for (int i = 0; i < 8; ++i)
+        {
+            if (visual.rays[i]) visual.rays[i].Fill(brush);
+        }
+    }
+
+    void OverlayWindow::ApplySunIconVisual(SunIconVisual& visual)
+    {
+        if (!visual.initialized) return;
+        double p = (std::clamp)(visual.currentProgress, 0.0, 1.0);
+
+        // Smooth clockwise rotation across 0% -> 100% (90° lands upright at 0%, 50%, 100%)
+        if (visual.raysRotation)
+        {
+            visual.raysRotation.Angle(90.0 * p);
+        }
+
+        // Morph rays from 1.0x1.0 dots at r=5.5 (0%) to exact E706 1.0x2.0 rays at r=7.0 (100%)
+        double scaleY = 0.5 + 0.5 * p;
+        double translateY = -(5.5 + 1.5 * p);
+
+        for (int i = 0; i < 8; ++i)
+        {
+            if (visual.rayScales[i])
+            {
+                visual.rayScales[i].ScaleY(scaleY);
+            }
+            if (visual.rayTranslates[i])
+            {
+                visual.rayTranslates[i].Y(translateY);
+            }
+        }
+    }
+
+    void OverlayWindow::SetSunIconBrightness(SunIconVisual& visual, int brightness, bool animate)
+    {
+        double target = (std::clamp)(brightness / 100.0, 0.0, 1.0);
+
+        if (!animate || !g_Settings.osdShowAnimation)
+        {
+            visual.startProgress = target;
+            visual.targetProgress = target;
+            visual.currentProgress = target;
+            visual.animElapsedSec = 0.0;
+            visual.isAnimating = false;
+            ApplySunIconVisual(visual);
+            return;
+        }
+
+        if (std::fabs(target - visual.targetProgress) < 0.0005 && visual.isAnimating)
+        {
+            return;
+        }
+
+        if (std::fabs(target - visual.currentProgress) <= 0.0005)
+        {
+            visual.startProgress = target;
+            visual.targetProgress = target;
+            visual.currentProgress = target;
+            visual.animElapsedSec = 0.0;
+            visual.isAnimating = false;
+            ApplySunIconVisual(visual);
+            return;
+        }
+
+        visual.startProgress = visual.currentProgress;
+        visual.targetProgress = target;
+        visual.animElapsedSec = 0.0;
+        visual.animDurationSec = 0.167; // WinUI 3 / Fluent Design FastOutSlowIn duration
+        visual.isAnimating = true;
+        ApplySunIconVisual(visual);
+
+        if (!m_iconAnimating)
+        {
+            QueryPerformanceCounter(&m_lastIconAnimQpc);
+            m_iconAnimating = true;
+        }
+        EnsureRenderingHook();
+    }
+
+    bool OverlayWindow::StepSunIconAnimation(SunIconVisual& visual, double dtSec)
+    {
+        if (!visual.initialized || !visual.isAnimating) return false;
+
+        visual.animElapsedSec += dtSec;
+        double t = (visual.animDurationSec > 0.0) ? (visual.animElapsedSec / visual.animDurationSec) : 1.0;
+        if (t >= 1.0)
+        {
+            visual.currentProgress = visual.targetProgress;
+            visual.isAnimating = false;
+            ApplySunIconVisual(visual);
+            return false;
+        }
+        if (t < 0.0) t = 0.0;
+
+        // Fluent Design cubic-out deceleration curve (0, 0, 0, 1 feel)
+        double inv = 1.0 - t;
+        double eased = 1.0 - (inv * inv * inv);
+        visual.currentProgress = visual.startProgress + (visual.targetProgress - visual.startProgress) * eased;
+        ApplySunIconVisual(visual);
+        return true;
+    }
+
+    void OverlayWindow::UpdateSingleIndicatorBar(double progress)
+    {
+        double trackW = TrackGrid().ActualWidth();
+        if (trackW <= 0) trackW = 110.0; // standard width in DIPs matching Windows 11 volume changer
+
+        double p = (std::clamp)(progress, 0.0, 1.0);
+        if (p <= 0.001)
+        {
+            IndicatorBorder().Width(0.0);
+        }
+        else
+        {
+            double fillW = p * trackW;
+            if (fillW < 4.0) fillW = 4.0; // min width matching 2px corner radius
+            if (fillW > trackW) fillW = trackW;
+            IndicatorBorder().Width(fillW);
+        }
+    }
+
+    void OverlayWindow::EnsureRenderingHook()
+    {
+        if (m_renderingToken.value == 0)
+        {
+            m_renderingToken = winrt::Microsoft::UI::Xaml::Media::CompositionTarget::Rendering(
+                [weak = get_weak()](auto&&, auto&&)
+                {
+                    if (auto self = weak.get()) self->OnRenderingTick();
+                });
+        }
+    }
+
+    void OverlayWindow::ReleaseRenderingHookIfIdle()
+    {
+        if (m_animState == AnimState::None && !m_iconAnimating && m_renderingToken.value != 0)
+        {
+            try
+            {
+                winrt::Microsoft::UI::Xaml::Media::CompositionTarget::Rendering(m_renderingToken);
+            }
+            catch (...) {}
+            m_renderingToken = {};
+        }
+    }
+
+    void OverlayWindow::OnRenderingTick()
+    {
+        if (m_animState != AnimState::None)
+        {
+            UpdateAnimation();
+        }
+
+        if (m_iconAnimating)
+        {
+            static LARGE_INTEGER s_freq = []() {
+                LARGE_INTEGER f{};
+                QueryPerformanceFrequency(&f);
+                return f;
+            }();
+
+            LARGE_INTEGER now;
+            QueryPerformanceCounter(&now);
+            double dtSec = (double)(now.QuadPart - m_lastIconAnimQpc.QuadPart) / (double)s_freq.QuadPart;
+            m_lastIconAnimQpc = now;
+            if (dtSec < 0.0) dtSec = 0.0;
+            if (dtSec > 0.05) dtSec = 0.05;
+
+            bool singleWasAnimating = m_singleSunIcon.isAnimating;
+            bool stillMoving = StepSunIconAnimation(m_singleSunIcon, dtSec);
+            if (singleWasAnimating)
+            {
+                UpdateSingleIndicatorBar(m_singleSunIcon.currentProgress);
+            }
+            for (auto& pair : m_multiSunIcons)
+            {
+                if (StepSunIconAnimation(pair.second, dtSec))
+                {
+                    stillMoving = true;
+                }
+            }
+
+            if (!stillMoving)
+            {
+                m_iconAnimating = false;
+            }
+        }
+
+        ReleaseRenderingHookIfIdle();
+    }
+
     OverlayWindow::OverlayWindow()
     {
         InitializeComponent();
@@ -157,6 +461,14 @@ namespace winrt::ClickBrightness::implementation
         m_displayedBrightness = g_Settings.cachedBrightness;
         m_pendingBrightness = m_displayedBrightness;
 
+        bool isDark = ThemeHelper::IsOverlayInDarkMode(g_Settings.overlayTheme);
+        winrt::Windows::UI::Color initFg = isDark
+            ? winrt::Microsoft::UI::Colors::White()
+            : winrt::Microsoft::UI::ColorHelper::FromArgb(255, 28, 28, 28);
+        auto initFgBrush = winrt::Microsoft::UI::Xaml::Media::SolidColorBrush(initFg);
+        InitSunIconVisual(m_singleSunIcon, SunIcon(), 16.0, initFgBrush);
+        SetSunIconBrightness(m_singleSunIcon, m_displayedBrightness, false);
+
         UpdateContent(m_displayedBrightness);
     }
 
@@ -255,8 +567,14 @@ namespace winrt::ClickBrightness::implementation
                 ? winrt::Microsoft::UI::Colors::White()
                 : winrt::Microsoft::UI::ColorHelper::FromArgb(255, 28, 28, 28);
 
-            SunIcon().Foreground(winrt::Microsoft::UI::Xaml::Media::SolidColorBrush(fgColor));
-            PercentText().Foreground(winrt::Microsoft::UI::Xaml::Media::SolidColorBrush(fgColor));
+            auto fgBrush = winrt::Microsoft::UI::Xaml::Media::SolidColorBrush(fgColor);
+            SetSunIconForeground(m_singleSunIcon, fgBrush);
+            StaticSunIcon().Foreground(fgBrush);
+            for (auto& pair : m_multiSunIcons)
+            {
+                SetSunIconForeground(pair.second, fgBrush);
+            }
+            PercentText().Foreground(fgBrush);
 
             winrt::Windows::UI::Color trackBg = isDark
                 ? winrt::Microsoft::UI::ColorHelper::FromArgb(135, 255, 255, 255)
@@ -309,20 +627,19 @@ namespace winrt::ClickBrightness::implementation
     void OverlayWindow::UpdateContent(int brightness)
     {
         PercentText().Text(std::to_wstring(brightness));
-
-        double trackW = TrackGrid().ActualWidth();
-        if (trackW <= 0) trackW = 110.0; // standard width in DIPs matching Windows 11 volume changer
-
-        if (brightness <= 0)
+        if (g_Settings.osdAnimateIcon)
         {
-            IndicatorBorder().Width(0.0);
+            SunIcon().Visibility(winrt::Microsoft::UI::Xaml::Visibility::Visible);
+            StaticSunIcon().Visibility(winrt::Microsoft::UI::Xaml::Visibility::Collapsed);
+            SetSunIconBrightness(m_singleSunIcon, brightness, true);
+            UpdateSingleIndicatorBar(m_singleSunIcon.currentProgress);
         }
         else
         {
-            double fillW = (brightness / 100.0) * trackW;
-            if (fillW < 4.0) fillW = 4.0; // min width matching 2px corner radius
-            if (fillW > trackW) fillW = trackW;
-            IndicatorBorder().Width(fillW);
+            SunIcon().Visibility(winrt::Microsoft::UI::Xaml::Visibility::Collapsed);
+            StaticSunIcon().Visibility(winrt::Microsoft::UI::Xaml::Visibility::Visible);
+            SetSunIconBrightness(m_singleSunIcon, brightness, false);
+            UpdateSingleIndicatorBar(brightness / 100.0);
         }
     }
 
@@ -331,6 +648,7 @@ namespace winrt::ClickBrightness::implementation
         auto entries = g_MonitorManager.GetChangedMonitorsForTarget(targetMonitorId, brightness);
         if (entries.empty())
         {
+            m_multiSunIcons.clear();
             SingleRowGrid().Visibility(winrt::Microsoft::UI::Xaml::Visibility::Visible);
             MultiRowsPanel().Visibility(winrt::Microsoft::UI::Xaml::Visibility::Collapsed);
             m_osdWidthDip = 194;
@@ -346,6 +664,7 @@ namespace winrt::ClickBrightness::implementation
     {
         if (entries.empty())
         {
+            m_multiSunIcons.clear();
             SingleRowGrid().Visibility(winrt::Microsoft::UI::Xaml::Visibility::Visible);
             MultiRowsPanel().Visibility(winrt::Microsoft::UI::Xaml::Visibility::Collapsed);
             m_osdWidthDip = 194;
@@ -365,6 +684,7 @@ namespace winrt::ClickBrightness::implementation
         bool isDark = ThemeHelper::IsOverlayInDarkMode(g_Settings.overlayTheme);
         if (entries.size() == 1 && enabledTotal <= 1)
         {
+            m_multiSunIcons.clear();
             SingleRowGrid().Visibility(winrt::Microsoft::UI::Xaml::Visibility::Visible);
             MultiRowsPanel().Visibility(winrt::Microsoft::UI::Xaml::Visibility::Collapsed);
             m_osdWidthDip = 194;
@@ -384,6 +704,14 @@ namespace winrt::ClickBrightness::implementation
         SingleRowGrid().Visibility(winrt::Microsoft::UI::Xaml::Visibility::Collapsed);
         MultiRowsPanel().Visibility(winrt::Microsoft::UI::Xaml::Visibility::Visible);
         MultiRowsPanel().Children().Clear();
+
+        // Snapshot previous visual states so rebuilding multi-rows animates smoothly
+        std::unordered_map<std::wstring, SunIconVisual> prevIcons;
+        for (auto& p : m_multiSunIcons)
+        {
+            prevIcons[p.first] = std::move(p.second);
+        }
+        m_multiSunIcons.clear();
 
         winrt::Windows::UI::Color fgColor = isDark
             ? winrt::Microsoft::UI::Colors::White()
@@ -435,16 +763,46 @@ namespace winrt::ClickBrightness::implementation
             topGrid.Children().Append(pctText);
             rowPanel.Children().Append(topGrid);
 
-            // Bottom row: SunIcon + Bar
+            // Bottom row: SunIcon (animated or original static E706) + Bar
             winrt::Microsoft::UI::Xaml::Controls::Grid barGrid;
-            winrt::Microsoft::UI::Xaml::Controls::FontIcon icon;
-            icon.Glyph(L"\uE706");
-            icon.FontSize(13);
-            icon.Width(14);
-            icon.Height(14);
-            icon.Foreground(fgBrush);
-            icon.HorizontalAlignment(winrt::Microsoft::UI::Xaml::HorizontalAlignment::Left);
-            icon.VerticalAlignment(winrt::Microsoft::UI::Xaml::VerticalAlignment::Center);
+            if (g_Settings.osdAnimateIcon)
+            {
+                winrt::Microsoft::UI::Xaml::Controls::Grid iconHost;
+                iconHost.Width(14);
+                iconHost.Height(14);
+                iconHost.HorizontalAlignment(winrt::Microsoft::UI::Xaml::HorizontalAlignment::Left);
+                iconHost.VerticalAlignment(winrt::Microsoft::UI::Xaml::VerticalAlignment::Center);
+
+                SunIconVisual sunVis;
+                auto prevIt = prevIcons.find(entry.monitorId);
+                if (prevIt != prevIcons.end())
+                {
+                    sunVis.currentProgress = prevIt->second.currentProgress;
+                }
+                else
+                {
+                    auto bIt = m_lastMonitorBrightness.find(entry.monitorId);
+                    int prevB = (bIt != m_lastMonitorBrightness.end()) ? bIt->second : entry.brightness;
+                    sunVis.currentProgress = (std::clamp)(prevB / 100.0, 0.0, 1.0);
+                }
+                InitSunIconVisual(sunVis, iconHost, 14.0, fgBrush);
+                SetSunIconBrightness(sunVis, entry.brightness, true);
+                m_multiSunIcons.emplace_back(entry.monitorId, std::move(sunVis));
+                barGrid.Children().Append(iconHost);
+            }
+            else
+            {
+                winrt::Microsoft::UI::Xaml::Controls::FontIcon icon;
+                icon.Glyph(L"\uE706");
+                icon.FontSize(13);
+                icon.Width(14);
+                icon.Height(14);
+                icon.Foreground(fgBrush);
+                icon.HorizontalAlignment(winrt::Microsoft::UI::Xaml::HorizontalAlignment::Left);
+                icon.VerticalAlignment(winrt::Microsoft::UI::Xaml::VerticalAlignment::Center);
+                barGrid.Children().Append(icon);
+            }
+            m_lastMonitorBrightness[entry.monitorId] = entry.brightness;
 
             constexpr double trackW = 172.0;
             winrt::Microsoft::UI::Xaml::Controls::Grid track;
@@ -477,7 +835,6 @@ namespace winrt::ClickBrightness::implementation
             }
             track.Children().Append(indicator);
 
-            barGrid.Children().Append(icon);
             barGrid.Children().Append(track);
             rowPanel.Children().Append(barGrid);
 
@@ -548,17 +905,17 @@ namespace winrt::ClickBrightness::implementation
             }
             ScheduleUncloakTimer();
             m_isVisible = true;
-            m_animState = g_Settings.osdShowAnimation ? AnimState::Showing : AnimState::None;
+            m_animState = AnimState::None; // StartShowAnimation() initializes slide params and sets Showing
         }
         else if (m_animState == AnimState::Hiding)
         {
-            StopAnimation();
             if (posChanged)
             {
                 SetWindowPos(m_hwnd, hInsertAfter, targetX, m_currentY, width, height, swpFlags);
             }
             ScheduleUncloakTimer();
-            m_animState = g_Settings.osdShowAnimation ? AnimState::Showing : AnimState::None;
+            m_animState = AnimState::None; // StartShowAnimation() initializes slide params and sets Showing
+            ReleaseRenderingHookIfIdle();
         }
         else if (m_animState == AnimState::Showing)
         {
@@ -807,6 +1164,7 @@ namespace winrt::ClickBrightness::implementation
 
     void OverlayWindow::StopAnimation()
     {
+        m_iconAnimating = false;
         if (m_renderingToken.value != 0)
         {
             try
@@ -838,14 +1196,7 @@ namespace winrt::ClickBrightness::implementation
         m_animEndY = m_lastY;
         m_animDurationMs = 180.0;
         QueryPerformanceCounter(&m_animStartQpc);
-        if (m_renderingToken.value == 0)
-        {
-            m_renderingToken = winrt::Microsoft::UI::Xaml::Media::CompositionTarget::Rendering(
-                [weak = get_weak()](auto&&, auto&&)
-                {
-                    if (auto self = weak.get()) self->UpdateAnimation();
-                });
-        }
+        EnsureRenderingHook();
     }
 
     void OverlayWindow::StartHideAnimation()
@@ -862,21 +1213,13 @@ namespace winrt::ClickBrightness::implementation
         m_animEndY = m_lastY + m_slideOffset;
         m_animDurationMs = 150.0;
         QueryPerformanceCounter(&m_animStartQpc);
-        if (m_renderingToken.value == 0)
-        {
-            m_renderingToken = winrt::Microsoft::UI::Xaml::Media::CompositionTarget::Rendering(
-                [weak = get_weak()](auto&&, auto&&)
-                {
-                    if (auto self = weak.get()) self->UpdateAnimation();
-                });
-        }
+        EnsureRenderingHook();
     }
 
     void OverlayWindow::UpdateAnimation()
     {
         if (!m_hwnd || m_animState == AnimState::None)
         {
-            StopAnimation();
             return;
         }
 
@@ -914,7 +1257,6 @@ namespace winrt::ClickBrightness::implementation
 
         if (t >= 1.0)
         {
-            StopAnimation();
             if (m_animState == AnimState::Hiding)
             {
                 FinishHide();
@@ -922,6 +1264,7 @@ namespace winrt::ClickBrightness::implementation
             else
             {
                 m_animState = AnimState::None;
+                ReleaseRenderingHookIfIdle();
             }
         }
     }
