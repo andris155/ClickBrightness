@@ -546,6 +546,7 @@ namespace winrt::ClickBrightness::implementation
                 int minW = MulDiv(640, dpi, 96);
                 int minH = MulDiv(500, dpi, 96);
 
+                bool restoredPlacement = false;
                 if (g_Settings.settingsWindowHasPlacement &&
                     g_Settings.settingsWindowWidth > 0 &&
                     g_Settings.settingsWindowHeight > 0)
@@ -562,42 +563,27 @@ namespace winrt::ClickBrightness::implementation
                     if (savedDpi == 0) savedDpi = dpi;
                     int savedMinW = MulDiv(640, savedDpi, 96);
                     int savedMinH = MulDiv(500, savedDpi, 96);
-                    auto savedWork = savedArea.WorkArea();
-                    int monW = savedWork.Width;
-                    int monH = savedWork.Height;
 
                     if (g_Settings.settingsWindowWidth >= savedMinW &&
                         g_Settings.settingsWindowHeight >= savedMinH)
                     {
+                        auto savedWork = savedArea.WorkArea();
+                        int monW = savedWork.Width;
+                        int monH = savedWork.Height;
+
                         int width = (std::clamp)(g_Settings.settingsWindowWidth, savedMinW, (std::max)(savedMinW, monW));
                         int height = (std::clamp)(g_Settings.settingsWindowHeight, savedMinH, (std::max)(savedMinH, monH));
                         int x = (std::clamp)(g_Settings.settingsWindowX, savedWork.X, (std::max)(savedWork.X, savedWork.X + savedWork.Width - width));
                         int y = (std::clamp)(g_Settings.settingsWindowY, savedWork.Y, (std::max)(savedWork.Y, savedWork.Y + savedWork.Height - height));
 
                         m_appWindow.MoveAndResize({ x, y, width, height });
-                    }
-                    else
-                    {
-                        int width = DpiHelper::Scale(1200, dpi);
-                        int height = DpiHelper::Scale(750, dpi);
-                        if (width > screenW - DpiHelper::Scale(50, dpi))
-                        {
-                            width = screenW - DpiHelper::Scale(50, dpi);
-                        }
-                        if (height > screenH - DpiHelper::Scale(50, dpi))
-                        {
-                            height = screenH - DpiHelper::Scale(50, dpi);
-                        }
-                        if (width < minW) width = minW;
-                        if (height < minH) height = minH;
-                        int x = workArea.X + (screenW - width) / 2;
-                        int y = workArea.Y + (screenH - height) / 2;
-                        m_appWindow.MoveAndResize({ x, y, width, height });
+                        restoredPlacement = true;
                     }
                 }
-                else
+
+                if (!restoredPlacement)
                 {
-                    int width = DpiHelper::Scale(1200, dpi);
+                    int width = DpiHelper::Scale(1130, dpi);
                     int height = DpiHelper::Scale(750, dpi);
                     if (width > screenW - DpiHelper::Scale(50, dpi))
                     {
@@ -607,6 +593,8 @@ namespace winrt::ClickBrightness::implementation
                     {
                         height = screenH - DpiHelper::Scale(50, dpi);
                     }
+                    width = (std::max)(width, minW);
+                    height = (std::max)(height, minH);
 
                     int x = workArea.X + (screenW - width) / 2;
                     int y = workArea.Y + (screenH - height) / 2;

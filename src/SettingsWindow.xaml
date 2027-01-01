@@ -32,7 +32,7 @@
             </TitleBar.IconSource>
             <TitleBar.Content>
                 <AutoSuggestBox x:Name="SettingsSearchBox"
-                                MaxWidth="580"
+                                MaxWidth="480"
                                 HorizontalAlignment="Stretch"
                                 VerticalAlignment="Center"
                                 KeyboardAcceleratorPlacementMode="Hidden"
