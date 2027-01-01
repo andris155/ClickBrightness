@@ -1309,6 +1309,7 @@ namespace winrt::ClickBrightness::implementation
             std::wstring keywords;
             std::wstring navTag;
             winrt::Microsoft::UI::Xaml::FrameworkElement targetControl{ nullptr };
+            std::wstring monitorId;
         };
 
         auto toLower = [](std::wstring s) -> std::wstring
@@ -1320,13 +1321,13 @@ namespace winrt::ClickBrightness::implementation
             return s;
         };
 
-        auto buildSearchEntries = [this]() -> std::vector<SettingSearchEntry>
+        auto buildSearchEntries = [this, toLower]() -> std::vector<SettingSearchEntry>
         {
             std::wstring catGen = g_Loc.Get(L"Nav_General", L"General").c_str();
             std::wstring catMon = g_Loc.Get(L"Nav_Monitors", L"Monitors").c_str();
             std::wstring catTim = g_Loc.Get(L"Nav_Timings", L"Timings & Global").c_str();
 
-            return {
+            std::vector<SettingSearchEntry> entries = {
                 // General
                 { g_Loc.Get(L"Opt_Language", L"Language").c_str(), catGen, L"language locale english translate", L"General", LanguageComboBox() },
                 { g_Loc.Get(L"Opt_AppTheme", L"App Theme").c_str(), catGen, L"theme dark light windows appearance", L"General", AppThemeComboBox() },
@@ -1336,113 +1337,180 @@ namespace winrt::ClickBrightness::implementation
                 { g_Loc.Get(L"Opt_ImportExport", L"Import & Export Settings").c_str(), catGen, L"import export backup restore save load ini file config", L"General", ImportSettingsButton() },
                 { g_Loc.Get(L"Opt_ResetDefaults", L"Reset Settings").c_str(), catGen, L"reset defaults restore factory", L"General", ResetDefaultsButton() },
 
-                // Monitors & Per-Monitor Controls
+                // Global Monitor Settings
                 { g_Loc.Get(L"Opt_MainMonitor", L"Main Display").c_str(), catMon, L"main display primary monitor reference sync", L"Monitors", MainMonitorComboBox() },
                 { g_Loc.Get(L"Opt_ShowSeparateInMultiFlyout", L"Show Separate Monitors in Multi-Monitor Flyout").c_str(), catMon, L"separate monitors multi monitor flyout show hide sliders", L"Monitors", ShowSeparateInMultiFlyoutToggle() },
                 { g_Loc.Get(L"Opt_DisableTurnedOffControl", L"Disable Control for Turned-Off Monitors").c_str(), catMon, L"disable turned off monitor powered off standby brightness control", L"Monitors", DisableTurnedOffControlToggle() },
                 { g_Loc.Get(L"Opt_SyncOverscrollMax", L"Overscroll at maximum limit").c_str(), catMon, L"overscroll 100 max limit sync offset range", L"Monitors_Brightness", SyncOverscrollMaxToggle() },
                 { g_Loc.Get(L"Opt_SyncOverscrollMin", L"Overscroll at minimum limit").c_str(), catMon, L"overscroll 0 min limit sync offset range", L"Monitors_Brightness", SyncOverscrollMinToggle() },
                 { g_Loc.Get(L"Opt_ConfigMonitor", L"Selected Display").c_str(), catMon, L"monitor display select configure", L"Monitors", ConfigMonitorComboBox() },
-                { g_Loc.Get(L"Opt_MonitorEnabled", L"Brightness Control").c_str(), catMon, L"enable disable monitor brightness control", L"Monitors", MonitorEnabledToggle() },
-                { g_Loc.Get(L"Opt_MonitorCustomName", L"Monitor Name").c_str(), catMon, L"monitor name label rename osd flyout", L"Monitors", MonitorCustomNameTextBox() },
-                { g_Loc.Get(L"Opt_MonitorControlMode", L"Control Mode").c_str(), catMon, L"control mode sync separate independent", L"Monitors", MonitorControlModeComboBox() },
-                { g_Loc.Get(L"Opt_MonitorMinBrightness", L"Minimum Brightness (%)").c_str(), catMon, L"minimum min brightness range clamp limit", L"Monitors_Brightness", MonitorMinBrightnessSlider() },
-                { g_Loc.Get(L"Opt_MonitorMaxBrightness", L"Maximum Brightness (%)").c_str(), catMon, L"maximum max brightness range clamp limit", L"Monitors_Brightness", MonitorMaxBrightnessSlider() },
-                { g_Loc.Get(L"Opt_MonitorForceVcp10", L"Force Low-Level DDC/CI (VCP 0x10)").c_str(), catMon, L"vcp 0x10 low level ddcci force compatibility", L"Monitors_Brightness", MonitorForceVcp10Toggle() },
-                { g_Loc.Get(L"Opt_MonitorBlockDdcCi", L"Block DDC/CI Communication").c_str(), catMon, L"block disable ddcci i2c probe stall freeze adapter cable", L"Monitors_Brightness", MonitorBlockDdcCiToggle() },
-                { g_Loc.Get(L"Opt_MonitorPreferDdcOverHdr", L"Prefer DDC/CI in HDR Mode").c_str(), catMon, L"hdr sdr white level ddcci brightness oled prefer", L"Monitors_Brightness", MonitorPreferDdcOverHdrToggle() },
-                { g_Loc.Get(L"Opt_MonitorOffset", L"Brightness Offset (%)").c_str(), catMon, L"offset relative sync main display", L"Monitors_Brightness", MonitorOffsetSlider() },
+            };
+
+            std::vector<SettingSearchEntry> perMonitorTemplates = {
+                // Per-Monitor Controls
+                { g_Loc.Get(L"Opt_MonitorEnabled", L"Brightness Control").c_str(), L"", L"enable disable monitor brightness control", L"Monitors", MonitorEnabledToggle() },
+                { g_Loc.Get(L"Opt_MonitorCustomName", L"Monitor Name").c_str(), L"", L"monitor name label rename osd flyout", L"Monitors", MonitorCustomNameTextBox() },
+                { g_Loc.Get(L"Opt_MonitorControlMode", L"Control Mode").c_str(), L"", L"control mode sync separate independent", L"Monitors", MonitorControlModeComboBox() },
+                { g_Loc.Get(L"Opt_MonitorMinBrightness", L"Minimum Brightness (%)").c_str(), L"", L"minimum min brightness range clamp limit", L"Monitors_Brightness", MonitorMinBrightnessSlider() },
+                { g_Loc.Get(L"Opt_MonitorMaxBrightness", L"Maximum Brightness (%)").c_str(), L"", L"maximum max brightness range clamp limit", L"Monitors_Brightness", MonitorMaxBrightnessSlider() },
+                { g_Loc.Get(L"Opt_MonitorForceVcp10", L"Force Low-Level DDC/CI (VCP 0x10)").c_str(), L"", L"vcp 0x10 low level ddcci force compatibility", L"Monitors_Brightness", MonitorForceVcp10Toggle() },
+                { g_Loc.Get(L"Opt_MonitorBlockDdcCi", L"Block DDC/CI Communication").c_str(), L"", L"block disable ddcci i2c probe stall freeze adapter cable", L"Monitors_Brightness", MonitorBlockDdcCiToggle() },
+                { g_Loc.Get(L"Opt_MonitorPreferDdcOverHdr", L"Prefer DDC/CI in HDR Mode").c_str(), L"", L"hdr sdr white level ddcci brightness oled prefer", L"Monitors_Brightness", MonitorPreferDdcOverHdrToggle() },
+                { g_Loc.Get(L"Opt_MonitorOffset", L"Brightness Offset (%)").c_str(), L"", L"offset relative sync main display", L"Monitors_Brightness", MonitorOffsetSlider() },
 
                 // Shortcuts (under Monitors)
-                { g_Loc.Get(L"Opt_HotkeyAdjust", L"Increase & Decrease Shortcuts").c_str(), catMon, L"enable disable stepping shortcuts hotkeys", L"Monitors_Shortcuts", HotkeyAdjustToggle() },
-                { g_Loc.Get(L"Opt_KeyUp", L"Increase Brightness").c_str(), catMon, L"hotkey shortcut up raise f14", L"Monitors_Shortcuts", KeyUpButton() },
-                { g_Loc.Get(L"Opt_KeyDown", L"Decrease Brightness").c_str(), catMon, L"hotkey shortcut down lower f13", L"Monitors_Shortcuts", KeyDownButton() },
-                { g_Loc.Get(L"Opt_Step", L"Brightness Step").c_str(), catMon, L"step percentage increment shortcut", L"Monitors_Shortcuts", StepComboBox() },
-                { g_Loc.Get(L"Opt_HotkeyAdjustShowOsd", L"Show OSD Banner").c_str(), catMon, L"show osd banner stepping hotkeys", L"Monitors_Shortcuts", HotkeyAdjustShowOsdToggle() },
-                { g_Loc.Get(L"Opt_HotkeyPresets", L"Preset Shortcuts").c_str(), catMon, L"enable disable preset shortcuts hotkeys", L"Monitors_Shortcuts", HotkeyPresetsToggle() },
-                { g_Loc.Get(L"Opt_KeyPreset1", L"Preset 1 Shortcut").c_str(), catMon, L"preset 1 shortcut hotkey f15", L"Monitors_Shortcuts", KeyPreset1Button() },
-                { g_Loc.Get(L"Opt_Preset1Brightness", L"Preset 1 Brightness (%)").c_str(), catMon, L"preset 1 brightness target level", L"Monitors_Shortcuts", Preset1BrightnessSlider() },
-                { g_Loc.Get(L"Opt_KeyPreset2", L"Preset 2 Shortcut").c_str(), catMon, L"preset 2 shortcut hotkey f16", L"Monitors_Shortcuts", KeyPreset2Button() },
-                { g_Loc.Get(L"Opt_Preset2Brightness", L"Preset 2 Brightness (%)").c_str(), catMon, L"preset 2 brightness target level", L"Monitors_Shortcuts", Preset2BrightnessSlider() },
-                { g_Loc.Get(L"Opt_HotkeyPresetsShowOsd", L"Show OSD Banner").c_str(), catMon, L"show osd banner preset shortcuts", L"Monitors_Shortcuts", HotkeyPresetsShowOsdToggle() },
-                { g_Loc.Get(L"Opt_HotkeyPresetToggle", L"Preset Toggle Shortcut").c_str(), catMon, L"enable disable preset toggle shortcut hotkey f17", L"Monitors_Shortcuts", HotkeyPresetToggleToggle() },
-                { g_Loc.Get(L"Opt_KeyPresetToggle", L"Preset Toggle Shortcut").c_str(), catMon, L"preset toggle shortcut hotkey f17", L"Monitors_Shortcuts", KeyPresetToggleButton() },
-                { g_Loc.Get(L"Opt_PresetToggle1Brightness", L"Preset 1 Brightness (%)").c_str(), catMon, L"preset toggle 1 brightness target level", L"Monitors_Shortcuts", PresetToggle1BrightnessSlider() },
-                { g_Loc.Get(L"Opt_PresetToggle2Brightness", L"Preset 2 Brightness (%)").c_str(), catMon, L"preset toggle 2 brightness target level", L"Monitors_Shortcuts", PresetToggle2BrightnessSlider() },
-                { g_Loc.Get(L"Opt_HotkeyPresetToggleShowOsd", L"Show OSD Banner").c_str(), catMon, L"show osd banner preset toggle shortcut", L"Monitors_Shortcuts", HotkeyPresetToggleShowOsdToggle() },
-                { g_Loc.Get(L"Opt_ResetShortcuts", L"Reset Shortcuts").c_str(), catMon, L"reset hotkeys shortcuts", L"Monitors_Shortcuts", ResetHotkeysButton() },
+                { g_Loc.Get(L"Opt_HotkeyAdjust", L"Increase & Decrease Shortcuts").c_str(), L"", L"enable disable stepping shortcuts hotkeys", L"Monitors_Shortcuts", HotkeyAdjustToggle() },
+                { g_Loc.Get(L"Opt_KeyUp", L"Increase Brightness").c_str(), L"", L"hotkey shortcut up raise f14", L"Monitors_Shortcuts", KeyUpButton() },
+                { g_Loc.Get(L"Opt_KeyDown", L"Decrease Brightness").c_str(), L"", L"hotkey shortcut down lower f13", L"Monitors_Shortcuts", KeyDownButton() },
+                { g_Loc.Get(L"Opt_Step", L"Brightness Step").c_str(), L"", L"step percentage increment shortcut", L"Monitors_Shortcuts", StepComboBox() },
+                { g_Loc.Get(L"Opt_HotkeyAdjustShowOsd", L"Show OSD Banner").c_str(), L"", L"show osd banner stepping hotkeys", L"Monitors_Shortcuts", HotkeyAdjustShowOsdToggle() },
+                { g_Loc.Get(L"Opt_HotkeyPresets", L"Preset Shortcuts").c_str(), L"", L"enable disable preset shortcuts hotkeys", L"Monitors_Shortcuts", HotkeyPresetsToggle() },
+                { g_Loc.Get(L"Opt_KeyPreset1", L"Preset 1 Shortcut").c_str(), L"", L"preset 1 shortcut hotkey f15", L"Monitors_Shortcuts", KeyPreset1Button() },
+                { g_Loc.Get(L"Opt_Preset1Brightness", L"Preset 1 Brightness (%)").c_str(), L"", L"preset 1 brightness target level", L"Monitors_Shortcuts", Preset1BrightnessSlider() },
+                { g_Loc.Get(L"Opt_KeyPreset2", L"Preset 2 Shortcut").c_str(), L"", L"preset 2 shortcut hotkey f16", L"Monitors_Shortcuts", KeyPreset2Button() },
+                { g_Loc.Get(L"Opt_Preset2Brightness", L"Preset 2 Brightness (%)").c_str(), L"", L"preset 2 brightness target level", L"Monitors_Shortcuts", Preset2BrightnessSlider() },
+                { g_Loc.Get(L"Opt_HotkeyPresetsShowOsd", L"Show OSD Banner").c_str(), L"", L"show osd banner preset shortcuts", L"Monitors_Shortcuts", HotkeyPresetsShowOsdToggle() },
+                { g_Loc.Get(L"Opt_HotkeyPresetToggle", L"Preset Toggle Shortcut").c_str(), L"", L"enable disable preset toggle shortcut hotkey f17", L"Monitors_Shortcuts", HotkeyPresetToggleToggle() },
+                { g_Loc.Get(L"Opt_KeyPresetToggle", L"Preset Toggle Shortcut").c_str(), L"", L"preset toggle shortcut hotkey f17", L"Monitors_Shortcuts", KeyPresetToggleButton() },
+                { g_Loc.Get(L"Opt_PresetToggle1Brightness", L"Preset 1 Brightness (%)").c_str(), L"", L"preset toggle 1 brightness target level", L"Monitors_Shortcuts", PresetToggle1BrightnessSlider() },
+                { g_Loc.Get(L"Opt_PresetToggle2Brightness", L"Preset 2 Brightness (%)").c_str(), L"", L"preset toggle 2 brightness target level", L"Monitors_Shortcuts", PresetToggle2BrightnessSlider() },
+                { g_Loc.Get(L"Opt_HotkeyPresetToggleShowOsd", L"Show OSD Banner").c_str(), L"", L"show osd banner preset toggle shortcut", L"Monitors_Shortcuts", HotkeyPresetToggleShowOsdToggle() },
+                { g_Loc.Get(L"Opt_ResetShortcuts", L"Reset Shortcuts").c_str(), L"", L"reset hotkeys shortcuts", L"Monitors_Shortcuts", ResetHotkeysButton() },
 
                 // OSD Accent (under Monitors)
-                { g_Loc.Get(L"Opt_OverlayUseWindowsAccent", L"Use Windows Accent Color").c_str(), catMon, L"osd overlay accent windows color", L"Monitors_OSD", OverlayUseWindowsAccentToggle() },
-                { g_Loc.Get(L"Opt_OverlayCustomAccent", L"Custom Accent Color").c_str(), catMon, L"osd overlay custom accent color picker", L"Monitors_OSD", OverlayAccentColorPickerButton() },
+                { g_Loc.Get(L"Opt_OverlayUseWindowsAccent", L"Use Windows Accent Color").c_str(), L"", L"osd overlay accent windows color", L"Monitors_OSD", OverlayUseWindowsAccentToggle() },
+                { g_Loc.Get(L"Opt_OverlayCustomAccent", L"Custom Accent Color").c_str(), L"", L"osd overlay custom accent color picker", L"Monitors_OSD", OverlayAccentColorPickerButton() },
 
                 // System Tray (under Monitors)
-                { g_Loc.Get(L"Opt_TrayShowPercentage", L"Tray Icon").c_str(), catMon, L"tray icon percentage show disable colored hide follow windows font number live", L"Monitors_Tray", TrayPercentageModeComboBox() },
-                { g_Loc.Get(L"Opt_TrayIconColor", L"Icon Color").c_str(), catMon, L"tray icon percentage custom color picker light mode", L"Monitors_Tray", TrayIconColorPickerButton() },
-                { g_Loc.Get(L"Opt_TrayIconDualColor", L"Separate Dark & Light Colors").c_str(), catMon, L"tray icon percentage dual separate dark light color", L"Monitors_Tray", TrayIconDualColorToggle() },
-                { g_Loc.Get(L"Opt_TrayIconColorDark", L"Dark Mode Color").c_str(), catMon, L"tray icon percentage custom dark mode color picker", L"Monitors_Tray", TrayIconDarkColorPickerButton() },
-                { g_Loc.Get(L"Opt_TrayCustomIcon", L"Custom Icon").c_str(), catMon, L"tray custom icon preset sun browse ico", L"Monitors_Tray", TrayCustomIconPresetComboBox() },
-                { g_Loc.Get(L"Opt_TrayIconDualCustomIcons", L"Separate Dark & Light Icons").c_str(), catMon, L"tray custom icon dual separate dark light mode", L"Monitors_Tray", TrayIconDualCustomIconToggle() },
-                { g_Loc.Get(L"Opt_TrayCustomIconDark", L"Dark Mode Icon").c_str(), catMon, L"tray custom dark mode icon preset sun blue browse ico", L"Monitors_Tray", TrayCustomIconDarkPresetComboBox() },
-                { g_Loc.Get(L"Opt_TrayFont", L"Tray Icon Font").c_str(), catMon, L"tray font family typography", L"Monitors_Tray", TrayFontComboBox() },
-                { g_Loc.Get(L"Opt_TrayFontWeight", L"Font Weight").c_str(), catMon, L"tray font weight bold light semilight thin", L"Monitors_Tray", TrayFontWeightSlider() },
-                { g_Loc.Get(L"Opt_TrayFontSize", L"Tray Font Size (%)").c_str(), catMon, L"tray font size scale", L"Monitors_Tray", TrayFontSizeSlider() },
-                { g_Loc.Get(L"Opt_TrayFontSize100", L"100% Width (%)").c_str(), catMon, L"tray 100 width scale", L"Monitors_Tray", TrayFontSize100Slider() },
-                { g_Loc.Get(L"Opt_TrayYOffset", L"Vertical Offset (px)").c_str(), catMon, L"tray vertical offset y baseline", L"Monitors_Tray", TrayYOffsetSlider() },
-                { g_Loc.Get(L"Opt_TrayWheel", L"Scroll on Tray Icon").c_str(), catMon, L"tray scroll wheel mouse", L"Monitors_Tray", TrayWheelToggle() },
-                { g_Loc.Get(L"Opt_TrayWheelStep", L"Brightness Step").c_str(), catMon, L"tray scroll wheel step percentage", L"Monitors_Tray", TrayWheelStepComboBox() },
-                { g_Loc.Get(L"Opt_TrayWheelShowOsd", L"Show OSD When Scrolling").c_str(), catMon, L"tray scroll osd banner", L"Monitors_Tray", TrayWheelShowOsdToggle() },
-                { g_Loc.Get(L"Opt_TrayMainWheel", L"Scroll on Main Tray Icon with Key").c_str(), catMon, L"scroll main tray icon key modifier step", L"Monitors_Tray", TrayMainWheelToggle() },
-                { g_Loc.Get(L"Opt_TrayMainWheelKey", L"Scroll Key").c_str(), catMon, L"main tray scroll key modifier", L"Monitors_Tray", TrayMainWheelKeyButton() },
-                { g_Loc.Get(L"Opt_TrayMiddleClick", L"Middle-Click Quick Action").c_str(), catMon, L"tray middle click quick action", L"Monitors_Tray", TrayMiddleClickToggle() },
-                { g_Loc.Get(L"Opt_TrayMiddleClickShowOsd", L"Show OSD On Middle-Click").c_str(), catMon, L"tray middle click osd banner", L"Monitors_Tray", TrayMiddleClickShowOsdToggle() },
-                { g_Loc.Get(L"Opt_TrayMiddleClickBrightness", L"Target Brightness (%)").c_str(), catMon, L"tray middle click brightness target", L"Monitors_Tray", TrayMiddleClickSlider() },
+                { g_Loc.Get(L"Opt_TrayShowPercentage", L"Tray Icon").c_str(), L"", L"tray icon percentage show disable colored hide follow windows font number live", L"Monitors_Tray", TrayPercentageModeComboBox() },
+                { g_Loc.Get(L"Opt_TrayIconColor", L"Icon Color").c_str(), L"", L"tray icon percentage custom color picker light mode", L"Monitors_Tray", TrayIconColorPickerButton() },
+                { g_Loc.Get(L"Opt_TrayIconDualColor", L"Separate Dark & Light Colors").c_str(), L"", L"tray icon percentage dual separate dark light color", L"Monitors_Tray", TrayIconDualColorToggle() },
+                { g_Loc.Get(L"Opt_TrayIconColorDark", L"Dark Mode Color").c_str(), L"", L"tray icon percentage custom dark mode color picker", L"Monitors_Tray", TrayIconDarkColorPickerButton() },
+                { g_Loc.Get(L"Opt_TrayCustomIcon", L"Custom Icon").c_str(), L"", L"tray custom icon preset sun browse ico", L"Monitors_Tray", TrayCustomIconPresetComboBox() },
+                { g_Loc.Get(L"Opt_TrayIconDualCustomIcons", L"Separate Dark & Light Icons").c_str(), L"", L"tray custom icon dual separate dark light mode", L"Monitors_Tray", TrayIconDualCustomIconToggle() },
+                { g_Loc.Get(L"Opt_TrayCustomIconDark", L"Dark Mode Icon").c_str(), L"", L"tray custom dark mode icon preset sun blue browse ico", L"Monitors_Tray", TrayCustomIconDarkPresetComboBox() },
+                { g_Loc.Get(L"Opt_TrayFont", L"Tray Icon Font").c_str(), L"", L"tray font family typography", L"Monitors_Tray", TrayFontComboBox() },
+                { g_Loc.Get(L"Opt_TrayFontWeight", L"Font Weight").c_str(), L"", L"tray font weight bold light semilight thin", L"Monitors_Tray", TrayFontWeightSlider() },
+                { g_Loc.Get(L"Opt_TrayFontSize", L"Tray Font Size (%)").c_str(), L"", L"tray font size scale", L"Monitors_Tray", TrayFontSizeSlider() },
+                { g_Loc.Get(L"Opt_TrayFontSize100", L"100% Width (%)").c_str(), L"", L"tray 100 width scale", L"Monitors_Tray", TrayFontSize100Slider() },
+                { g_Loc.Get(L"Opt_TrayYOffset", L"Vertical Offset (px)").c_str(), L"", L"tray vertical offset y baseline", L"Monitors_Tray", TrayYOffsetSlider() },
+                { g_Loc.Get(L"Opt_TrayWheel", L"Scroll on Tray Icon").c_str(), L"", L"tray scroll wheel mouse", L"Monitors_Tray", TrayWheelToggle() },
+                { g_Loc.Get(L"Opt_TrayWheelStep", L"Brightness Step").c_str(), L"", L"tray scroll wheel step percentage", L"Monitors_Tray", TrayWheelStepComboBox() },
+                { g_Loc.Get(L"Opt_TrayWheelShowOsd", L"Show OSD When Scrolling").c_str(), L"", L"tray scroll osd banner", L"Monitors_Tray", TrayWheelShowOsdToggle() },
+                { g_Loc.Get(L"Opt_TrayMainWheel", L"Scroll on Main Tray Icon with Key").c_str(), L"", L"scroll main tray icon key modifier step", L"Monitors_Tray", TrayMainWheelToggle() },
+                { g_Loc.Get(L"Opt_TrayMainWheelKey", L"Scroll Key").c_str(), L"", L"main tray scroll key modifier", L"Monitors_Tray", TrayMainWheelKeyButton() },
+                { g_Loc.Get(L"Opt_TrayMiddleClick", L"Middle-Click Quick Action").c_str(), L"", L"tray middle click quick action", L"Monitors_Tray", TrayMiddleClickToggle() },
+                { g_Loc.Get(L"Opt_TrayMiddleClickShowOsd", L"Show OSD On Middle-Click").c_str(), L"", L"tray middle click osd banner", L"Monitors_Tray", TrayMiddleClickShowOsdToggle() },
+                { g_Loc.Get(L"Opt_TrayMiddleClickBrightness", L"Target Brightness (%)").c_str(), L"", L"tray middle click brightness target", L"Monitors_Tray", TrayMiddleClickSlider() },
 
                 // Flyout Slider (under Monitors)
-                { g_Loc.Get(L"Opt_FlyoutScrollEnabled", L"Slider Scrolling").c_str(), catMon, L"flyout slider scroll wheel mouse enable", L"Monitors_Flyout", FlyoutScrollEnabledToggle() },
-                { g_Loc.Get(L"Opt_FlyoutScrollStep", L"Scrolling Brightness Step").c_str(), catMon, L"flyout slider scroll step percentage", L"Monitors_Flyout", FlyoutScrollStepComboBox() },
-                { g_Loc.Get(L"Opt_FlyoutUseWindowsAccent", L"Use Windows Accent Color").c_str(), catMon, L"flyout accent windows color", L"Monitors_Flyout", FlyoutUseWindowsAccentToggle() },
-                { g_Loc.Get(L"Opt_FlyoutCustomAccent", L"Custom Accent Color").c_str(), catMon, L"flyout custom accent color picker", L"Monitors_Flyout", FlyoutAccentColorPickerButton() },
+                { g_Loc.Get(L"Opt_FlyoutScrollEnabled", L"Slider Scrolling").c_str(), L"", L"flyout slider scroll wheel mouse enable", L"Monitors_Flyout", FlyoutScrollEnabledToggle() },
+                { g_Loc.Get(L"Opt_FlyoutScrollStep", L"Scrolling Brightness Step").c_str(), L"", L"flyout slider scroll step percentage", L"Monitors_Flyout", FlyoutScrollStepComboBox() },
+                { g_Loc.Get(L"Opt_FlyoutUseWindowsAccent", L"Use Windows Accent Color").c_str(), L"", L"flyout accent windows color", L"Monitors_Flyout", FlyoutUseWindowsAccentToggle() },
+                { g_Loc.Get(L"Opt_FlyoutCustomAccent", L"Custom Accent Color").c_str(), L"", L"flyout custom accent color picker", L"Monitors_Flyout", FlyoutAccentColorPickerButton() },
 
                 // Schedule (under Monitors)
-                { g_Loc.Get(L"Opt_ScheduleMode", L"Automatic Schedule").c_str(), catMon, L"schedule automatic enable toggle on off", L"Monitors_Schedule_Time", ScheduleEnabledToggle() },
-                { g_Loc.Get(L"Opt_ScheduleGradual", L"Gradual Transitions").c_str(), catMon, L"schedule gradual smooth fade transition ramp", L"Monitors_Schedule_Time", ScheduleGradualToggle() },
-                { g_Loc.Get(L"Opt_ScheduleGradualDuration", L"Transition Duration").c_str(), catMon, L"schedule gradual duration minutes fade", L"Monitors_Schedule_Time", ScheduleGradualDurationComboBox() },
-                { g_Loc.Get(L"Opt_ScheduleUseEnergyLevels", L"Use Energy Saver levels on battery / Energy Saver").c_str(), catMon, L"schedule energy saver battery custom time levels", L"Monitors_Schedule_Time", ScheduleUseEnergyLevelsToggle() },
-                { g_Loc.Get(L"ScheduleLevelsSubcard_Title", L"Schedule Mode & Levels").c_str(), catMon, L"schedule mode custom time sunrise sunset preview", L"Monitors_Schedule_Levels", ScheduleModeComboBox() },
-                { g_Loc.Get(L"ScheduleEnergyLevelsSubcard_Title", L"Schedule Mode & Levels on Energy Saver").c_str(), catMon, L"schedule mode energy saver battery custom time sunrise sunset preview", L"Monitors_Schedule_EnergyLevels", ScheduleEnergyModeComboBox() },
-                { g_Loc.Get(L"Opt_ScheduleMore", L"Enable More Schedules").c_str(), catMon, L"schedule more extra multiple times brightness", L"Monitors_Schedule_Levels", ScheduleMoreToggle() },
-                { g_Loc.Get(L"Opt_ScheduleMoreCount", L"Extra Schedules Count").c_str(), catMon, L"schedule more extra count 1 10", L"Monitors_Schedule_Levels", ScheduleMoreCountComboBox() },
-                { g_Loc.Get(L"Opt_ScheduleDayBrightness", L"Daytime Brightness (%)").c_str(), catMon, L"schedule day brightness level", L"Monitors_Schedule_Levels", ScheduleDayBrightnessSlider() },
-                { g_Loc.Get(L"Opt_ScheduleNightBrightness", L"Nighttime Brightness (%)").c_str(), catMon, L"schedule night brightness level", L"Monitors_Schedule_Levels", ScheduleNightBrightnessSlider() },
-                { g_Loc.Get(L"Opt_ScheduleBattery", L"Change brightness on battery").c_str(), catMon, L"schedule battery dc power ac restore", L"Monitors_Schedule_Battery", ScheduleBatteryToggle() },
-                { g_Loc.Get(L"Opt_ScheduleEnergySaver", L"Change brightness on energy saver").c_str(), catMon, L"schedule energy battery saver power restore", L"Monitors_Schedule_EnergySaver", ScheduleEnergySaverToggle() },
-                { g_Loc.Get(L"ScheduleLocationSubcard_Title", L"Solar & Location").c_str(), catMon, L"schedule sunrise sunset location latitude longitude offset", L"Monitors_Schedule_Location", ScheduleSunSourceComboBox() },
-
-                // Timings & Global
-                { g_Loc.Get(L"Opt_DisableWmiLimits", L"Disable limits for WMI displays").c_str(), catTim, L"wmi internal laptop delay debounce limits skip", L"Timings", DisableWmiLimitsToggle() },
-                { g_Loc.Get(L"Opt_DisableHdrLimits", L"Disable limits for HDR displays").c_str(), catTim, L"hdr sdr white level displayconfig delay debounce limits skip", L"Timings", DisableHdrLimitsToggle() },
-                { g_Loc.Get(L"Opt_DelayEnabled", L"Delayed Brightness Change").c_str(), catTim, L"delay debounce shortcut", L"Timings_Shortcuts", DelayEnabledToggle() },
-                { g_Loc.Get(L"Opt_WaitTime", L"Wait Time (ms)").c_str(), catTim, L"wait time delay ms shortcut", L"Timings_Shortcuts", DelaySlider() },
-                { g_Loc.Get(L"Opt_HoldSpeed", L"Hold Speed (ms)").c_str(), catTim, L"hold speed repeat interval shortcut", L"Timings_Shortcuts", RepeatSlider() },
-                { g_Loc.Get(L"Opt_OverlayTheme", L"OSD, Flyout & Right-Click Menu Theme").c_str(), catTim, L"osd overlay banner flyout right click context menu tray theme dark light", L"Timings", OverlayThemeComboBox() },
-                { g_Loc.Get(L"Opt_OverlayTimeout", L"Banner Duration (ms)").c_str(), catTim, L"osd overlay timeout duration hide ms", L"Timings_OSD", OverlayTimeoutSlider() },
-                { g_Loc.Get(L"Opt_OsdDnd", L"Suppress in Do Not Disturb").c_str(), catTim, L"osd dnd do not disturb focus assist quiet hours suppress", L"Timings_OSD", OsdDndToggle() },
-                { g_Loc.Get(L"Opt_OsdShowAnim", L"Show OSD Animation").c_str(), catTim, L"osd overlay animation slide show", L"Timings_OSD", OsdShowAnimToggle() },
-                { g_Loc.Get(L"Opt_OsdIconAnim", L"Animate OSD Icon").c_str(), catTim, L"osd overlay icon sun ray animation static", L"Timings_OSD", OsdIconAnimToggle() },
-                { g_Loc.Get(L"Opt_OsdAboveWinOsd", L"Show Above Windows 11 OSD").c_str(), catTim, L"osd overlay position above windows 11 volume brightness flyout", L"Timings_OSD", OsdAboveWinOsdToggle() },
-                { g_Loc.Get(L"Opt_TrayWheelDelay", L"Scrolling Hardware Delay").c_str(), catTim, L"tray scroll wheel delay debounce", L"Timings_Tray", TrayWheelDelayToggle() },
-                { g_Loc.Get(L"Opt_TrayWheelWaitTime", L"Scrolling Wait Time (ms)").c_str(), catTim, L"tray scroll wheel wait time ms", L"Timings_Tray", TrayWheelDelaySlider() },
-                { g_Loc.Get(L"Opt_FlyoutKeyboardEnabled", L"Keyboard Controls").c_str(), catTim, L"flyout keyboard arrow keys buttons navigation", L"Timings_Flyout", FlyoutKeyboardEnabledToggle() },
-                { g_Loc.Get(L"Opt_FlyoutScrollDelay", L"Slider Scrolling Delay").c_str(), catTim, L"flyout slider scroll delay debounce", L"Timings_Flyout", FlyoutScrollDelayToggle() },
-                { g_Loc.Get(L"Opt_FlyoutScrollWaitTime", L"Scrolling Wait Time (ms)").c_str(), catTim, L"flyout slider scroll wait time ms", L"Timings_Flyout", FlyoutScrollDelaySlider() },
-                { g_Loc.Get(L"Opt_FlyoutButtonDelay", L"Button Clicking Delay").c_str(), catTim, L"flyout button click delay debounce", L"Timings_Flyout", FlyoutButtonDelayToggle() },
-                { g_Loc.Get(L"Opt_FlyoutButtonWaitTime", L"Button Wait Time (ms)").c_str(), catTim, L"flyout button wait time ms", L"Timings_Flyout", FlyoutButtonDelaySlider() },
-
-                { g_Loc.Get(L"About_Title", L"About ClickBrightness").c_str(), g_Loc.Get(L"Nav_About", L"About").c_str(), L"about version info license github open source", L"About", AboutPanel() },
-                { g_Loc.Get(L"Update_AutoCheckTitle", L"Automatically check for updates").c_str(), g_Loc.Get(L"Nav_About", L"About").c_str(), L"update auto check github releases version upgrade", L"About", AutoCheckUpdatesToggle() },
-                { g_Loc.Get(L"Update_CheckTitle", L"Software Updates").c_str(), g_Loc.Get(L"Nav_About", L"About").c_str(), L"update check download install github releases upgrade", L"About", CheckUpdatesButton() }
+                { g_Loc.Get(L"Opt_ScheduleMode", L"Automatic Schedule").c_str(), L"", L"schedule automatic enable toggle on off", L"Monitors_Schedule_Time", ScheduleEnabledToggle() },
+                { g_Loc.Get(L"Opt_ScheduleGradual", L"Gradual Transitions").c_str(), L"", L"schedule gradual smooth fade transition ramp", L"Monitors_Schedule_Time", ScheduleGradualToggle() },
+                { g_Loc.Get(L"Opt_ScheduleGradualDuration", L"Transition Duration").c_str(), L"", L"schedule gradual duration minutes fade", L"Monitors_Schedule_Time", ScheduleGradualDurationComboBox() },
+                { g_Loc.Get(L"Opt_ScheduleUseEnergyLevels", L"Use Energy Saver levels on battery / Energy Saver").c_str(), L"", L"schedule energy saver battery custom time levels", L"Monitors_Schedule_Time", ScheduleUseEnergyLevelsToggle() },
+                { g_Loc.Get(L"ScheduleLevelsSubcard_Title", L"Schedule Mode & Levels").c_str(), L"", L"schedule mode custom time sunrise sunset preview", L"Monitors_Schedule_Levels", ScheduleModeComboBox() },
+                { g_Loc.Get(L"ScheduleEnergyLevelsSubcard_Title", L"Schedule Mode & Levels on Energy Saver").c_str(), L"", L"schedule mode energy saver battery custom time sunrise sunset preview", L"Monitors_Schedule_EnergyLevels", ScheduleEnergyModeComboBox() },
+                { g_Loc.Get(L"Opt_ScheduleMore", L"Enable More Schedules").c_str(), L"", L"schedule more extra multiple times brightness", L"Monitors_Schedule_Levels", ScheduleMoreToggle() },
+                { g_Loc.Get(L"Opt_ScheduleMoreCount", L"Extra Schedules Count").c_str(), L"", L"schedule more extra count 1 10", L"Monitors_Schedule_Levels", ScheduleMoreCountComboBox() },
+                { g_Loc.Get(L"Opt_ScheduleDayBrightness", L"Daytime Brightness (%)").c_str(), L"", L"schedule day brightness level", L"Monitors_Schedule_Levels", ScheduleDayBrightnessSlider() },
+                { g_Loc.Get(L"Opt_ScheduleNightBrightness", L"Nighttime Brightness (%)").c_str(), L"", L"schedule night brightness level", L"Monitors_Schedule_Levels", ScheduleNightBrightnessSlider() },
+                { g_Loc.Get(L"Opt_ScheduleBattery", L"Change brightness on battery").c_str(), L"", L"schedule battery dc power ac restore", L"Monitors_Schedule_Battery", ScheduleBatteryToggle() },
+                { g_Loc.Get(L"Opt_ScheduleEnergySaver", L"Change brightness on energy saver").c_str(), L"", L"schedule energy battery saver power restore", L"Monitors_Schedule_EnergySaver", ScheduleEnergySaverToggle() },
+                { g_Loc.Get(L"ScheduleLocationSubcard_Title", L"Solar & Location").c_str(), L"", L"schedule sunrise sunset location latitude longitude offset", L"Monitors_Schedule_Location", ScheduleSunSourceComboBox() },
             };
+
+            auto appendPerMonitorEntries = [&](const std::wstring& monCategory, const std::wstring& monKeywords, const std::wstring& monId)
+            {
+                for (const auto& tmpl : perMonitorTemplates)
+                {
+                    SettingSearchEntry entry = tmpl;
+                    entry.category = monCategory;
+                    if (!monKeywords.empty())
+                    {
+                        entry.keywords += L" " + monKeywords;
+                    }
+                    entry.monitorId = monId;
+                    entries.push_back(std::move(entry));
+                }
+            };
+
+            auto monitors = g_MonitorManager.GetMonitors();
+            size_t monitorMultiplier = monitors.empty() ? 1 : monitors.size();
+            entries.reserve(entries.size() + perMonitorTemplates.size() * monitorMultiplier + 21);
+            if (monitors.empty())
+            {
+                appendPerMonitorEntries(catMon, L"", L"");
+            }
+            else
+            {
+                std::vector<std::pair<std::wstring, std::wstring>> monNames;
+                std::map<std::wstring, int> nameCounts;
+                for (const auto& mon : monitors)
+                {
+                    std::wstring rawName = !mon.friendlyName.empty() ? mon.friendlyName : mon.description;
+                    std::wstring displayName = rawName;
+                    auto cfg = g_Settings.FindMonitorConfig(mon.id);
+                    if (cfg && !cfg->customName.empty())
+                    {
+                        displayName = cfg->customName;
+                    }
+                    if (displayName.empty())
+                    {
+                        displayName = mon.id;
+                    }
+                    nameCounts[toLower(displayName)]++;
+                    monNames.push_back({ displayName, rawName });
+                }
+
+                for (size_t i = 0; i < monitors.size(); ++i)
+                {
+                    const auto& mon = monitors[i];
+                    std::wstring label = monNames[i].first;
+                    const std::wstring& rawName = monNames[i].second;
+                    if (nameCounts[toLower(label)] > 1)
+                    {
+                        label += L" (" + std::to_wstring(i + 1) + L")";
+                    }
+                    std::wstring monKeywords = label;
+                    if (!rawName.empty() && _wcsicmp(rawName.c_str(), label.c_str()) != 0)
+                    {
+                        monKeywords += L" " + rawName;
+                    }
+                    appendPerMonitorEntries(catMon + L" \u2022 " + label, monKeywords, mon.id);
+                }
+            }
+
+            // Timings & Global
+            entries.push_back({ g_Loc.Get(L"Opt_DisableWmiLimits", L"Disable limits for WMI displays").c_str(), catTim, L"wmi internal laptop delay debounce limits skip", L"Timings", DisableWmiLimitsToggle() });
+            entries.push_back({ g_Loc.Get(L"Opt_DisableHdrLimits", L"Disable limits for HDR displays").c_str(), catTim, L"hdr sdr white level displayconfig delay debounce limits skip", L"Timings", DisableHdrLimitsToggle() });
+            entries.push_back({ g_Loc.Get(L"Opt_DelayEnabled", L"Delayed Brightness Change").c_str(), catTim, L"delay debounce shortcut", L"Timings_Shortcuts", DelayEnabledToggle() });
+            entries.push_back({ g_Loc.Get(L"Opt_WaitTime", L"Wait Time (ms)").c_str(), catTim, L"wait time delay ms shortcut", L"Timings_Shortcuts", DelaySlider() });
+            entries.push_back({ g_Loc.Get(L"Opt_HoldSpeed", L"Hold Speed (ms)").c_str(), catTim, L"hold speed repeat interval shortcut", L"Timings_Shortcuts", RepeatSlider() });
+            entries.push_back({ g_Loc.Get(L"Opt_OverlayTheme", L"OSD, Flyout & Right-Click Menu Theme").c_str(), catTim, L"osd overlay banner flyout right click context menu tray theme dark light", L"Timings", OverlayThemeComboBox() });
+            entries.push_back({ g_Loc.Get(L"Opt_OverlayTimeout", L"Banner Duration (ms)").c_str(), catTim, L"osd overlay timeout duration hide ms", L"Timings_OSD", OverlayTimeoutSlider() });
+            entries.push_back({ g_Loc.Get(L"Opt_OsdDnd", L"Suppress in Do Not Disturb").c_str(), catTim, L"osd dnd do not disturb focus assist quiet hours suppress", L"Timings_OSD", OsdDndToggle() });
+            entries.push_back({ g_Loc.Get(L"Opt_OsdShowAnim", L"Show OSD Animation").c_str(), catTim, L"osd overlay animation slide show", L"Timings_OSD", OsdShowAnimToggle() });
+            entries.push_back({ g_Loc.Get(L"Opt_OsdIconAnim", L"Animate OSD Icon").c_str(), catTim, L"osd overlay icon sun ray animation static", L"Timings_OSD", OsdIconAnimToggle() });
+            entries.push_back({ g_Loc.Get(L"Opt_OsdAboveWinOsd", L"Show Above Windows 11 OSD").c_str(), catTim, L"osd overlay position above windows 11 volume brightness flyout", L"Timings_OSD", OsdAboveWinOsdToggle() });
+            entries.push_back({ g_Loc.Get(L"Opt_TrayWheelDelay", L"Scrolling Hardware Delay").c_str(), catTim, L"tray scroll wheel delay debounce", L"Timings_Tray", TrayWheelDelayToggle() });
+            entries.push_back({ g_Loc.Get(L"Opt_TrayWheelWaitTime", L"Scrolling Wait Time (ms)").c_str(), catTim, L"tray scroll wheel wait time ms", L"Timings_Tray", TrayWheelDelaySlider() });
+            entries.push_back({ g_Loc.Get(L"Opt_FlyoutKeyboardEnabled", L"Keyboard Controls").c_str(), catTim, L"flyout keyboard arrow keys buttons navigation", L"Timings_Flyout", FlyoutKeyboardEnabledToggle() });
+            entries.push_back({ g_Loc.Get(L"Opt_FlyoutScrollDelay", L"Slider Scrolling Delay").c_str(), catTim, L"flyout slider scroll delay debounce", L"Timings_Flyout", FlyoutScrollDelayToggle() });
+            entries.push_back({ g_Loc.Get(L"Opt_FlyoutScrollWaitTime", L"Scrolling Wait Time (ms)").c_str(), catTim, L"flyout slider scroll wait time ms", L"Timings_Flyout", FlyoutScrollDelaySlider() });
+            entries.push_back({ g_Loc.Get(L"Opt_FlyoutButtonDelay", L"Button Clicking Delay").c_str(), catTim, L"flyout button click delay debounce", L"Timings_Flyout", FlyoutButtonDelayToggle() });
+            entries.push_back({ g_Loc.Get(L"Opt_FlyoutButtonWaitTime", L"Button Wait Time (ms)").c_str(), catTim, L"flyout button wait time ms", L"Timings_Flyout", FlyoutButtonDelaySlider() });
+
+            entries.push_back({ g_Loc.Get(L"About_Title", L"About ClickBrightness").c_str(), g_Loc.Get(L"Nav_About", L"About").c_str(), L"about version info license github open source", L"About", AboutPanel() });
+            entries.push_back({ g_Loc.Get(L"Update_AutoCheckTitle", L"Automatically check for updates").c_str(), g_Loc.Get(L"Nav_About", L"About").c_str(), L"update auto check github releases version upgrade", L"About", AutoCheckUpdatesToggle() });
+            entries.push_back({ g_Loc.Get(L"Update_CheckTitle", L"Software Updates").c_str(), g_Loc.Get(L"Nav_About", L"About").c_str(), L"update check download install github releases upgrade", L"About", CheckUpdatesButton() });
+
+            return entries;
         };
 
         auto navigateToEntry = [this](const SettingSearchEntry& entry)
@@ -1456,6 +1524,28 @@ namespace winrt::ClickBrightness::implementation
             {
                 m_lastNavTag = targetTab;
                 ExitSearchResults();
+            }
+
+            if (targetTab == L"Monitors" && !entry.monitorId.empty())
+            {
+                EnsureTrayTabLoaded();
+                if (_wcsicmp(entry.monitorId.c_str(), m_selectedConfigMonitorId.c_str()) != 0)
+                {
+                    for (int i = 0; i < static_cast<int>(m_cachedMonitorIds.size()); ++i)
+                    {
+                        if (_wcsicmp(m_cachedMonitorIds[i].c_str(), entry.monitorId.c_str()) == 0)
+                        {
+                            SaveCurrentMonitorConfigFromUI();
+                            m_selectedConfigMonitorId = m_cachedMonitorIds[i];
+                            bool prevUpdating = m_isUpdatingUI;
+                            m_isUpdatingUI = true;
+                            ConfigMonitorComboBox().SelectedIndex(i);
+                            m_isUpdatingUI = prevUpdating;
+                            LoadMonitorConfigToUI();
+                            break;
+                        }
+                    }
+                }
             }
 
             if (entry.navTag == L"General") NavView().SelectedItem(NavItemGeneral());
@@ -1511,7 +1601,7 @@ namespace winrt::ClickBrightness::implementation
             return true;
         };
 
-        auto splitQueryTokens = [&toLower](const std::wstring& raw) -> std::vector<std::wstring>
+        auto splitQueryTokens = [toLower](const std::wstring& raw) -> std::vector<std::wstring>
         {
             std::vector<std::wstring> tokens;
             std::wstring lower = toLower(raw);
@@ -1567,7 +1657,8 @@ namespace winrt::ClickBrightness::implementation
                     bool aStarts = aTitle.rfind(queryLower, 0) == 0;
                     bool bStarts = bTitle.rfind(queryLower, 0) == 0;
                     if (aStarts != bStarts) return aStarts;
-                    return aTitle < bTitle;
+                    if (aTitle != bTitle) return aTitle < bTitle;
+                    return toLower(a.category) < toLower(b.category);
                 });
 
                 for (const auto& entry : matches)
@@ -1647,7 +1738,8 @@ namespace winrt::ClickBrightness::implementation
                     bool aStarts = aTitle.rfind(queryLower, 0) == 0;
                     bool bStarts = bTitle.rfind(queryLower, 0) == 0;
                     if (aStarts != bStarts) return aStarts;
-                    return aTitle < bTitle;
+                    if (aTitle != bTitle) return aTitle < bTitle;
+                    return toLower(a.category) < toLower(b.category);
                 });
 
                 m_lastSearchQuery = rawQuery;
